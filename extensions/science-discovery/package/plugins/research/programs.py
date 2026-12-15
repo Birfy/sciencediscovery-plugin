@@ -216,6 +216,8 @@ def run(d, data, generate, publish, cancel):
     from .sciencediscovery_evolve.candidates import CandidateStore
 
     baseline, script, *choices = data
+    if bool(choices) != bool(d.get("local")):
+        raise ExperimentError("候选来源和已确认的清单不一致。")
     rid = uuid.uuid4().hex
     scorecard = card(d, script)
     spec = RunSpec(
@@ -277,6 +279,7 @@ def run(d, data, generate, publish, cancel):
                     sha=lab.digest(code),
                     score=val,
                     accepted=n == 0,
+                    provider="baseline" if not n else "project" if choices else "model",
                     label=d["files"][0] if not n else f"候选 {n}",
                 )
                 publish(nodes[n])
@@ -294,7 +297,7 @@ def run(d, data, generate, publish, cancel):
     if (
         end.get("status") != "succeeded"
         or chosen not in nodes
-        or (count and len(nodes) == 1)
+        or len({n["text"].strip() for n in nodes.values()}) < 2
     ):
         raise ExperimentError("没有可用的搜索结果，请检查候选接口、依赖和评估器。")
     for n in dict.fromkeys([0, chosen]):
@@ -306,6 +309,7 @@ def run(d, data, generate, publish, cancel):
         objective=d["objective"],
         model=d["model"],
         calls=0 if choices else count,
+        provider="project" if choices else "model",
         winner=chosen,
         nodes=list(nodes.values()),
         stop=end.get("stopReason", ""),

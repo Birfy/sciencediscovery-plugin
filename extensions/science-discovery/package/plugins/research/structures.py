@@ -85,8 +85,43 @@ async def read(ops, state):
         return None
     root = await ops.session.root()
     if not root:
-        return None
+        if not name.startswith(("outputs/", "work/")):
+            return None
+        root = await task_root(ops)
+        if not root:
+            return None
     try:
         return await asyncio.to_thread(selected, root, name)
     except (OSError, ValueError, UnicodeError):
         return None
+
+
+def registered_outputs(session_id, cwd):
+    """Projectless tasks expose work/ as cwd and outputs/ as a sibling."""
+    if not session_id or not cwd:
+        return None
+    try:
+        from jiuwenswarm.common.projectless_workspace import (
+            get_registered_projectless_task_root,
+        )
+
+        root = get_registered_projectless_task_root(session_id)
+        if not root:
+            return None
+        root = Path(root).resolve(strict=True)
+        if root == root.parent or Path(cwd).resolve(strict=True) != root / "work":
+            return None
+        if (root / "outputs").is_symlink() or not (root / "outputs").is_dir():
+            return None
+        return root
+    except (OSError, ValueError, ImportError, RuntimeError):
+        return None
+
+
+async def task_root(ops):
+    if await ops.session.root():
+        return None
+    sid = getattr(getattr(ops, "session_context", None), "session_id", None)
+    if not sid:
+        return None
+    return await asyncio.to_thread(registered_outputs, sid, await ops.session.cwd())

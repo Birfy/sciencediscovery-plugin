@@ -39,7 +39,7 @@ SPECS = {
         [],
     ),
     "create_evolve_run": (
-        "Create a real Evolve run in this session. Supply statement for lossless byte compression or text improvement, or manifestPath for an existing workspace experiment JSON. Use local=true for built-in offline compression. Return the runId and actual status. Approval takes place in chat, do not poll.",
+        "Create a real Evolve run in this session. Supply statement for lossless byte compression or text improvement, or manifestPath for an existing workspace experiment JSON. Use local=true only if the user explicitly requests offline parameter search. Otherwise use the session model. Return the runId and actual status. Approval takes place in chat, do not poll.",
         {
             "statement": string(1800),
             "algorithm": {"type": "string", "enum": ["puct", "openevolve"]},
@@ -141,6 +141,10 @@ def summary(d):
         if not d.get("job")
         else max(0, len(d["job"]["nodes"]) - 1),
         result=d.get("result"),
+        model=d.get("model"),
+        modelCalls=(d.get("job") or {}).get("calls"),
+        provider=(d.get("job") or {}).get("provider"),
+        scorecard=(d.get("job") or {}).get("scorecard"),
         error=d.get("error"),
         version=d.get("version"),
         requiresConfirmation=d.get("status") == "design",
@@ -361,7 +365,20 @@ async def invoke(host, ops, name, args):
                 return dict(error="扩展预算超限，请查询 get_evolve_budget")
             d.update(algorithm=alg, rounds=rounds)
             if d["kind"] == "codec":
-                d["local"] = args.get("local", d.get("local", False)) is True
+                requested_local = args.get("local", d.get("local", False)) is True
+                d["local"] = (
+                    requested_local
+                    and bool(
+                        re.search(
+                            r"(本地搜索|本地压缩|离线搜索|离线压缩|不调用模型|offline search)",
+                            q,
+                            re.I,
+                        )
+                    )
+                    and not re.search(
+                        r"(不要|不用|禁用|禁止|别用|不要用)(本地|离线)", q
+                    )
+                )
             elif args.get("startingPointText"):
                 d["seed"] = args["startingPointText"]
             if args.get("rubric") and d["kind"] == "text":

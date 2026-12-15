@@ -1,6 +1,6 @@
 """Run from an unpacked release with python -I and no global AgentDescent."""
 
-import asyncio
+import asyncio, json
 import sys
 import tempfile
 import threading
@@ -17,8 +17,12 @@ class BlockExternal:
 
 
 class Model:
+    def __init__(self):
+        self.counter = 0
+
     async def invoke(self, msgs):
-        return SimpleNamespace(content='["lzma", 3, "raw"]')
+        self.counter += 1
+        return SimpleNamespace(content=json.dumps(["bz2", self.counter, "raw"]))
 
 
 async def check():
@@ -45,6 +49,7 @@ async def check():
             )
             assert job["method"] == algo and job["winner"] in progress
             assert len(progress) == 7 and len(job["nodes"]) == 7, progress
+            assert job["fallback"] == 0 and job["calls"] == (0 if local else 6)
             assert job["holdout"]["size"] > 0
             print(
                 algo, "local" if local else "fixture", progress, job["holdout"]["size"]

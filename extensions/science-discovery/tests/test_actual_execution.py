@@ -1,0 +1,130 @@
+"""Regression tests for truthful generation and session-scoped output previews."""
+
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, patch
+
+base = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(base))
+from package.plugins.research import (
+    codec,
+    experiment,
+    programs,
+    output_files,
+    structures,
+)
+
+
+class StrictSearch(unittest.TestCase):
+    def plan(self, algorithm):
+        state = dict(mode="off", active=0, branches=[dict(name="Q", notes=[])])
+        plan = experiment.create(
+            state, "优化压缩算法，不要本地搜索", dict(algorithm=algorithm)
+        )
+        self.assertFalse(plan["local"])
+        plan.update(
+            rounds=2, model="test", probe=codec.probe(codec.corpus(), plan["base"])
+        )
+        return plan
+
+    def test_bad_reply_never_inserts_local_candidates(self):
+        for algo in ("puct", "openevolve"):
+            for reply in (["zlib", 6, "raw"], ["wrong", 1, "raw"], None):
+                with self.subTest(algo=algo, reply=reply):
+                    nodes = []
+                    with self.assertRaisesRegex(programs.ExperimentError, "未用预设"):
+                        codec.search(
+                            self.plan(algo),
+                            codec.corpus(),
+                            lambda _: reply,
+                            nodes.append,
+                            threading.Event(),
+                        )
+                    self.assertFalse([n for n in nodes if n["index"]])
+
+    def test_model_cannot_be_omitted(self):
+        with self.assertRaises(programs.ExperimentError):
+            codec.search(
+                self.plan("puct"),
+                codec.corpus(),
+                None,
+                lambda _: None,
+                threading.Event(),
+            )
+
+    def test_partial_run_must_not_look_complete(self):
+        nodes = []
+        with self.assertRaisesRegex(programs.ExperimentError, "重复"):
+            codec.search(
+                self.plan("puct"),
+                codec.corpus(),
+                lambda _: ["bz2", 5, "raw"],
+                nodes.append,
+                threading.Event(),
+            )
+        self.assertEqual([x["provider"] for x in nodes], ["baseline", "model"])
+
+
+class Projectless(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.cwd = self.root / "work"
+        self.cwd.mkdir()
+        (self.root / "outputs").mkdir()
+        self.file = self.root / "outputs" / "1UBQ.pdb"
+        self.file.write_text("HEADER test\nEND\n")
+        self.ops = SimpleNamespace(
+            session_context=SimpleNamespace(session_id="test"),
+            session=SimpleNamespace(
+                root=AsyncMock(return_value=None),
+                cwd=AsyncMock(return_value=str(self.cwd)),
+            ),
+        )
+        registry = patch(
+            "jiuwenswarm.common.projectless_workspace.get_registered_projectless_task_root",
+            return_value=self.root,
+        )
+        self.lookup = registry.start()
+        self.addCleanup(registry.stop)
+
+    async def test_old_output_link(self):
+        for ref in (str(self.file), "outputs/1UBQ.pdb", "1UBQ.pdb"):
+            result = await output_files.read(self.ops, ref)
+            self.assertEqual(result["content"], self.file.read_text())
+        self.lookup.assert_called_with("test")
+
+    async def test_wrong_session_and_traversal(self):
+        self.lookup.return_value = self.root / "other"
+        self.assertIsNone(await output_files.read(self.ops, str(self.file)))
+        self.lookup.return_value = self.root
+        self.assertIsNone(await output_files.read(self.ops, "../outputs/1UBQ.pdb"))
+        other = self.root / "private.pdb"
+        other.write_text("private")
+        self.assertIsNone(await output_files.read(self.ops, str(other)))
+        self.assertIsNone(await output_files.read(self.ops, "private.pdb"))
+
+    async def test_links(self):
+        (self.root / "outputs" / "link.pdb").symlink_to(self.file)
+        self.assertIsNone(await output_files.read(self.ops, "outputs/link.pdb"))
+
+    async def test_ambiguous(self):
+        (self.cwd / "1UBQ.pdb").write_text("another")
+        self.assertIsNone(await output_files.read(self.ops, "1UBQ.pdb"))
+        self.assertEqual(
+            (await output_files.read(self.ops, "outputs/1UBQ.pdb"))["content"],
+            self.file.read_text(),
+        )
+
+    async def test_host_tree(self):
+        self.ops.session.read_file = AsyncMock(return_value={"status": "unsupported"})
+        self.ops.session.files = AsyncMock(
+            return_value=dict(treeData=[dict(kind="file", path="outputs/1UBQ.pdb")])
+        )
+        result = await structures.read(self.ops, dict(file="outputs/1UBQ.pdb"))
+        self.assertEqual(result["content"], self.file.read_text())

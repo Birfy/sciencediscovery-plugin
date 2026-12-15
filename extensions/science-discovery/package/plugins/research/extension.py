@@ -274,8 +274,8 @@ def composer_controls(state):
                 row(
                     muted("输入优化目标，或发送「实验清单：experiment.json」"),
                     action(
-                        "试跑 " + alg + " · 本地压缩示例",
-                        "ed_demo_" + state.get("algorithm", "puct"),
+                        "模型优化压缩参数",
+                        "ed_model_" + state.get("algorithm", "puct"),
                         color="blue",
                         variant="filled",
                     ),
@@ -1139,6 +1139,13 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     )
                 )
             if job:
+                blocks.append(
+                    muted(
+                        f"执行模型 · {job.get('model', '未知')}　·　{job['calls']} 次调用"
+                        if job.get("calls")
+                        else "未调用模型 · 本地执行"
+                    )
+                )
                 blocks.append(
                     row(
                         action(
@@ -2367,7 +2374,7 @@ class Research:
             file = {}
             ref = state.get("reader")
             if isinstance(ref, dict) and ref.get("output"):
-                file = await output_files.read(ops, ref["output"]) or {}
+                file, reason = await output_files.resolve(ops, ref["output"])
                 if not file:
                     return await next_handler(
                         Event(
@@ -2379,11 +2386,9 @@ class Research:
                                     {"title": "SD 阅读器", "icon": "file-text"},
                                     (
                                         text("未能打开 " + Path(ref["output"]).name),
-                                        muted(
-                                            "请确认文件仍在当前工作区且不超过 500 KB。也可在阅读器打开本地文件。"
-                                        ),
+                                        muted(reason),
                                         action(
-                                            "打开本地阅读器",
+                                            "选择本地文件",
                                             "open_local",
                                             openPanel="reader",
                                         ),
@@ -3001,20 +3006,15 @@ class Research:
                 await ops.state.set(STATE, state, expected_version=snapshot.version)
                 await self.chat_refresh(ops, state)
                 return receipt
-            if key.startswith("ed_demo_"):
+            if key.startswith("ed_model_"):
                 if (
                     state["mode"] != "evolve"
                     or state.get("design", {}).get("step")
-                    or key != "ed_demo_" + state.get("algorithm", "puct")
+                    or key != "ed_model_" + state.get("algorithm", "puct")
                 ):
                     return receipt
                 d = experiment.create(state, "优化压缩算法 · 内置合成记录")
-                d.update(local=True, rounds=3)
-                for _ in range(3):
-                    await experiment.forward(d, ops)
-                    if d.get("error"):
-                        break
-                d.pop("launch", None)
+                d.update(local=False, rounds=3, auto=False)
                 await ops.state.set(STATE, state, expected_version=snapshot.version)
                 await self.repaint(ops, d)
                 await self.launch(ops, d)

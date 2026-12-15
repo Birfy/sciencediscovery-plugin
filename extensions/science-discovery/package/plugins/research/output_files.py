@@ -95,31 +95,121 @@ async def remember(ops, s, req, candidates):
     return list(entries.values())
 
 
-async def read(ops, name):
+def _structure(base, cwd, raw):
+    """Use only the host root and approved relative paths. Never follow links inside it."""
+    root = Path(base).resolve(strict=True)
+    if root.parent == root or not root.is_dir():
+        return None, "当前会话没有可用工作目录。"
+    original = Path(raw)
+    if ".." in original.parts or not original.name:
+        return None, "文件路径超出当前会话。"
+    name = relative(raw, base)
+    if original.is_absolute() and not name:
+        # macOS can expose /var and /private/var for the same workspace.
+        name = relative(raw, str(root))
+        if not name:
+            for parent in original.parents:
+                if parent == parent.parent:
+                    break
+                if parent.resolve(strict=False) == root:
+                    name = relative(raw, str(parent))
+                    break
+    if not name:
+        return None, "文件不在当前会话的工作区内。请将其保存到项目中或选择本地文件。"
+    options = []
+    if not original.is_absolute() and cwd and Path(cwd).is_absolute():
+        for prefix in (Path(base), root):
+            try:
+                sub = Path(cwd).relative_to(prefix)
+            except ValueError:
+                continue
+            nested = relative((sub / name).as_posix(), str(root))
+            if nested and nested != name:
+                options.append(nested)
+            break
+    options.append(name)
+    if not original.is_absolute() and len(original.parts) == 1:
+        options.extend(["outputs/" + name, "output/" + name])
+    matches = []
+    for item in dict.fromkeys(options):
+        try:
+            file = structures.selected(root, item)
+        except FileNotFoundError:
+            continue
+        except UnicodeError:
+            return None, "文件不是 UTF-8 结构文本，请先解压或转换编码。"
+        if not file:
+            return (
+                None,
+                "无法读取该结构。请选择 500 KB 以内的普通文本文件，不支持链接或二进制文件。",
+            )
+        if not file["content"].strip():
+            return None, "结构文件为空，请检查生成或下载是否完成。"
+        if item == name and not matches:
+            return file, None
+        matches.append(file)
+    if len(matches) == 1:
+        return matches[0], None
+    if matches:
+        return None, "工作区有同名文件，请在会话发送「预览文件：目录/文件名」。"
+    return None, "当前工作区找不到该文件。请核对生成位置，或选择已下载的本地文件。"
+
+
+async def resolve(ops, name):
     try:
         base = await workspace(ops)
-        name = relative(name, base)
-        if not name:
-            return None
-        expanded = [
-            str(p) for p in reversed(PurePosixPath(name).parents) if str(p) != "."
-        ]
+        if not base:
+            return None, "未绑定工作区。请回到生成文件的会话或打开本地文件。"
         if structures.supported(name):
-            # The user selected this output. Only open regular structure files
-            # within the host's session root, including non-project work sessions.
-            return await asyncio.to_thread(structures.selected, base, name)
-        f = await structures.read(ops, dict(file=name, expanded=expanded))
-        if (
-            f
-            and f.get("content")
-            and not f.get("truncated")
-            and len(f["content"].encode()) <= 500000
-        ):
-            return dict(
-                name=Path(name).name,
-                content=f["content"],
-                mimeType=f.get("mimeType") or "",
-            )
+            try:
+                cwd = await ops.session.cwd()
+            except (RuntimeError, ValueError, AttributeError):
+                cwd = None
+            task = await structures.task_root(ops)
+            if task:
+                short = relative(name, str(task))
+                if short and short.startswith(("outputs/", "work/")):
+                    return await asyncio.to_thread(_structure, task, None, short)
+                if short and "/" not in short:
+                    # Do not silently choose another file if both directories contain this name.
+                    options = []
+                    for sub in ("outputs", "work"):
+                        item, reason = await asyncio.to_thread(
+                            _structure, task, None, sub + "/" + short
+                        )
+                        if item:
+                            options.append(item)
+                    if len(options) > 1:
+                        return (
+                            None,
+                            "工作目录和产物目录有同名文件，请指定 outputs/ 或 work/ 下的路径。",
+                        )
+                    if options:
+                        return options[0], None
+            return await asyncio.to_thread(_structure, base, cwd, name)
+        name = relative(name, base)
+        if name:
+            expanded = [
+                str(p) for p in reversed(PurePosixPath(name).parents) if str(p) != "."
+            ]
+            f = await structures.read(ops, dict(file=name, expanded=expanded))
+            if (
+                f
+                and f.get("content")
+                and not f.get("truncated")
+                and len(f["content"].encode()) <= 500000
+            ):
+                return dict(
+                    name=Path(name).name,
+                    content=f["content"],
+                    mimeType=f.get("mimeType") or "",
+                ), None
+    except PermissionError:
+        return None, "宿主没有读取该文件的权限，请检查项目授权。"
     except (OSError, ValueError, TypeError, RuntimeError, AttributeError, KeyError):
         pass
-    return None
+    return None, "工作区无法读取该文件，请核对文件路径和访问权限。"
+
+
+async def read(ops, name):
+    return (await resolve(ops, name))[0]

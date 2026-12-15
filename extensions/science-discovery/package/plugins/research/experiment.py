@@ -78,7 +78,9 @@ def create(s, q, flags=None):
         history=[],
     )
     if k == "codec":
-        d["local"] = "本地搜索" in q
+        d["local"] = "本地搜索" in q and not re.search(
+            r"不要(?:用)?本地|不用本地|禁用本地|禁止本地|别用本地", q
+        )
         # Apply the budget to every creation path, including agent tools,
         # goal edits and direct creation outside the chat command parser.
         budget = re.search(r"(?<![0-9])([0-9]+)\s*(?:次\s*扩展|轮\s*搜索)", q)
@@ -357,7 +359,10 @@ async def message(s, q, skills, ops):
             d["explicit_rounds"] = True
             d.pop("invalid_budget", None)
         if d["kind"] == "codec":
-            if "本地搜索" in q:
+            if re.search(r"不要(?:用)?本地|不用本地|模型搜索|改用模型|使用模型", q):
+                d.update(local=False, step=1, history=[])
+                d.pop("model", None)
+            elif "本地搜索" in q:
                 d.update(local=True, model="本地参数搜索")
             if "样本：" in q or q == "使用示例":
                 d["input"] = q.partition("样本：")[2].strip()
@@ -422,11 +427,7 @@ def describe(d):
         return (
             f"{algorithm(d)} · {d['rounds']} 次扩展。"
             + suffix
-            + (
-                " 无效或重复参数改用本地候选。"
-                if k == "codec" and not d["local"]
-                else ""
-            )
+            + (" 无效或重复参数将停止实验。" if k == "codec" and not d["local"] else "")
             + " 确认后立即启动。"
         )
     return f"{algorithm(d)} 已启动，已评估 {max(0, len(d['progress']) - 1)} / {d['rounds']} 个新候选。"
@@ -470,8 +471,7 @@ def save(s, d, job):
             + codec.label(winner["config"])
             + "。"
         )
-        if job["fallback"]:
-            result += f"其中 {job['fallback']} 次使用本地候选。"
+
     else:
         result = f"盲评完成，优选得分 {winner['score']:.3f}。"
         if d["kind"] == "program":
@@ -480,6 +480,12 @@ def save(s, d, job):
             if d.get("link"):
                 result += f" 发送「节点 {d['link']['number']}」查看关联。"
 
+    provider = {
+        "model": "模型生成",
+        "project": "项目候选",
+        "local": "本地参数搜索",
+    }.get(job.get("provider"), "模型生成")
+    result += f" {provider} · 已评测 {len(job['nodes']) - 1} 个新候选 · 模型调用 {job['calls']} 次。"
     previous = s["active"], s["mode"]
     s.update(active=d["ix"], mode="evolve")
     try:
@@ -567,9 +573,10 @@ async def execute(d, blocks, notify, cancel, model=None):
     def choose(prompt):
         s = model_call(
             prompt,
-            "SD_CODEC 为无损压缩选择未试过的参数，仅返回 JSON 数组 [算法,级别,预处理]。算法 zlib 或 bz2 级别 1 到 9，lzma 级别 1 到 3。预处理 raw、delta 或 even。",
+            "SD_CODEC 根据 measurements 的复评字节数和 parent 为无损压缩选择一个新参数，不得与 previous 中任意一项相同。仅返回 JSON 数组 [算法,级别,预处理]。算法 zlib 或 bz2 级别 1 到 9，lzma 级别 1 到 3。预处理 raw、delta 或 even。",
         )
-        return json.loads(s)
+        fenced = re.fullmatch(r"```(?:json)?\s*(.*?)\s*```", s, re.S | re.I)
+        return json.loads(fenced[1] if fenced else s)
 
     def progress(n):
         if not cancel.is_set():

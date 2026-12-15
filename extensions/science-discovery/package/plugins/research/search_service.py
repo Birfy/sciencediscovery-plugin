@@ -110,6 +110,10 @@ def search(data, complete, cancel):
                 nodes[n].update(gate=e.get("gateScore"), rollout=e.get("rolloutScore"))
             elif n in nodes and kind == "merged":
                 nodes[n]["accepted"] = e.get("accepted", False)
+        if not count or len({n["text"].strip() for n in nodes.values()}) < 2:
+            from .programs import ExperimentError
+
+            raise ExperimentError("模型未生成可评测的新文本，未生成成果。")
         if end.get("bestNodeIndex") not in nodes:
             raise ValueError("no winner")
         return dict(

@@ -103,12 +103,16 @@ def label(c):
 
 def search(plan, blocks, choose, progress, stop):
     from .sciencediscovery_evolve.engine import RunSpec
-    from . import engines
+    from . import engines, programs
     from .sciencediscovery_evolve.vendor.puct.domain import Domain
 
     seed = tuple(plan["base"])
     if probe(blocks, seed) != plan["probe"]:
         raise ValueError("input changed")
+    if (choose is None) != bool(plan.get("local")):
+        raise programs.ExperimentError(
+            "候选来源与授权不一致，请重新确认模型或本地模式。"
+        )
     variants = [
         ("bz2", 9, "raw"),
         ("lzma", 3, "raw"),
@@ -129,7 +133,7 @@ def search(plan, blocks, choose, progress, stop):
     seedcode = source(seed).strip()
     lock = threading.Lock()
     total = 0
-    fallback = 0
+    invalid = []
 
     def evaluate(code, shards):
         if stop.is_set():
@@ -155,6 +159,10 @@ def search(plan, blocks, choose, progress, stop):
                 parent=c,
                 goal=plan["objective"],
                 previous=list(known.values()),
+                measurements=[
+                    dict(config=v, gateBytes=measure(v, blocks[2:6])["size"])
+                    for v in known.values()
+                ],
                 gateBytes=measure(c, blocks[2:6])["size"],
             ),
             ensure_ascii=False,
@@ -177,23 +185,29 @@ def search(plan, blocks, choose, progress, stop):
 
     def factory(*args):
         def generate(prompt, *args, **kwargs):
-            nonlocal total, fallback
+            nonlocal total
             with lock:
                 if stop.is_set():
-                    return ""
-                c = None
-                if choose and total < plan["rounds"]:
+                    raise InterruptedError
+                if choose is None:
+                    c = next(x for x in variants if x not in known.values())
+                else:
+                    if total >= plan["rounds"] or invalid:
+                        raise programs.ExperimentError("已达到模型调用预算。")
                     total += 1
                     try:
                         item = choose(prompt)
-                        if isinstance(item, (list, tuple)) and valid(item):
-                            c = tuple(item)
-                    except (ValueError, TypeError, KeyError):
-                        pass
-                if c is None or c in known.values():
-                    if choose:
-                        fallback += 1
-                    c = next(x for x in variants if x not in known.values())
+                        if not isinstance(item, (list, tuple)) or not valid(item):
+                            raise ValueError
+                        c = tuple(item)
+                    except (ValueError, KeyError, TypeError):
+                        invalid.append(f"第 {total} 次模型请求未返回有效压缩参数。")
+                    if not invalid and c in known.values():
+                        invalid.append(f"第 {total} 次模型请求重复了已评测参数。")
+                    if invalid:
+                        raise programs.ExperimentError(
+                            invalid[0] + "已停止，未用预设候选补齐。"
+                        )
                 text = source(c).strip()
                 known[text] = c
                 return text
@@ -255,6 +269,11 @@ def search(plan, blocks, choose, progress, stop):
                         parent=e.get("parentIndex"),
                         text=code,
                         config=list(c),
+                        provider="baseline"
+                        if not i
+                        else "local"
+                        if choose is None
+                        else "model",
                         sha=lab.digest(code),
                         score=x["score"],
                         size=x["size"],
@@ -270,12 +289,24 @@ def search(plan, blocks, choose, progress, stop):
         cls = engines.load(plan["algorithm"])
         engine = cls(store_root=Path(work), completion_factory=factory)
         engine.codec_domain = domain
-        engine.run(spec, event, stop.is_set)
+        try:
+            engine.run(spec, event, stop.is_set)
+        finally:
+            if invalid and not stop.is_set():
+                raise programs.ExperimentError(
+                    invalid[0] + "已停止，未用预设候选补齐。"
+                )
     end = next((e for e in reversed(events) if e["type"] == "search_finished"), {})
     if stop.is_set():
         raise InterruptedError
     if end.get("status") != "succeeded" or not nodes:
         raise RuntimeError(str([e for e in events if e["type"] == "log"][-2:])[:400])
+    if len(nodes) != plan["rounds"] + 1 or (
+        choose is not None and total != plan["rounds"]
+    ):
+        raise programs.ExperimentError(
+            "有效候选数与确认的扩展预算不符，本轮不生成成果。"
+        )
     win = next(n for n in nodes if n["index"] == end["bestNodeIndex"])
     return dict(
         id=rid,
@@ -284,7 +315,8 @@ def search(plan, blocks, choose, progress, stop):
         winner=win["index"],
         nodes=nodes,
         calls=total,
-        fallback=fallback,
+        fallback=0,
+        provider="local" if choose is None else "model",
         scorecard=card["hash"],
         holdout=measure(win["config"], blocks[6:]),
         reference=measure(seed, blocks[6:]),
