@@ -2252,12 +2252,11 @@ def unpack(snapshot):
 WRAPPERS = ContextVar("sd_wrappers", default=frozenset())
 
 
-def permitted(call, state, extra=frozenset()):
-    name = call.tool_name
-    if name in extra or name in ALLOWED or (state.get("mcp") and name == state["mcp"]):
-        return True
-    if name != "tool_call" or not call.tool_call_id:
-        return False
+def tool_target(call):
+    if call.tool_name != "tool_call":
+        return call.tool_name
+    if not call.tool_call_id:
+        return None
     try:
         args = (
             json.loads(call.arguments)
@@ -2265,17 +2264,20 @@ def permitted(call, state, extra=frozenset()):
             else call.arguments
         )
     except (ValueError, TypeError):
-        return False
+        return None
     if (
-        not isinstance(args, dict)
-        or set(args) != {"name", "args"}
-        or not isinstance(args["args"], dict)
+        isinstance(args, dict)
+        and set(args) == {"name", "args"}
+        and isinstance(args["args"], dict)
+        and isinstance(args["name"], str)
     ):
-        return False
-    target = args["name"]
-    return isinstance(target, str) and (
-        target in extra or target in ALLOWED or target == state.get("mcp")
-    )
+        return args["name"]
+    return None
+
+
+def permitted(call, state, extra=frozenset()):
+    name = tool_target(call)
+    return bool(name) and (name in extra or name in ALLOWED or name == state.get("mcp"))
 
 
 class Research:
@@ -3550,6 +3552,17 @@ class Research:
                     trace=[],
                     attached=True,
                 )
+            elif q or skills:
+                # The host can keep registered tools after the user closes SD.
+                # Preserve the normal chat prompt and allow session lookups only.
+                self.inflight[sid] = dict(
+                    lookup_only=True,
+                    attached=True,
+                    passive=True,
+                    turn=event.event_input.turn_id,
+                    since=time.monotonic(),
+                    trace=[],
+                )
             else:
                 self.inflight.pop(sid, None)
         return output
@@ -3560,7 +3573,11 @@ class Research:
         data = self.inflight.get(sid)
         if data and data["turn"] == event.event_input.turn_id:
             self.inflight.pop(sid, None)
-            if data.get("exited") or data.get("manual_study"):
+            if (
+                data.get("exited")
+                or data.get("manual_study")
+                or data.get("lookup_only")
+            ):
                 return result
             req = data.get("request_id")
             if event.event_input.reason == "completed" and req:
@@ -3815,7 +3832,7 @@ class Research:
     async def prompt(self, event, ops, next_handler):
         result = await next_handler(event)
         turn = self.inflight.get(self.sid(ops))
-        if not turn:
+        if not turn or turn.get("lookup_only"):
             return result
         state = turn["state"]
         mode = state["mode"]
@@ -3913,7 +3930,7 @@ class Research:
                 for c in calls
             )
         scope = agent_tools.BOUND.set(
-            (self, ops, {c.tool_name for c in calls}, asyncio.Lock())
+            (self, ops, {tool_target(c) for c in calls}, asyncio.Lock())
         )
         token = WRAPPERS.set(
             frozenset(
@@ -3925,7 +3942,7 @@ class Research:
         try:
             outputs = await next_handler(event)
             pending = self.inflight.get(self.sid(ops))
-            if pending:
+            if pending and not pending.get("lookup_only"):
                 for c, o in zip(calls, outputs):
                     if len(pending["trace"]) >= 16:
                         break
@@ -3936,14 +3953,7 @@ class Research:
                     if proposed and len(pending.setdefault("proposed", [])) < 3:
                         pending["proposed"].append(proposed)
                     message = o.text or ""
-                    name = c.tool_name
-                    if name == "tool_call":
-                        args = (
-                            json.loads(c.arguments)
-                            if isinstance(c.arguments, str)
-                            else c.arguments
-                        )
-                        name = args["name"]
+                    name = tool_target(c) or c.tool_name
                     pending["trace"].append(
                         {
                             "name": name,

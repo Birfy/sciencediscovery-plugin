@@ -177,7 +177,7 @@ def owned_prior(details, script=None):
         package.name == "science.discovery.native"
         and len(old) > 1
         and old[1:] == new[1:]
-        and bool(re.fullmatch(r"0\.9\.(?:[0-9]|1[0-9]|2[0-2])", old[0]))
+        and bool(re.fullmatch(r"0\.9\.(?:[0-9]|1[0-9]|2[0-3])", old[0]))
         and details.get("enabled") is not False
         and not (
             set(details.get("env") or {})

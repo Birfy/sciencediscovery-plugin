@@ -73,9 +73,9 @@ def archive(state, token):
         createdAt=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.23",
+            version="0.9.24",
             plugin="science.discovery.native",
-            pluginVersion="0.9.23",
+            pluginVersion="0.9.24",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

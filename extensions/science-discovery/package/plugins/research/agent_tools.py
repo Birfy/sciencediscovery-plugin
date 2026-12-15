@@ -73,6 +73,7 @@ SPECS = {
     ),
 }
 NAMES = frozenset(SPECS)
+LOOKUPS = frozenset({"get_evolve_run", "get_evolve_budget", "get_idea_research"})
 
 
 def implementation(name):
@@ -125,31 +126,6 @@ async def register(ops):
             logging.getLogger(__name__).debug(
                 "SD register %s: %s", name, type(exc).__name__
             )
-
-
-def summary(d):
-    if not d:
-        return {"status": "not_found"}
-    return dict(
-        runId=d["id"],
-        statement=d["objective"],
-        status=d["status"],
-        step=d["step"],
-        algorithm=d["algorithm"],
-        expansions=d["rounds"],
-        evaluated=max(0, len(d.get("progress", [])) - 1)
-        if not d.get("job")
-        else max(0, len(d["job"]["nodes"]) - 1),
-        result=d.get("result"),
-        model=d.get("model"),
-        modelCalls=(d.get("job") or {}).get("calls"),
-        provider=(d.get("job") or {}).get("provider"),
-        scorecard=(d.get("job") or {}).get("scorecard"),
-        error=d.get("error"),
-        version=d.get("version"),
-        requiresConfirmation=d.get("status") == "design",
-        local=d.get("local", False),
-    )
 
 
 def study(s, requested=None):
@@ -272,6 +248,10 @@ async def invoke(host, ops, name, args):
     turn = host.inflight.get(sid)
     if not turn or turn.get("exited"):
         return dict(error="没有活动的 SD 用户会话")
+    if turn.get("lookup_only") and name not in LOOKUPS:
+        return dict(
+            error="当前已退出科研模式，只能查询本会话的实验、预算与研究树。请先重新进入科研模式。"
+        )
     snap = await ops.state.get(STATE)
     s = unpack(snap)
     d = s.get("design")
@@ -289,14 +269,20 @@ async def invoke(host, ops, name, args):
                 ideaTreePerRound=48,
             ),
             timeoutSeconds=240,
-            active=summary(d),
+            active=experiment.summary(d),
             note="Local ceilings only. Provider balance is unknown.",
         )
     if name == "get_evolve_run":
         rid = args.get("runId")
-        if rid and (not d or d["id"] != rid):
-            return s.get("sd_history", {}).get(rid, dict(status="not_found"))
-        return summary(d)
+        if not rid or (d and rid in (d["id"], (d.get("job") or {}).get("id"))):
+            return experiment.summary(d)
+        history = s.get("sd_history", {})
+        if rid in history:
+            return history[rid]
+        return next(
+            (row for row in history.values() if row.get("jobId") == rid),
+            dict(status="not_found"),
+        )
     if name == "get_idea_research":
         return study(s, args.get("researchId"))
     q = turn.get("user_query", "")
@@ -311,14 +297,14 @@ async def invoke(host, ops, name, args):
         if not d or args.get("runId") != d["id"]:
             return dict(status="not_found")
         if d["status"] not in ("running", "design", "unsupported"):
-            return summary(d)
+            return experiment.summary(d)
         d.update(status="cancelled", request=req)
         d.pop("launch", None)
         await ops.state.set(STATE, s, expected_version=snap.version)
         if d["id"] in host.searches:
             host.searches[d["id"]][0].set()
         turn["agent_action"] = "evolve"
-        return summary(d)
+        return experiment.summary(d)
     if turn.get("agent_action") or sid in host.jobs or (d and d["status"] == "running"):
         return dict(error="本轮已提交，或已有任务在运行，请查询已有进度。")
     if name == "create_evolve_run":
@@ -335,12 +321,8 @@ async def invoke(host, ops, name, args):
             ):
                 return dict(error="已有待确认实验，请先停止或完成。", runId=d["id"])
             if d["step"] > 1 or d["kind"] == "program":
-                return summary(d)
+                return experiment.summary(d)
             statement = d["objective"]
-        if d and d["status"] in ("done", "cancelled", "failed"):
-            s["sd_history"] = dict(
-                list({**s.get("sd_history", {}), d["id"]: summary(d)}.items())[-12:]
-            )
         if path:
             meta, _ = await programs.load(ops, path)
             d = experiment.create(s, path, dict(algorithm=alg))
@@ -392,7 +374,7 @@ async def invoke(host, ops, name, args):
         d.pop("launch", None)
         await ops.state.set(STATE, s, expected_version=snap.version)
         turn["agent_action"] = "evolve"
-        result = summary(d)
+        result = experiment.summary(d)
         if d["status"] == "running":
             result.update(
                 status="queued",

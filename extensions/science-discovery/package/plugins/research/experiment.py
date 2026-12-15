@@ -57,7 +57,49 @@ def kind(q):
     return "unknown"
 
 
+def summary(d):
+    if not d:
+        return {"status": "not_found"}
+    job = d.get("job") or {}
+    result = dict(
+        runId=d["id"],
+        statement=d["objective"],
+        status=d["status"],
+        step=d["step"],
+        algorithm=d["algorithm"],
+        expansions=d["rounds"],
+        evaluated=max(0, len(d.get("progress", [])) - 1)
+        if not d.get("job")
+        else max(0, len(d["job"]["nodes"]) - 1),
+        result=d.get("result"),
+        model=d.get("model"),
+        modelCalls=job.get("calls"),
+        provider=job.get("provider"),
+        scorecard=job.get("scorecard"),
+        error=d.get("error"),
+        version=d.get("version"),
+        requiresConfirmation=d.get("status") == "design",
+        local=d.get("local", False),
+    )
+    if job.get("id") and job["id"] != d["id"]:
+        result["jobId"] = job["id"]
+    if d.get("kind") == "codec" and d["status"] == "done" and job.get("holdout"):
+        test = job["holdout"]
+        if test.get("raw") and "size" in test:
+            result["holdout"] = dict(
+                originalBytes=test["raw"],
+                compressedBytes=test["size"],
+                ratio=test["size"] / test["raw"],
+            )
+    return result
+
+
 def create(s, q, flags=None):
+    # Chat commands, panel actions and model tools all replace the same design.
+    old = s.get("design")
+    if old and old.get("status") in ("done", "cancelled", "failed"):
+        history = {**s.get("sd_history", {}), old["id"]: summary(old)}
+        s["sd_history"] = dict(list(history.items())[-12:])
     flags = flags or {}
     s.update(page="evolve", mode="evolve")
     k = kind(q)

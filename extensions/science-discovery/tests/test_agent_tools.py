@@ -119,6 +119,116 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
             "error", json.loads(await tools.implementation("get_evolve_budget")())
         )
 
+    async def test_plain_chat_lookup_lifecycle(self):
+        plan = await self.call("create_evolve_run", statement="无损压缩")
+        extension.update(self.snap.value, "pick_off", None)
+        before = json.dumps(self.snap.value)
+        stamp = self.snap.version
+        event = NS(
+            event_input=NS(
+                turn_id="after-close",
+                text="你收到一条消息：\n"
+                + json.dumps(
+                    {
+                        "type": "user input",
+                        "origin_kind": "external_user_authored",
+                        "source": "webui",
+                        "content": "请查一下刚才的进展和预算",
+                    }
+                ),
+            )
+        )
+        await self.host.start(event, self.ops, AsyncMock())
+        prompt = NS(text="原生会话")
+        for handler in (self.host.prompt, self.host.attach):
+            self.assertIs(
+                await handler(event, self.ops, AsyncMock(return_value=prompt)), prompt
+            )
+        cards = {
+            r.args[0].card.name: r.args[0].source
+            for r in self.ops.tool.register.await_args_list
+        }
+        calls = (
+            NS(
+                tool_name="get_evolve_run",
+                tool_call_id="a",
+                arguments={"runId": plan["runId"]},
+            ),
+            NS(tool_name="get_evolve_budget", tool_call_id="b", arguments="{}"),
+        )
+
+        async def execute(batch):
+            import asyncio
+
+            run, budget = await asyncio.gather(
+                cards["get_evolve_run"](**calls[0].arguments),
+                cards["get_evolve_budget"](),
+            )
+            return (
+                extension.ToolCallEventOutput("a", text=run),
+                extension.ToolCallEventOutput("b", text=budget),
+            )
+
+        run, budget = await self.host.call(NS(event_input=calls), self.ops, execute)
+        self.assertEqual(json.loads(run.text), plan)
+        self.assertEqual(json.loads(budget.text)["active"], plan)
+        self.assertIsNone(tools.BOUND.get())
+        self.assertEqual((await self.call("get_idea_research"))["status"], "not_found")
+        for name in tools.NAMES - tools.LOOKUPS:
+            self.assertIn("只能查询", (await self.call(name))["error"])
+        await self.host.complete(event, self.ops, AsyncMock())
+        self.assertNotIn(self.host.sid(self.ops), self.host.inflight)
+        self.assertIn("error", await self.call("get_evolve_budget"))
+        self.assertEqual(json.dumps(self.snap.value), before)
+        self.assertEqual(self.snap.version, stamp)
+
+    async def test_wrapped_lookup_still_uses_host_gate(self):
+        await self.call("create_evolve_run", statement="无损压缩")
+        self.turn["trace"] = []
+        target = "get_evolve_budget"
+        call = NS(
+            tool_name="tool_call",
+            tool_call_id="wrapped",
+            arguments=json.dumps(dict(name=target, args={})),
+        )
+        event = NS(event_input=(call,))
+
+        async def execute(event):
+            text = await tools.implementation(target)()
+            self.assertIn(
+                "error", json.loads(await tools.implementation("get_evolve_run")())
+            )
+            return (extension.ToolCallEventOutput("wrapped", text=text),)
+
+        response = await self.host.call(event, self.ops, execute)
+        self.assertEqual(json.loads(response[0].text)["active"]["status"], "design")
+        deny = (extension.ToolCallEventOutput("wrapped", text="host denied"),)
+        self.assertEqual(
+            await self.host.call(event, self.ops, AsyncMock(return_value=deny)), deny
+        )
+        call.arguments = dict(name=target, args={}, unexpected=True)
+        blocked = AsyncMock()
+        self.assertEqual(
+            (await self.host.call(event, self.ops, blocked))[0].text, extension.DENIED
+        )
+        blocked.assert_not_awaited()
+
+    async def test_history_after_chat_replaces_design(self):
+        plan = await self.call("create_evolve_run", statement="无损压缩")
+        d = self.snap.value["design"]
+        d.update(
+            status="done",
+            job=dict(id="worker-id", nodes=[{}, {}], holdout=dict(raw=100, size=75)),
+        )
+        prior = await self.call("get_evolve_run", runId="worker-id")
+        self.assertEqual(prior["holdout"]["ratio"], 0.75)
+        extension.experiment.create(self.snap.value, "改进文本")
+        for rid in (plan["runId"], "worker-id"):
+            self.assertEqual(await self.call("get_evolve_run", runId=rid), prior)
+        self.assertEqual(
+            (await self.call("get_evolve_run", runId="foreign"))["status"], "not_found"
+        )
+
     async def test_scope_and_stop(self):
         a = await self.call("create_evolve_run", statement="无损压缩", local=True)
         self.assertTrue(a["requiresConfirmation"])
