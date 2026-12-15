@@ -1,0 +1,45 @@
+import {Replay} from "./Replay";
+import {createRoot} from "react-dom/client";
+import {useState,useRef} from "react";
+import {DocumentPreview} from "./views/DocumentPreview";
+import "./styles/tokens.css";
+import "./styles/workspace.css";
+import "./styles/conversation.css";
+import "./styles/design.css";
+import "./reader.css";
+import {inspect} from "./Evidence";
+function safeName(name:string){
+ const base=name.split(/[\\/]/).pop()!.replace(/[^a-zA-Z0-9._一-龥-]/g,"_").slice(-110);
+ return /\.(md|txt|json|csv|tsv|pdb|cif|mmcif|ent|mol|mol2|sdf|xyz|pqr)$/i.test(base)?base:base+".txt";
+}
+const initial=JSON.parse(document.getElementById("data")!.textContent!);
+function Viewer(){
+ const [raw,setRaw]=useState(false),[file,setFile]=useState(initial),[err,error]=useState("");
+ const [pack,setPack]=useState(null);
+ const selectDoc=(doc)=>{setRaw(false);setFile({name:doc.name,content:new TextDecoder().decode(doc.bytes)})};
+ const pick=useRef(null);
+ async function load(f){
+   if(!f)return;
+   if(f.size>20*1024*1024){error("请打开 20 MB 以内的文件。");return}
+   if(!/\.(pdb|ent|cif|mcif|mmcif|pqr|sdf|mol2?|xyz|md|json|csv|tsv|py|txt|xlsx|sdresearch)$/i.test(f.name)){error("暂不支持这种格式。");return}
+   try{
+     if(/\.sdresearch$/i.test(f.name)){
+       const data=await inspect(f);setPack({...data,key:Date.now()});selectDoc(data.docs[0]);error("");return;
+     }
+     setPack(null);
+     if(/\.xlsx$/i.test(f.name)){
+       const reader=new FileReader();reader.onload=()=>setFile({name:f.name,dataUrl:reader.result});reader.readAsDataURL(f);
+     }else setFile({name:f.name,content:await f.text()});
+     error("");setRaw(false);
+   }catch{error("文件读取或校验失败，请检查格式与大小。研究包解压后上限 32 MB。")}
+ }
+ const slot={label:file.name,path:file.name,loading:false,content:file.content,mediaType:file.mimeType,dataUrl:file.dataUrl};
+ const open=()=>pick.current.click();
+ return <main onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();load(e.dataTransfer.files[0])}}>
+ <input hidden ref={pick} type="file" accept=".pdb,.cif,.mmcif,.mcif,.ent,.mol,.mol2,.sdf,.xyz,.pqr,.md,.csv,.tsv,.py,.json,.txt,.xlsx,.sdresearch" onChange={e=>{load(e.target.files[0]);e.target.value=""}}/>
+ <header><strong>{file.name||"结构与文档"}</strong><div><button onClick={open}>打开本地文件</button>{file.content&&<a download={safeName(file.name)} href={"data:text/plain;charset=utf-8,"+encodeURIComponent((file.content.toWellFormed?.()??file.content))}>下载</a>}{file.content&&<button onClick={()=>setRaw(!raw)}>{raw?"预览":"源文"}</button>}</div></header>
+ {pack&&<div className="package"><span>{pack.title}　·　只读</span><select aria-label="研究包文件" onChange={e=>selectDoc(pack.docs[Number(e.target.value)])} key={pack.key}><option value="0">研究包说明</option>{pack.docs.slice(1).map((doc,i)=><option key={i+1} value={i+1}>{doc.name}</option>)}</select></div>}
+ {err&&<p role="alert">{err}</p>}
+ <article className="panel-doc">{!file.name?<button onClick={open} className="drop"><strong>拖入结构、文档或研究包</strong><span>PDB · mmCIF · SDF · XYZ · .sdresearch</span><small>仅在本机显示，不上传到模型</small></button>:raw||/\.html?$/i.test(file.name)||/text\/html/i.test(file.mimeType||"")?<pre>{file.content}</pre>:<DocumentPreview key={file.name+String(file.content?.length)} slot={slot} expanded={true} onExpand={()=>{}}/>}</article></main>
+}
+createRoot(document.getElementById("root")!).render(initial.mimeType==="application/x-sd-replay" ? <Replay data={JSON.parse(initial.content)}/> : <Viewer/>);

@@ -1,0 +1,10 @@
+{
+  "package_type": "agent_template",
+  "name": "sd-sciencediscovery",
+  "display_name": {"zh":"ScienceDiscovery","en":"ScienceDiscovery"},
+  "description": "ScienceDiscovery 主会话科研助手",
+  "display_description": {"zh":"ScienceDiscovery 主会话科研助手","en":"ScienceDiscovery research assistant"},
+  "avatar":"avatar.png",
+  "persona": {"dir":"./persona"},
+  "skills":[]
+}

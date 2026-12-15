@@ -1,0 +1,200 @@
+"""Private MCP jobs. Only prepared, single-use tickets can enter the SD engines."""
+
+import asyncio, base64, json, re, sys, threading, time, secrets
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+from mcp.server.fastmcp import FastMCP
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from research import engines, experiment, ideas, memory, programs, setup_sd
+
+SERVER = FastMCP("sdresearch")
+jobs = {}
+
+
+def consume(ticket, kind):
+    if not re.fullmatch(r"[a-f0-9]{48}", ticket):
+        raise ValueError("Invalid job ticket")
+    path = setup_sd.STATE_DIR / "jobs" / ticket
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > 8 * 1024**2:
+        raise ValueError("Missing or expired job")
+    raw = path.read_bytes()
+    path.unlink()
+    record = json.loads(raw)
+    if record["kind"] != kind or record["expires"] < time.time():
+        raise ValueError("Invalid permission")
+    return record["payload"]
+
+
+class Run:
+    def __init__(self):
+        self.stop = threading.Event()
+        self.pending = {}
+        self.progress = []
+        self.pulse = asyncio.Event()
+        self.last = time.monotonic()
+
+    async def invoke(self, messages):
+        if self.stop.is_set():
+            raise InterruptedError
+        ref = secrets.token_hex(12)
+        future = asyncio.get_running_loop().create_future()
+        self.pending[ref] = (future, messages)
+        self.pulse.set()
+        try:
+            ans = await asyncio.wait_for(future, 85)
+            return SimpleNamespace(
+                content=ans["content"],
+                usage_metadata=dict(total_tokens=ans.get("tokens")),
+            )
+        finally:
+            self.pending.pop(ref, None)
+
+    async def work(self, kind, data):
+        try:
+            async with asyncio.timeout(480):
+                if kind == "idea_tree_run":
+                    state = data["record"]
+
+                    def notify(s, calls):
+                        self.progress[:] = [
+                            dict(phase=s["phase"], nodes=len(s["nodes"]), calls=calls)
+                        ]
+                        self.pulse.set()
+
+                    calls = await ideas.run(state, self, notify, self.stop)
+                    return dict(record=state, calls=calls)
+
+                async def emit(n):
+                    self.progress.append({k: v for k, v in n.items() if k != "text"})
+                    self.pulse.set()
+
+                plan = data["plan"]
+                blocks = data.get("blocks")
+                if plan["kind"] == "codec":
+                    blocks = [base64.b64decode(t) for t in blocks]
+                return await experiment.execute(
+                    plan, blocks, emit, self.stop, model=self
+                )
+        finally:
+            self.pulse.set()
+
+    async def expire(self, key):
+        while key in jobs:
+            await asyncio.sleep(10)
+            if time.monotonic() - self.last > 100:
+                self.stop.set()
+                self.task.cancel()
+                jobs.pop(key, None)
+                return
+
+
+def launch(ticket, kind):
+    if len(jobs) >= 6:
+        raise RuntimeError("Too many active runs")
+    data = consume(ticket, kind)
+    key = secrets.token_hex(24)
+    run = jobs[key] = Run()
+    run.task = asyncio.create_task(run.work(kind, data))
+    run.reaper = asyncio.create_task(run.expire(key))
+    return dict(job=key, status="running")
+
+
+@SERVER.tool()
+async def engine_status(algorithm: str = "puct") -> dict[str, Any]:
+    """Check the selected engine before authorizing an experiment. No job is created."""
+    try:
+        await asyncio.to_thread(engines.load, algorithm)
+    except ModuleNotFoundError as exc:
+        return dict(version=engines.VERSION, error=engines.diagnosis(exc))
+    return dict(version=engines.VERSION, algorithm=algorithm, ready=True)
+
+
+@SERVER.tool()
+async def evolve_run(ticket: str) -> dict[str, Any]:
+    """Start an approved SD Evolve job. Ticket comes from the current WorkSwarm session."""
+    return launch(ticket, "evolve_run")
+
+
+@SERVER.tool()
+async def idea_tree_run(ticket: str) -> dict[str, Any]:
+    """Run a confirmed round of Idea Tree, using the session model via task_step."""
+    return launch(ticket, "idea_tree_run")
+
+
+@SERVER.tool()
+async def evolve_probe(ticket: str) -> dict[str, Any]:
+    """Measure the approved baseline and reject a non-discriminating evaluator."""
+    payload = consume(ticket, "evolve_probe")
+    try:
+        return await asyncio.to_thread(programs.probe, payload["plan"], payload["data"])
+    except programs.ExperimentError as e:
+        return dict(error=str(e))
+
+
+@SERVER.tool()
+async def python_run(ticket: str) -> dict[str, Any]:
+    """Run a user-confirmed numeric calculation in an isolated child."""
+    from research import computation
+
+    payload = consume(ticket, "python_run")
+    try:
+        return await asyncio.to_thread(computation.run, payload["code"])
+    except ValueError as exc:
+        return dict(error=str(exc))
+
+
+@SERVER.tool()
+async def memory_graph(ticket: str) -> dict[str, Any]:
+    """Build the SD property graph for a single WorkSwarm-approved snapshot."""
+    return memory.project(consume(ticket, "memory_graph"))
+
+
+@SERVER.tool()
+async def task_step(
+    job: str, replies: dict[str, Any] | None = None, cancel: bool = False
+) -> dict[str, Any]:
+    """Poll progress, supply outstanding host model answers, or cancel the job."""
+    run = jobs[job]
+    run.last = time.monotonic()
+    if cancel:
+        run.stop.set()
+        for future, _ in list(run.pending.values()):
+            if not future.done():
+                future.set_exception(InterruptedError())
+    for key, item in (replies or {}).items():
+        if key in run.pending and not run.pending[key][0].done():
+            run.pending[key][0].set_result(item)
+    if not run.task.done() and not run.pulse.is_set():
+        try:
+            await asyncio.wait_for(run.pulse.wait(), 0.32)
+        except TimeoutError:
+            pass
+    run.pulse.clear()
+    progress, run.progress = run.progress, []
+    if run.task.done():
+        jobs.pop(job, None)
+        run.reaper.cancel()
+        try:
+            return dict(status="done", result=run.task.result(), progress=progress)
+        except ModuleNotFoundError as exc:
+            return dict(status="failed", error=engines.diagnosis(exc))
+        except programs.ExperimentError as exc:
+            return dict(status="failed", error=str(exc))
+        except (Exception, asyncio.CancelledError) as exc:
+            return dict(
+                status="failed",
+                error="任务已停止"
+                if run.stop.is_set()
+                else "SD 执行失败 · " + type(exc).__name__,
+            )
+    return dict(
+        status="running",
+        progress=progress,
+        requests={k: m for k, (f, m) in run.pending.items() if not f.done()},
+    )
+
+
+if __name__ == "__main__":
+    SERVER.run(transport="stdio")

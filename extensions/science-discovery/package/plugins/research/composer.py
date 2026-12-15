@@ -1,0 +1,259 @@
+"""Interpret explicit user actions carried by the native WorkSwarm composer."""
+
+import json, re
+from . import lab
+
+SKILLS = {
+    "sd-idea-tree-team": "tree",
+    "sd-science-research-team": "design",
+    "sd-evolve-design": "evolve",
+    "sd-literature-searcher": "literature",
+    "sd-evidence-extractor": "review",
+    "sd-citation-reviewer": "review",
+    "sd-result-evaluator": "review",
+    "sd-computation-reviewer": "analysis",
+    "sd-report-writer": "report",
+}
+LABELS = {
+    "研究树": "tree",
+    "文献调研": "literature",
+    "证据复核": "review",
+    "实验设计": "design",
+    "数据分析": "analysis",
+    "研究报告": "report",
+    "evolve": "evolve",
+}
+
+
+def message(text):
+    # Only accept the host's top-level user envelope. Never parse nested notes,
+    # attachments, tool returns, forwarded agent messages or model output.
+    if not isinstance(text, str):
+        return "", []
+    intro, sep, raw = text.partition("\n")
+    if not sep or intro not in ("你收到一条消息：", "You receive a new message:"):
+        return "", []
+    try:
+        obj = json.loads(raw)
+    except (TypeError, ValueError, RecursionError):
+        return "", []
+    if (
+        not isinstance(obj, dict)
+        or obj.get("type") != "user input"
+        or obj.get("origin_kind") != "external_user_authored"
+        or obj.get("source") not in ("web", "webui")
+        or not isinstance(obj.get("content"), str)
+    ):
+        return "", []
+    skills = obj.get("skills_to_use") or []
+    return obj["content"].strip(), [
+        x for x in skills if isinstance(x, str)
+    ] if isinstance(skills, list) else []
+
+
+def command(query, skills):
+    # Native chips are flattened into a concatenated prefix by the desktop client.
+    # Check explicit selection as well as the text. Merely mentioning a skill is inert.
+    selected = next((s for s in skills if s in SKILLS), None)
+    if selected:
+        for s in skills:
+            query = query.removeprefix(s).lstrip()
+        body = query.lstrip("：: \u200b\ufeff")
+        if SKILLS[selected] == "tree":
+            body = re.sub(r"^(?:请展开)?研究树\s*[:：]\s*", "", body)
+        return SKILLS[selected], body
+    match = re.match(
+        r"^(?:/sd\s+|请展开)?(研究树|文献调研|证据复核|实验设计|数据分析|研究报告|evolve)\s*[:：]\s*(.+)$",
+        query,
+        re.I | re.S,
+    )
+    if match:
+        return LABELS[match[1].lower()], match[2].strip()
+    match = re.fullmatch(
+        r"/sd\s+(tree|evolve|review|report|literature|design|analysis)\s+(.+)",
+        query,
+        re.I | re.S,
+    )
+    if match:
+        return match[1].lower(), match[2].strip()
+    return None, query
+
+
+class Notice(str):
+    """An edit or navigation turn that should not grow the research graph."""
+
+
+def apply(state, text):
+    q, skills = message(text)
+    if not q and not skills:
+        return None
+    mode, body = command(q, skills)
+    if mode:
+        state["mode"] = mode
+        if mode in ("evolve", "tree"):
+            state["page"] = mode
+        current = state["branches"][state["active"]]
+        if (
+            mode == "tree"
+            and state["active"] == 0
+            and current["name"] == "主问题"
+            and body
+        ):
+            current["name"] = body.splitlines()[0][:60].strip() or "主问题"
+            current["objective"] = body[:2000]
+        if mode == "evolve" and not current.get("run"):
+            terms, sep, seed = re.sub("｜", "|", body, count=1).partition("|")
+            words = list(
+                dict.fromkeys(t.strip() for t in re.split("[,，]", terms) if t.strip())
+            )
+            if (
+                sep
+                and 1 <= len(words) <= 12
+                and max(map(len, words)) <= 60
+                and 0 < len(seed.strip()) <= 1800
+            ):
+                current["run"] = dict(
+                    method=state.get("method", "puct"), items=[], terms=words
+                )
+                lab.candidates(current["run"], [seed], None)
+                return "已创建评分目标和基线，开始第一轮。"
+            if body:
+                experiment(state, body)
+                return "已创建实验。准备一份不超过450字的基线草稿作为本次回答，说明假设与约束。等待用户确认才可启动搜索。"
+            return "请提供任务描述和约束。"
+        return "已按本条消息选择科研阶段，直接处理用户的问题。"
+    if state["mode"] == "off":
+        return None
+    # Control grammar cannot switch back to unrestricted tools or grant MCP access.
+    branches = state["branches"]
+    match = re.fullmatch(
+        r"(?:切换到?|进入)?(?:分支|节点)\s*#?(\d{1,2})(?:\s*[:：，,]\s*(.*))?", q, re.S
+    )
+    if match:
+        ix = int(match[1]) - 1
+        if not 0 <= ix < len(branches):
+            return Notice(
+                "节点编号不存在，保持原节点。仅解释有效编号范围，不要生成子问题。"
+            )
+        state.update(active=ix, page="tree", mode="tree")
+        return (
+            "已切换节点，按本次选中分支处理后续问题。"
+            if match[2]
+            else Notice("已切换节点，仅简述当前节点，不要生成子问题。")
+        )
+    if q in ("返回上一级", "回到主问题"):
+        state.update(
+            active=0
+            if q == "回到主问题"
+            else branches[state["active"]].get("parent", 0),
+            page="tree",
+            mode="tree",
+        )
+        return Notice("已返回上级节点，仅概述当前路径，不要生成子问题。")
+    match = re.fullmatch(r"(新建分支|添加证据|记证据)\s*[:：]\s*(.+)", q, re.S)
+    if match:
+        value = match[2].strip()
+        if match[1] == "新建分支":
+            n = len(branches)
+            lab.fork(state, value)
+            if n == len(branches):
+                return Notice(
+                    "分支未创建。检查名称是否重复、超过 60 字、已剪枝或达到深度和节点预算。不要生成子问题。"
+                )
+            state.update(page="tree", mode="tree")
+            return Notice(
+                "已新建并进入子分支，仅说明接下来可核对的问题，不要生成子问题。"
+            )
+        notes = branches[state["active"]]["notes"]
+        if not 0 < len(value) <= 280 or len(notes) >= 12:
+            return Notice("记录未保存，每条上限 280 字，每节点 12 条。不要生成子问题。")
+        if value not in notes:
+            notes.append(value)
+        state["page"] = "tree"
+        return Notice("已将记录加入本分支，仅提示这是待核实资料，不要生成子问题。")
+    return None
+
+
+def facts(state):
+    b = state["branches"][state["active"]]
+    data = {
+        "path": lab.route(state),
+        "notes": b["notes"],
+        "node": state["active"] + 1,
+        "count": len(state["branches"]),
+    }
+    if state["mode"] == "literature" and b.get("papers"):
+        data["papers"] = b["papers"]
+    from . import conversation
+
+    data.update(conversation.facts(state))
+    for v in reversed(state.get("versions", [])):
+        if v.get("branch") == state["active"] and v.get("calculation"):
+            data["calculation"] = dict(
+                version=v["id"], code_sha=v["sha"], **v["calculation"]
+            )
+            break
+    if state["mode"] == "tree":
+        from .ideas import config
+
+        data["settings"] = config(state)
+        r = b.get("research")
+        if r:
+            x = r["nodes"][b.get("focus", 0)]
+            data["research"] = dict(
+                node=x["hypothesis"],
+                experiments=x.get("experiments", []),
+                score=x.get("score"),
+                insight=x.get("insight"),
+                version=r.get("version"),
+            )
+        data["children"] = [
+            dict(node=i + 1, title=x["name"])
+            for i, x in enumerate(state["branches"])
+            if x.get("parent") == state["active"]
+        ]
+    r = b.get("run")
+    if state["mode"] == "evolve" and state.get("design"):
+        from . import experiment
+
+        data["experiment"] = experiment.facts(state["design"])
+    elif state["mode"] == "evolve" and r and not r.get("paused"):
+        parent = lab.search(r)
+        data.update(
+            objective=r.get("objective"),
+            rubric=r.get("rubric"),
+            terms=r["terms"],
+            parent=r["items"][parent]["text"] if parent is not None else "",
+        )
+    if state.get("mcp"):
+        data["allowed_mcp"] = state["mcp"]
+    return (
+        json.dumps(data, ensure_ascii=False)
+        .replace("<", r"\u003c")
+        .replace(">", r"\u003e")
+    )
+
+
+def experiment(state, objective, seed=""):
+    r = dict(
+        method=state.get("method", "puct"),
+        objective=objective.strip()[:500],
+        items=[],
+        terms=[],
+        rounds=1,
+        rubric="0 分为偏离目标或捏造事实，5 分为部分满足，10 分为满足全部约束、表达清晰且可核查。",
+    )
+    state["branches"][state["active"]]["run"] = r
+    state.update(mode="evolve", page="evolve")
+    if seed.strip():
+        lab.candidates(r, [seed], None)
+
+
+def bibliography(q):
+    m = re.fullmatch(
+        r"查文献(?:\s+(all|arxiv|crossref|pubmed|europepmc|openalex|doi|arxivid))?\s*[:：][ \t]*([^\n]+)",
+        q,
+        re.I,
+    )
+    if m:
+        return (m[1] or "all").lower(), m[2].strip()

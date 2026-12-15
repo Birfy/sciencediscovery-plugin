@@ -1,0 +1,150 @@
+"""Regression cases for the WorkSwarm-managed MCP adapters."""
+
+import asyncio, json, os, re, sys, tempfile, time, unittest, zipfile
+from pathlib import Path
+from unittest.mock import patch, AsyncMock
+from types import SimpleNamespace
+
+base = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(base))
+from package.plugins.research import (
+    setup_sd as sd,
+    runtime_client,
+    experiment,
+    programs,
+    composer,
+    memory,
+)
+
+
+class Cases(unittest.IsolatedAsyncioTestCase):
+    async def test_integrity(self):
+        with zipfile.ZipFile(base / "ScienceDiscovery-0.9.19.zip") as z:
+            self.assertIsNone(z.testzip())
+            self.assertEqual(
+                json.loads(z.read("manifest.json"))["package_type"], "extension"
+            )
+            self.assertEqual(
+                len([s for s in z.namelist() if s.endswith("/SKILL.md")]), 17
+            )
+            self.assertEqual(
+                len(
+                    [
+                        s
+                        for s in z.namelist()
+                        if "/experts/" in s and s.endswith("/manifest.json")
+                    ]
+                ),
+                9,
+            )
+            for name in z.namelist():
+                self.assertNotRegex(
+                    z.read(name), rb"sk-[\w-]{25,}|/workspace/(?:scratch|SD-|shared/)"
+                )
+            self.assertIn(
+                "plugins/research/engine_lib/agentdescent/domains/router.py",
+                z.namelist(),
+            )
+
+    async def test_frozen(self):
+        async def read_file(path):
+            src = (base / "examples/project" / path).read_text()
+            return dict(file=dict(content=src + extra))
+
+        extra = ""
+        ops = SimpleNamespace(session=SimpleNamespace(read_file=read_file))
+        state = dict(mode="off", active=0, branches=[dict(name="城市", notes=[])])
+        await experiment.message(
+            state, "/evolve-design --no-confirm experiment.json", [], ops
+        )
+        d = state["design"]
+        self.assertFalse(d["auto"])
+        self.assertEqual(d["kind"], "program")
+        extra = "\n"
+        with self.assertRaises(programs.ExperimentError):
+            await programs.frozen(ops, d)
+
+    def test_paths(self):
+        for bad in (
+            "/tmp/n.py",
+            "../escape.py",
+            "C:\\bad.py",
+            "a/../x.py",
+            "b//a.py",
+            ".env.py",
+            "foo.sh",
+        ):
+            with self.assertRaises(programs.ExperimentError):
+                programs.path(bad, ".py")
+
+    async def test_disabled(self):
+        async def rpc(method, args):
+            if method == "mcp.list":
+                self.assertEqual(args["filter"], "local")
+                return dict(items=[dict(name="sdresearch")])
+            self.assertEqual(method, "mcp.show")
+            return dict(item=dict(connection_state="disabled"))
+
+        self.assertFalse(await sd.ready_server(rpc, "sdresearch"))
+
+    async def test_wrong_owner(self):
+        async def rpc(method, args):
+            if method == "mcp.list":
+                return dict(items=[dict(name=sd.SERVER, connection_state="connected")])
+            self.assertEqual(method, "mcp.show")
+            return dict(
+                item=dict(
+                    args=["-I", "/tmp/test.py"],
+                    command=sys.executable,
+                    transport="stdio",
+                )
+            )
+
+        with self.assertRaises(ValueError):
+            await sd.ensure_literature(rpc)
+
+    async def test_ticket_cleanup(self):
+        with (
+            tempfile.TemporaryDirectory() as work,
+            patch.object(sd, "STATE_DIR", Path(work)),
+            patch.object(sd, "ready_server", AsyncMock(return_value=True)),
+        ):
+
+            async def rpc(method, args):
+                t = args["arguments"]["ticket"]
+                self.assertRegex(t, "^[0-9a-f]{48}$")
+                p = Path(work, "jobs", t)
+                self.assertEqual(p.stat().st_mode & 0o777, 0o600)
+                self.assertNotIn("private", str(args))
+                raise RuntimeError("no response")
+
+            with self.assertRaises(RuntimeError):
+                await runtime_client.start(rpc, "memory_graph", {"private": True})
+            self.assertFalse(list(Path(work, "jobs").iterdir()))
+
+    def test_literature_commands(self):
+        for k in (
+            "arxiv",
+            "arxivid",
+            "openalex",
+            "crossref",
+            "pubmed",
+            "doi",
+            "europepmc",
+            "all",
+        ):
+            self.assertEqual(
+                composer.bibliography("查文献 " + k + "：heat"), (k, "heat")
+            )
+        self.assertEqual(composer.bibliography("查文献：heat"), ("all", "heat"))
+
+    def test_no_direct(self):
+        from package.plugins.research.sciencediscovery_evolve.vendor.puct import sandbox
+
+        with patch.object(
+            sandbox,
+            "detect_local_capability",
+            return_value=sandbox.SandboxCapability(backend="direct"),
+        ):
+            with self.assertRaises(programs.ExperimentError):
+                programs.capability()

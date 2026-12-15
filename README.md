@@ -1,6 +1,20 @@
 # sciencediscovery-plugin
 
-一个插件：文献调研。宿主基线是 JiuwenSwarm v0.2.10。
+| 目录 | 类型 | 适用版本 |
+| --- | --- | --- |
+| [ScienceDiscovery 科研工作区](extensions/science-discovery/) | 系统插件，集成主会话、研究树、Evolve、成果与预览 | WorkSwarm 0.2.11.beta1 |
+| [文献调研](plugins/literature-review/) | Agent 插件，提供四个文献技能 | JiuwenSwarm v0.2.10 |
+
+## 构建 ScienceDiscovery 系统插件
+
+```bash
+cd extensions/science-discovery
+python3 build.py
+```
+
+在 WorkSwarm 的扩展页上传生成的 `ScienceDiscovery-0.9.19.zip`。安装方法、运行限制及验证步骤见[系统插件说明](extensions/science-discovery/README.md)。
+
+## 文献调研插件
 
 插件包在 `plugins/literature-review/`，按 openJiuwen-ai/agent-plugin 的 plugin 规范组织。里面有三个从 openJiuwen-ai/sciencediscovery 原样拷贝的技能，以及一个只负责串联它们的 `literature-review` 技能：
 

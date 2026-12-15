@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "package_type": "extension",
+  "package": {
+    "id": "science.discovery.research",
+    "version": "0.9.19",
+    "domain": "agentserver"
+  },
+  "display": {
+    "name": {
+      "zh": "SD 科研工作区",
+      "en": "SD Research"
+    }
+  },
+  "extensions": [
+    {
+      "id": "research",
+      "runtime": "backend",
+      "module": "extension.py"
+    }
+  ],
+  "ui": {
+    "apiVersion": 1,
+    "items": [
+      {
+        "type": "web.slot.contribution",
+        "id": "mode",
+        "slot": "conversation.input.below",
+        "instanceKey": "mode",
+        "order": 10,
+        "renderer": {
+          "kind": "webui-tree"
+        }
+      },
+      {
+        "type": "web.slot.contribution",
+        "id": "notebook",
+        "slot": "conversation.panel.right",
+        "instanceKey": "notebook",
+        "order": 10,
+        "renderer": {
+          "kind": "webui-tree"
+        }
+      },
+      {
+        "type": "web.slot.contribution",
+        "id": "reader",
+        "slot": "conversation.panel.right",
+        "instanceKey": "reader",
+        "order": 20,
+        "renderer": {
+          "kind": "webui-tree"
+        }
+      },
+      {
+        "type": "web.slot.contribution",
+        "id": "reply",
+        "slot": "conversation.session.content.after",
+        "order": 10,
+        "renderer": {
+          "kind": "webui-tree"
+        }
+      }
+    ]
+  }
+}
