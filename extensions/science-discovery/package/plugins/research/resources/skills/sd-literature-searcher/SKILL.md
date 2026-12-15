@@ -38,3 +38,5 @@ Return paths, queries, coverage and limitations. Use SUFFICIENT for fulfilled re
 仅使用当前会话经授权的宿主能力。无法写入或运行时，直接在对话返回结果和限制。
 
 在 WorkSwarm 里，用户可直接发送「查文献：公开检索词」或「查文献 arxiv：公开检索词」。宿主连接器 sdliterature 的 search 支持 all、crossref、arxiv、pubmed、europepmc、openalex、doi、arxivid。默认联合检索，若 failed 列表非空应注明缺少的来源。优先使用当前轮已返回的 records 或 papers。不要将私有资料作为查询内容。区分元数据、摘要与全文，引用只使用实际返回的标识符和链接，检索失败时说明证据缺口。
+
+如需联网检索文献，直接调用主会话工具 `search_literature`，仅传公开关键词或标识。已有本轮题录时先复用。根据 rows、failed 和 error 说明可核实的结果和缺口，不使用付费搜索。

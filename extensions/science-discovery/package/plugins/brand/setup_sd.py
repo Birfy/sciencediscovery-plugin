@@ -177,7 +177,7 @@ def owned_prior(details, script=None):
         package.name == "science.discovery.native"
         and len(old) > 1
         and old[1:] == new[1:]
-        and bool(re.fullmatch(r"0\.9\.(?:[0-9]|1[0-8])", old[0]))
+        and bool(re.fullmatch(r"0\.9\.(?:[0-9]|1[0-9]|20)", old[0]))
         and details.get("enabled") is not False
         and not (
             set(details.get("env") or {})
@@ -186,7 +186,11 @@ def owned_prior(details, script=None):
     )
 
 
-async def ensure_literature(rpc):
+class LiteratureUnavailable(RuntimeError):
+    """Report a connection problem separately from a provider failure."""
+
+
+async def ensure_literature(rpc, *, provision=True):
     config = spec()
     existing = next(
         (
@@ -198,6 +202,8 @@ async def ensure_literature(rpc):
     )
     if existing:
         details = (await rpc("mcp.show", dict(name=SERVER)))["item"]
+        if existing.get("enabled") is False or details.get("enabled") is False:
+            return "disabled"
         if not matches(details):
             if not owned_prior(details):
                 raise ValueError("A different connector has this name")
@@ -210,6 +216,8 @@ async def ensure_literature(rpc):
         if existing.get("connection_state") == "connected":
             return "connected"
         return "disabled"
+    if not provision and report().get("literature") in ("disabled", "connected"):
+        return "missing"
     await rpc("mcp.register_custom", config)
     result = await rpc("mcp.connect", dict(name=SERVER))
     if result.get("type") != "connected":
@@ -292,12 +300,27 @@ async def search(query, source="all", limit=5):
     if not 1 <= len(query) <= 250 or re.search(r"sk-[\w-]{18,}", query):
         raise ValueError("Only public search terms are allowed")
     async with local_gateway() as rpc:
-        details = (await rpc("mcp.show", dict(name=SERVER)))["item"]
-        if owned_prior(details) and details.get("connection_state") == "connected":
-            await ensure_literature(rpc)
-            details = (await rpc("mcp.show", dict(name=SERVER)))["item"]
-        if not matches(details) or details.get("connection_state") != "connected":
-            raise RuntimeError("Connector unavailable")
+        try:
+            status = await ensure_literature(rpc, provision=False)
+            details = (
+                (await rpc("mcp.show", dict(name=SERVER)))["item"]
+                if status == "connected"
+                else {}
+            )
+        except (ValueError, KeyError, RuntimeError) as exc:
+            raise LiteratureUnavailable(
+                "sdliterature 注册失败或同名配置冲突，请检查宿主 MCP 管理。"
+            ) from exc
+        if (
+            status != "connected"
+            or not matches(details)
+            or details.get("transport") != "stdio"
+            or details.get("enabled") is False
+            or details.get("connection_state") != "connected"
+        ):
+            raise LiteratureUnavailable(
+                "sdliterature 未连接。请在 WorkSwarm 的 MCP 管理中启用并连接，若缺失请在科研笔记设置中重试导入。"
+            )
         arguments = dict(query=query, limit=limit, source=source)
         listed = (await rpc("mcp_app.list_tools", dict(server=SERVER))).get("tools", [])
         if "search_all" in {x.get("name") for x in listed}:

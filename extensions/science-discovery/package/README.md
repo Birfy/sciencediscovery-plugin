@@ -1,4 +1,4 @@
-# ScienceDiscovery 0.9.19 · WorkSwarm 科研系统扩展
+# ScienceDiscovery 0.9.21 · WorkSwarm 科研系统扩展
 
 目标是 WorkSwarm v0.2.11.beta1 本机个人部署。扩展 ID 为 science.discovery.native，包含网关外观和科研两个成员。复用原生会话、模型、目录、技能、专家和 MCP。没有修改 WorkSwarm。安装前请信任来源，系统扩展能在宿主进程运行 Python。
 
@@ -8,16 +8,16 @@
 
 ## 安装
 
-0.9.19 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
+0.9.21 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
 
 在扩展页上传整个 ZIP，或在 WorkSwarm 会话发送安装命令。按本机实际位置修改绝对路径。
 
 ```text
-/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.19.zip"
+/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.21.zip"
 /extension query science.discovery.native
 ```
 
-macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.19.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.19.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
+macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.21.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.21.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
 
 ## 首次加载
 
@@ -88,3 +88,7 @@ macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.19.z
 
 SD 基线 openJiuwen-ai/sciencediscovery 44ce40808d3b6f1c2fe0cfec55db646154b2e407，Apache-2.0。WorkSwarm 基线 v0.2.11.beta1，6ea54cf。修改范围含 Desktop 阅读器、ScoreChart、EvolveTree、EvolveNodeList 的布局和编号适配、结构渲染、品牌资源、研究树、文本与压缩演化、内置评估器、搜索引擎领域适配、本地图谱、文献连接器、说明型技能和角色模板。
 三方声明见 Reader-Licenses.md、plugins/research/LICENSE-agentdescent.md 与 plugins/research/LICENSE-3Dmol.md。
+
+## 模型检索文献
+
+科研会话可以直接调用 `search_literature`。此工具通过宿主管理的 `sdliterature.search` 获取公开题录，结果保存在当前分支的文献页。只有题录或摘要时不能作为全文引证。仅传公开关键词，手动停用的服务需在宿主中重新连接。也可以在会话发送「查文献：urban heat island」。付费搜索仍按科研模式的限制处理。

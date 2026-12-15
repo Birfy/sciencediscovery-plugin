@@ -17,6 +17,20 @@ from package.plugins.research import (
 
 
 class Upgrade(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_budget(self):
+        state = dict(mode="off", active=0, branches=[dict(name="Q", notes=[])])
+        plan = experiment.create(state, "优化无损字节压缩算法 6 次扩展")
+        self.assertEqual(plan["rounds"], 6)
+        await experiment.message(state, "任务：优化压缩算法 7 次扩展", [], None)
+        self.assertEqual(state["design"]["rounds"], 7)
+        await experiment.message(state, "任务：优化压缩算法 13 次扩展", [], None)
+        await experiment.message(state, "确认", [], None)
+        self.assertEqual(state["design"]["step"], 1)
+        await experiment.message(state, "改成 6 次扩展", [], None)
+        await experiment.message(state, "确认", [], None)
+        self.assertEqual(state["design"]["step"], 2)
+        self.assertEqual(state["design"]["rounds"], 6)
+
     async def test_retry(self):
         state = dict(mode="off", active=0, branches=[dict(name="Q", notes=[])])
         old = experiment.create(state, "优化压缩算法", dict(algorithm="openevolve"))

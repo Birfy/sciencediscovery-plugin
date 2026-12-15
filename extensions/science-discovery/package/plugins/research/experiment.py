@@ -77,6 +77,21 @@ def create(s, q, flags=None):
         rubric="依据任务约束、事实一致性与清晰度盲评。禁止捏造事实。",
         history=[],
     )
+    if k == "codec":
+        d["local"] = "本地搜索" in q
+        # Apply the budget to every creation path, including agent tools,
+        # goal edits and direct creation outside the chat command parser.
+        budget = re.search(r"(?<![0-9])([0-9]+)\s*(?:次\s*扩展|轮\s*搜索)", q)
+        if budget:
+            if len(budget[1]) <= 3 and 1 <= int(budget[1]) <= 12:
+                d["rounds"] = int(budget[1])
+                d["explicit_rounds"] = True
+            else:
+                d.update(
+                    error="支持 1–12 次扩展，请重新指定预算。",
+                    auto=False,
+                    invalid_budget=True,
+                )
     if k == "text":
         task, sep, seed = q.partition("|")
         if sep:
@@ -128,6 +143,9 @@ async def samples(ops, d):
 
 
 async def forward(d, ops):
+    if d.get("invalid_budget"):
+        d["error"] = "支持 1–12 次扩展，请重新指定预算。"
+        return
     d.pop("adjust", None)
     d.pop("error", None)
     if d["status"] != "design" or not d["step"]:
@@ -265,15 +283,6 @@ async def message(s, q, skills, ops):
         if not cmd and d and d.get("auto"):
             flags["auto"] = True
         d = create(s, body, flags)
-        if body and d["kind"] == "codec":
-            if "本地搜索" in body:
-                d["local"] = True
-            budget = re.search(r"(\d{1,3})\s*(?:次扩展|轮搜索)", body)
-            if budget:
-                if 1 <= int(budget[1]) <= 12:
-                    d["rounds"] = int(budget[1])
-                else:
-                    d.update(error="支持 1–12 次扩展，请重新指定预算。", auto=False)
     elif q in ("取消", "取消实验", "停止", "结束实验"):
         d.update(status="cancelled")
     elif d["status"] in ("done", "cancelled", "failed"):
@@ -294,6 +303,10 @@ async def message(s, q, skills, ops):
             ):
                 if field in previous:
                     d[field] = previous[field]
+            if previous.get("explicit_rounds"):
+                d["explicit_rounds"] = True
+                d.pop("invalid_budget", None)
+                d.pop("error", None)
             d.update(status="design", step=1)
         elif q.startswith("新实验："):
             d = create(s, q[4:])
@@ -341,6 +354,8 @@ async def message(s, q, skills, ops):
                 d["error"] = f"当前实验支持 1–{limit} 次扩展。"
                 return True
             d["rounds"] = int(m[1])
+            d["explicit_rounds"] = True
+            d.pop("invalid_budget", None)
         if d["kind"] == "codec":
             if "本地搜索" in q:
                 d.update(local=True, model="本地参数搜索")

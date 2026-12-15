@@ -2,7 +2,7 @@
 
 import asyncio, json, re, logging
 from contextvars import ContextVar
-from . import assist, conversation, experiment, ideas, programs
+from . import assist, conversation, experiment, ideas, programs, setup_sd
 from openjiuwen.core.events.builtins.event_types.tool_register import ToolRegisterSpec
 from openjiuwen.core.foundation.tool import ToolCard
 
@@ -13,7 +13,26 @@ def string(size=160):
     return {"type": "string", "maxLength": size}
 
 
+SOURCES = (
+    "all",
+    "crossref",
+    "arxiv",
+    "pubmed",
+    "europepmc",
+    "openalex",
+    "doi",
+    "arxivid",
+)
 SPECS = {
+    "search_literature": (
+        "Search public scholarly literature via WorkSwarm sdliterature MCP. 文献检索首选。Use public keywords only, or an exact DOI/arXiv ID. Returns verified identifiers, URLs, metadata and available abstracts, not full text. No paid search.",
+        {
+            "query": string(250),
+            "source": {"type": "string", "enum": list(SOURCES)},
+            "limit": {"type": "integer", "minimum": 1, "maximum": 10},
+        },
+        ["query"],
+    ),
     "get_evolve_budget": (
         "Read actual SD expansion and model-call limits for this session before creating an experiment.",
         {},
@@ -177,6 +196,70 @@ def authorized(q, tree=False):
     )
 
 
+async def literature(ops, turn, state, args):
+    from .extension import STATE, unpack
+
+    query = args.get("query")
+    source = args.get("source", "all")
+    limit = args.get("limit", 5)
+    if (
+        not isinstance(query, str)
+        or not 1 <= len(query.strip()) <= 250
+        or re.search(
+            r"sk-[\w-]{18,}|[\r\n\x00]|-----BEGIN |(?:api[_-]?key|token|password)\s*[:=]|(?:/Users/|/home/|[A-Za-z]:\\)",
+            query,
+            re.I,
+        )
+        or source not in SOURCES
+        or type(limit) is not int
+        or not 1 <= limit <= 10
+    ):
+        return dict(error="仅传入公开检索词或文献标识（1–250 字符），每次取 1–10 条。")
+    if turn.get("literature_calls", 0) >= 5:
+        return dict(error="本轮已完成五次文献检索请求，请汇总已有证据并列出缺口。")
+    turn["literature_calls"] = turn.get("literature_calls", 0) + 1
+    ix = state["active"]
+    try:
+        papers = await asyncio.wait_for(
+            setup_sd.search(query.strip(), source, limit), timeout=23
+        )
+    except setup_sd.LiteratureUnavailable as exc:
+        return dict(error=str(exc), service="sdliterature")
+    except (TimeoutError, ConnectionError, OSError):
+        return dict(
+            error="文献服务超时或网关不可达。可缩小检索范围或稍后重试。", source=source
+        )
+    except (ValueError, RuntimeError, KeyError):
+        return dict(
+            error="文献来源未返回可核实的题录。可改用其他来源或核对文献标识。",
+            source=source,
+        )
+    # Do not let a slow result overwrite another branch or lose the tool reply
+    # if a concurrent panel action advances the state version.
+    saved = False
+    try:
+        snap = await ops.state.get(STATE)
+        latest = unpack(snap)
+        if (
+            latest["active"] == ix
+            and latest["branches"][ix]["name"] == state["branches"][ix]["name"]
+            and papers["rows"]
+        ):
+            latest["branches"][ix]["papers"] = papers
+            await ops.state.set(STATE, latest, expected_version=snap.version)
+            saved = True
+    except Exception as exc:
+        logging.getLogger(__name__).warning(
+            "SD paper snapshot not saved: %s", type(exc).__name__
+        )
+    return dict(
+        **papers,
+        service="sdliterature.search",
+        saved=saved,
+        evidence="题录和可用摘要，非全文。只引用返回的标识与链接。",
+    )
+
+
 async def invoke(host, ops, name, args):
     args = {k: v for k, v in args.items() if v is not None}
     from .extension import STATE, unpack
@@ -188,6 +271,8 @@ async def invoke(host, ops, name, args):
     snap = await ops.state.get(STATE)
     s = unpack(snap)
     d = s.get("design")
+    if name == "search_literature":
+        return await literature(ops, turn, s, args)
     if name == "get_evolve_budget":
         return dict(
             algorithms=["puct", "openevolve"],
@@ -263,7 +348,13 @@ async def invoke(host, ops, name, args):
                 return dict(
                     error="通用程序实验需要项目 JSON 清单 manifestPath。支持无损字节压缩和文本改进。"
                 )
-            rounds = args.get("expansions", d["rounds"])
+            if d.get("invalid_budget"):
+                return dict(error="请用户指定 1–12 次扩展。")
+            rounds = (
+                d["rounds"]
+                if d.get("explicit_rounds")
+                else args.get("expansions", d["rounds"])
+            )
             if type(rounds) != int or not 1 <= rounds <= (
                 12 if d["kind"] == "codec" else 3
             ):

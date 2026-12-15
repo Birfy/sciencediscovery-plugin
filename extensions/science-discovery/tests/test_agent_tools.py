@@ -35,10 +35,74 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
     async def call(self, name, **kw):
         return await tools.invoke(self.host, self.ops, name, kw)
 
+    async def test_public_literature(self):
+        record = dict(
+            rows=[
+                dict(
+                    url="https://doi.org/10.1038/nature14539",
+                    identifier="10.1038/nature14539",
+                )
+            ],
+            failed=["europepmc"],
+            query="urban heat island",
+            source="all",
+        )
+        with patch.object(
+            tools.setup_sd, "search", AsyncMock(return_value=record)
+        ) as search:
+            result = await self.call("search_literature", query="urban heat island")
+            search.assert_awaited_once_with("urban heat island", "all", 5)
+            self.assertTrue(result["saved"])
+            self.assertEqual(self.snap.value["branches"][0]["papers"], record)
+            self.assertEqual(result["failed"], ["europepmc"])
+            self.assertNotIn("paid_search", extension.ALLOWED)
+
+    async def test_invalid_queries(self):
+        with patch.object(tools.setup_sd, "search", AsyncMock()) as search:
+            for args in (
+                {"query": " "},
+                {"query": "password=1234"},
+                {"query": "heat", "source": "weird"},
+                {"query": "heat", "limit": 11},
+            ):
+                self.assertIn("error", await self.call("search_literature", **args))
+            search.assert_not_awaited()
+
+    async def test_disabled_literature(self):
+        from contextlib import asynccontextmanager
+
+        sd = tools.setup_sd
+        calls = []
+
+        async def rpc(method, args):
+            calls.append(method)
+            if method == "mcp.list":
+                return dict(
+                    items=[
+                        dict(
+                            name=sd.SERVER, connection_state="connected", enabled=False
+                        )
+                    ]
+                )
+            if method == "mcp.show":
+                return dict(
+                    item=dict(sd.spec(), enabled=False, connection_state="connected")
+                )
+            raise AssertionError(method)
+
+        @asynccontextmanager
+        async def gateway():
+            yield rpc
+
+        with patch.object(sd, "local_gateway", gateway):
+            out = await self.call("search_literature", query="urban heat island")
+            self.assertIn("未连接", out["error"])
+            self.assertEqual(calls, ["mcp.list", "mcp.show"])
+
     async def test_native_cards(self):
         await tools.register(self.ops)
         cards = [v.args[0].card for v in self.ops.tool.register.await_args_list]
-        self.assertEqual(len(cards), 6)
+        self.assertEqual(len(cards), 7)
         self.assertEqual({c.name for c in cards}, tools.NAMES)
         for c in cards:
             self.assertIn(c.name, extension.ALLOWED)
@@ -69,6 +133,13 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
             "cancelled",
         )
         self.assertEqual((await self.call("get_evolve_run"))["status"], "cancelled")
+
+    async def test_explicit_user_budget(self):
+        plan = await self.call(
+            "create_evolve_run", statement="优化无损字节压缩算法 6 次扩展", expansions=5
+        )
+        self.assertEqual(plan["expansions"], 6)
+        self.assertTrue(plan["requiresConfirmation"])
 
     async def test_budget(self):
         result = await self.call(

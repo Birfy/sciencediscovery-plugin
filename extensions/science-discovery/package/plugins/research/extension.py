@@ -83,7 +83,7 @@ ALLOWED = (
         }
     )
 )
-DENIED = "本批包含科研模式未授权的工具，未执行。请单独调用宿主 write_file、edit_file 或 bash，并遵循宿主权限。"
+DENIED = "本批包含科研模式未授权的工具，未执行。文献检索请单独调用 search_literature，仅传公开关键词。文件和命令请使用宿主已授权工具。"
 
 
 def text(value, **props):
@@ -3478,12 +3478,14 @@ class Research:
                         setup_sd.search(query, source), timeout=23
                     )
                     control = "仅依据 papers 返回的题录和摘要作答。逐条列出标题、标识、链接及证据等级。不使用其他来源或重复检索。"
-                except Exception:
+                except Exception as exc:
                     papers = dict(
                         source=source,
                         query="检索未完成",
                         rows=[],
-                        error="未能完成检索。请检查宿主 sdliterature 连接或切换来源。",
+                        error=str(exc)
+                        if isinstance(exc, setup_sd.LiteratureUnavailable)
+                        else "未能完成检索。请检查宿主 sdliterature 连接或切换来源。",
                     )
                     control = "文献检索未完成。说明失败并建议检查连接或更换来源，禁止补写引用。"
                 st["branches"][st["active"]]["papers"] = papers
