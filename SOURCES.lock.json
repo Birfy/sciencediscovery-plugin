@@ -1,0 +1,62 @@
+{
+  "source_repo": "openJiuwen-ai/sciencediscovery",
+  "source_commit": "5a621b4ab51f0da9ce0d7e7ab51685f02883c4de",
+  "host": "JiuwenSwarm v0.2.10",
+  "files": [
+    {
+      "plugin_path": "plugins/literature-review/skills/literature-searcher/SKILL.md",
+      "source_path": "skills/literature-searcher/SKILL.md",
+      "sha256": "b4268e42247b1fb7beb7bbb7c3a7ac8626df33b6ee93784cce467b4c11c5a483"
+    },
+    {
+      "plugin_path": "plugins/literature-review/skills/literature-searcher/scripts/arxiv_search.py",
+      "source_path": "skills/literature-searcher/scripts/arxiv_search.py",
+      "sha256": "39e9a734f3423b424557d23a7b281a783f30bc84add86a8c8c1d4df7a0809f98"
+    },
+    {
+      "plugin_path": "plugins/literature-review/skills/literature-searcher/scripts/crossref_search.py",
+      "source_path": "skills/literature-searcher/scripts/crossref_search.py",
+      "sha256": "d5909d4439f7b732cd34375b36dfc6c650ced8fe5dfab3bf612987b3f80f3e1d"
+    },
+    {
+      "plugin_path": "plugins/literature-review/skills/literature-searcher/scripts/deduplicate.py",
+      "source_path": "skills/literature-searcher/scripts/deduplicate.py",
+      "sha256": "1eb9c0e8cb3fd450af6a5971162f019cd886f5755ed899e25cdd30e4b2e201c8"
+    },
+    {
+      "plugin_path": "plugins/literature-review/skills/literature-searcher/scripts/external_urls.py",
+      "source_path": "skills/literature-searcher/scripts/external_urls.py",
+      "sha256": "65a6827dfb932ef26ce6356151f728b206b5d36a014993d4e6b4d67d51b1b938"
+    },
+    {
+      "plugin_path": "plugins/literature-review/skills/literature-searcher/scripts/output_utils.py",
+      "source_path": "skills/literature-searcher/scripts/output_utils.py",
+      "sha256": "bbcbb25a3f15297d0d4c3cf33bc346f0f8f1ebf709239a3653a167f9106e0135"
+    },
+    {
+      "plugin_path": "plugins/literature-review/skills/literature-searcher/scripts/pubmed_search.py",
+      "source_path": "skills/literature-searcher/scripts/pubmed_search.py",
+      "sha256": "f22327f5ef43f2ca9a4cbb2577d87cd1ffc0404d7e5cc71857413b19c23db2cc"
+    },
+    {
+      "plugin_path": "plugins/literature-review/skills/literature-searcher/scripts/query_preprocessor.py",
+      "source_path": "skills/literature-searcher/scripts/query_preprocessor.py",
+      "sha256": "683b3ec5f1ec32bfaeea73d2809fed4222bd49818ae720d8ed90e2cad2b5dae1"
+    },
+    {
+      "plugin_path": "plugins/literature-review/skills/literature-searcher/scripts/requirements.txt",
+      "source_path": "skills/literature-searcher/scripts/requirements.txt",
+      "sha256": "fcd451fbca94319ebdc924cd2b741874f3a3304712e28fbf158a729ad7e482d9"
+    },
+    {
+      "plugin_path": "plugins/literature-review/skills/evidence-extractor/SKILL.md",
+      "source_path": "skills/evidence-extractor/SKILL.md",
+      "sha256": "a48c6706587bc5a2ac6b21babc4a2a45af9d29265fa98918fbfc2701f67ece00"
+    },
+    {
+      "plugin_path": "plugins/literature-review/skills/report-writer/SKILL.md",
+      "source_path": "skills/report-writer/SKILL.md",
+      "sha256": "ea216bdab2dfbe77a59a8efa8c0e80f03fdda36a86c9568285640544490b90a9"
+    }
+  ]
+}

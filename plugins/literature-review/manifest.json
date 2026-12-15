@@ -1,0 +1,40 @@
+{
+  "version": "0.1.0",
+  "package_type": "plugin",
+  "id": "literature-review",
+  "name": "文献调研",
+  "description": "基于 JiuwenSwarm v0.2.10 的文献调研插件：检索并去重文献，抽取带引用的证据，再写成带引用的报告。技能原文来自 openJiuwen-ai/sciencediscovery。",
+  "display_name": {
+    "en": "Literature Review",
+    "zh": "文献调研"
+  },
+  "display_description": {
+    "en": "Literature review plugin for JiuwenSwarm v0.2.10: search and deduplicate sources, extract cited evidence, then write a cited report.",
+    "zh": "基于 JiuwenSwarm v0.2.10 的文献调研插件：检索并去重文献，抽取带引用的证据，再写成带引用的报告。"
+  },
+  "category": "Research",
+  "source": "local",
+  "avatar": "",
+  "default_init_input": {
+    "zh": "请围绕一个研究问题做文献调研，给出检索到的文献清单和带引用的报告。",
+    "en": "Do a literature review on a research question and return the source list plus a cited report."
+  },
+  "tags": [
+    { "en": "Literature", "zh": "文献" },
+    { "en": "Research", "zh": "科研" }
+  ],
+  "quick_inputs": [
+    {
+      "en": "Survey the literature on a research question, save literature_sources.json, and write a cited report.",
+      "zh": "围绕一个研究问题做文献调研，保存 literature_sources.json，并写出带引用的报告。"
+    }
+  ],
+  "skills": [
+    { "dir": "./skills/literature-review", "mode": "all" },
+    { "dir": "./skills/literature-searcher", "mode": "all" },
+    { "dir": "./skills/evidence-extractor", "mode": "all" },
+    { "dir": "./skills/report-writer", "mode": "all" }
+  ],
+  "tools": [],
+  "rails": []
+}
