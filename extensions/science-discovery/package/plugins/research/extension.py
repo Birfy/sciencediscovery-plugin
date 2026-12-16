@@ -351,6 +351,46 @@ def composer_controls(state):
     return column(line, muted(help[mode]), gap="sm")
 
 
+def metrics(*pairs):
+    return row(
+        *(column(muted(label), text(value, strong=True, size="large"),
+                  gap="none", flex=1) for label, value in pairs),
+        align="start", gap="md", wrap=True,
+    )
+
+
+def comparison(d, job):
+    """Report only the measured holdout pair, never the search rewards."""
+    if d["status"] != "done":
+        return None
+    if d["kind"] == "program" and len(job.get("test") or []) == 2:
+        a, b = job["test"]
+        smaller = d["direction"] == "minimize"
+        label = "独立测试 · " + d["metric"]
+        values = (f"{a:.6g}", f"{b:.6g}")
+    elif d["kind"] == "codec" and job.get("reference") and job.get("holdout"):
+        a, b = job["reference"]["size"], job["holdout"]["size"]
+        smaller = True
+        label = "独立测试 · 压缩字节数"
+        values = (f"{a:,}", f"{b:,}")
+    else:
+        return None
+    # Relative changes across zero or negative baselines are misleading.
+    status, color = (
+        ("持平", "default") if a == b else
+        ("改善", "success") if (b < a) == smaller else ("退步", "warning")
+    )
+    change = f"{b - a:+.5g}" if b != a else "0"
+    if a > 0 and b >= 0 and b != a and abs(b - a) / a >= 0.0001:
+        relative = (b - a) / a
+        change = f"{relative:+.2%}"
+        if change == "-100.00%" and b > 0:
+            change = f"{relative:+.5%}"
+            if change == "-100.00000%":
+                change = "降幅 >99.99999%"
+    return label, smaller, values, change, status, color
+
+
 def view(slot, state, image_url=None, files=None, preview=None):
     mode = state["mode"]
     active = mode != "off"
@@ -1093,128 +1133,95 @@ def view(slot, state, image_url=None, files=None, preview=None):
         )
     if page == "evolve":
         d = state.get("design")
-        blocks = [
-            section(
-                "实验进展",
-                tag(experiment.STATUS[d["status"]] if d and d["step"] else "尚未开始"),
-            )
-        ]
         if not d or not d["step"]:
-            blocks.append(
-                msg("在主对话选择 Evolve，输入任务并发送。这里将显示实验进度。")
-            )
+            blocks = [
+                section("实验进展", tag("尚未开始", "default")),
+                msg("在主对话选择 Evolve，输入任务并发送。这里将显示实验进度。"),
+            ]
         else:
-            blocks.append(
-                text(
-                    d["objective"]
-                    if len(d["objective"]) <= 110
-                    else d["objective"][:110].rstrip() + "…"
-                )
-            )
-            blocks.append(
-                row(
-                    tag(experiment.algorithm(d)),
-                    muted("自动" if d["auto"] else "逐步确认"),
-                    muted(f"{d['rounds']} 次扩展"),
-                    wrap=True,
-                )
-            )
-            blocks.append(
-                card(
-                    *[
-                        row(
-                            tag(
-                                "已完成"
-                                if i < d["step"] or d["status"] == "done"
-                                else "当前"
-                                if i == d["step"]
-                                else str(i),
-                                "success"
-                                if i < d["step"] or d["status"] == "done"
-                                else "processing"
-                                if i == d["step"]
-                                else "default",
-                            ),
-                            text(title, strong=i == d["step"]),
-                            wrap=True,
-                        )
-                        for i, title in enumerate(experiment.TITLES)
-                        if i
-                    ]
-                )
-            )
-            if d["status"] in ("design", "unsupported"):
-                blocks.append(msg("请在主对话继续设计。" + (d.get("error") or "")))
-            else:
-                blocks.append(text(experiment.describe(d)))
-            if d["kind"] == "codec" and d.get("probe"):
-                blocks.append(
-                    muted(
-                        (d.get("input") or "旧实验 · 未绑定项目文件")
-                        + "　·　无损往返　·　复评字节越少越好"
-                    )
-                )
+            status = d["status"]
+            color = {"done": "success", "failed": "error", "cancelled": "default",
+                     "unsupported": "warning"}.get(status, "processing")
             job = d.get("job") or {}
             nodes = job.get("nodes") or d.get("progress") or []
+            count = sum(x["index"] != 0 for x in nodes)
+            summary = comparison(d, job)
+            blocks = [
+                section("实验进展", row(tag(experiment.algorithm(d), "default"),
+                                    tag(experiment.STATUS[status], color))),
+                text(d["objective"] if len(d["objective"]) <= 110 else
+                     d["objective"][:110].rstrip() + "…"),
+            ]
+            if summary:
+                title, smaller, values, change, verdict, tone = summary
+                winner = job["winner"]
+                blocks.append(
+                    card(column(
+                        section(title, tag(verdict, tone)),
+                        metrics(("基线", values[0]),
+                                (f"优选 #{winner}" if winner else "保留基线", values[1]),
+                                ("变化", change)),
+                        muted("逐字节还原通过 · 字节越少越好" if d["kind"] == "codec"
+                              else "指标越低越好" if smaller else "指标越高越好"),
+                        gap="sm",
+                    ))
+                )
+            elif status == "done":
+                blocks.append(card(text(experiment.describe(d))))
+            else:
+                heading = experiment.TITLES[d["step"]]
+                if status in ("failed", "cancelled", "unsupported"):
+                    heading = experiment.STATUS[status]
+                desc = experiment.describe(d)
+                if d.get("error") and d["error"] not in desc:
+                    desc += " " + d["error"]
+                blocks.append(card(column(
+                    section(heading, muted(f"步骤 {d['step']} / 4")),
+                    text(desc),
+                    muted(("自动运行" if d["auto"] else "在主对话逐步确认")
+                          + f" · 最多扩展 {d['rounds']} 次"),
+                    gap="sm",
+                )))
+            if d["kind"] == "codec" and d.get("probe"):
+                blocks.append(muted("样本 · " + (d.get("input") or "旧实验未绑定文件")))
+            if job:
+                blocks.append(row(
+                    action("搜索回放", "ed_replay", icon="chart-column", openPanel="reader"),
+                    action("成果溯源", "ed_trace", icon="file-text"),
+                    wrap=True,
+                ))
             if nodes:
                 rows = []
                 for x in nodes:
-                    name = (
-                        codec.label(x["config"])
-                        if "config" in x
-                        else x.get("label") or x.get("text", "")[:48]
-                    )
-                    score = f"{x['size']:,} B" if "size" in x else f"{x['score']:.3f}"
-                    if d["kind"] == "program":
+                    name = (codec.label(x["config"]) if "config" in x
+                            else x.get("label") or x.get("text", "")[:48])
+                    if "size" in x:
+                        score = f"{x['size']:,} B"
+                    elif d["kind"] == "program":
                         score = f"{x['score']:.9g}"
-                        if x.get("test") is not None:
-                            score += f"　留出 {x['test']:.6g}"
-                    rows.append(
-                        row(
-                            tag(
-                                "基线" if not x["index"] else f"#{x['index']}",
-                                "success"
-                                if x["index"] == job.get("winner")
-                                else "default",
-                            ),
-                            column(text(name), flex=1),
-                            text(score, strong=True),
-                            wrap=True,
-                        )
-                    )
-                blocks.append(
-                    card(
-                        section(
-                            f"归一化得分 · 留出 {d.get('metric', '')}"
-                            if d["kind"] == "program"
-                            else "候选实测"
-                            if d["kind"] == "codec"
-                            else "候选盲评",
-                            muted(f"{len(nodes) - 1} / {d['rounds']}"),
-                        ),
-                        *rows,
-                    )
-                )
+                        if score == "1" and x["score"] < 1:
+                            score = str(x["score"])
+                    else:
+                        score = f"{x['score']:.3f}"
+                    chosen = x["index"] == job.get("winner")
+                    rows.append(row(
+                        tag("基线" if not x["index"] else f"#{x['index']}",
+                            "success" if chosen else "default"),
+                        column(text(name, strong=chosen), flex=1),
+                        *([muted("优选")] if chosen else []),
+                        text(score, strong=chosen), wrap=True,
+                    ))
+                title = {"program": "复评 · 归一化得分", "codec": "复评 · 压缩大小"}.get(
+                    d["kind"], "候选盲评")
+                blocks.append(card(column(
+                    section(title, muted(f"新候选 {count} / {d['rounds']}")),
+                    *rows, gap="sm",
+                )))
             if job:
-                blocks.append(
-                    muted(
-                        f"执行模型 · {job.get('model', '未知')}　·　{job['calls']} 次调用"
-                        if job.get("calls")
-                        else "未调用模型 · 本地执行"
-                    )
-                )
-                blocks.append(
-                    row(
-                        action(
-                            "搜索回放",
-                            "ed_replay",
-                            openPanel="reader",
-                            icon="chart-column",
-                        ),
-                        action("成果溯源", "ed_trace", icon="file-text"),
-                        wrap=True,
-                    )
-                )
+                blocks.append(muted(
+                    f"{job.get('model', '未知模型')} · {job['calls']} 次模型调用"
+                    if job.get("calls") else "本地执行 · 未调用模型"
+                ))
         history = state.get("experiments", [])
         if history:
             blocks.append(
@@ -1223,12 +1230,12 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     *[
                         row(
                             action(
-                                f"v{x['version']} · {x['objective'][:32]}",
+                                f"v{x['version']} · {x['objective'][:22]}",
                                 "ed_history_" + x["id"],
                                 type="link",
                                 openPanel="reader",
                             ),
-                            muted(x["method"]),
+                            muted("OpenEvolve" if x["method"] in ("open", "openevolve") else x["method"].upper()),
                             wrap=True,
                         )
                         for x in reversed(history)
@@ -1241,12 +1248,23 @@ def view(slot, state, image_url=None, files=None, preview=None):
 
     research = branch.get("research")
     if state.get("idea_live"):
-        return panel(
+        live = state["idea_live"]
+        items = [
             section("研究进展", tag("运行中")),
-            text(branch.get("objective", branch["name"]), strong=True),
-            card(text(state["idea_live"]["message"])),
-            muted("模型正在执行研究，请在主对话查看状态。"),
-        )
+            text(branch.get("objective", branch["name"])),
+            card(column(
+                text(live["message"], strong=True),
+                muted("可在输入框下方暂停研究。"),
+                gap="sm",
+            )),
+        ]
+        if research and image_url and branch.get("showResearch"):
+            items.extend([
+                section("已保存的研究树", muted(f"第 {research['round']} 轮")),
+                Node("Image", {"src": image_url, "width": "100%", "preview": True,
+                               "alt": "上次保存的研究树"}),
+            ])
+        return panel(*items)
     if research:
         r = research
         opts = r["settings"]
@@ -1267,19 +1285,18 @@ def view(slot, state, image_url=None, files=None, preview=None):
             type="link",
         )
         if branch.get("showResearch"):
+            tone = ("error" if failure else "success"
+                    if r["status"] == "completed" else "processing")
             result = [
-                section("研究思路树", toggle),
-                text(r["objective"], strong=True, size="large"),
-                row(
-                    tag(status),
-                    muted(
-                        f"第 {r['round']} / {opts['maxRounds']} 轮　·　{len(r['nodes'])} 个节点　·　已保存轮次请求 {r.get('calls', 0)} 次"
-                    ),
-                    wrap=True,
-                ),
-                muted(
-                    f"{r['template']['label']}　·　{'最大化' if opts['scoreDirection'] == 'maximize' else '最小化'}　·　{r['modelId']}"
-                ),
+                section("研究思路树", tag(status, tone)),
+                text(r["objective"]),
+                card(metrics(
+                    ("研究轮次", f"{r['round']} / {opts['maxRounds']}"),
+                    ("节点", str(len(r["nodes"]))),
+                    ("已保存轮次请求", str(r.get("calls", 0))),
+                )),
+                row(muted(f"{r['template']['label']} · {'最大化' if opts['scoreDirection'] == 'maximize' else '最小化'} · {r['modelId']}"),
+                    toggle, wrap=True, justify="between"),
             ]
             if failure:
                 result.append(msg(failure))
@@ -1336,8 +1353,10 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     f"主对话发送「验证节点 {focus + 1}：experiment.json」运行项目实验。"
                 )
             )
+            if n.get("insight"):
+                detail.extend([text("综合洞见", strong=True), text(n["insight"])])
             if "design" in stages:
-                detail.extend([muted("研究设计"), text(stages["design"]["text"])])
+                detail.extend([text("研究设计", strong=True), text(stages["design"]["text"])])
             for spec in r["template"]["assessors"]:
                 ev = stages.get(spec["id"])
                 if ev:
@@ -1353,8 +1372,6 @@ def view(slot, state, image_url=None, files=None, preview=None):
                             text(ev["text"]),
                         ]
                     )
-            if n.get("insight"):
-                detail.extend([muted("综合洞见"), text(n["insight"])])
             for k, title in (
                 ("strengths", "优势"),
                 ("failureModes", "潜在失效原因"),
@@ -1366,7 +1383,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 values = stages.get("aggregate", {}).get(k)
                 if values:
                     detail.extend([muted(title), text(" · ".join(map(str, values)))])
-            result.append(card(*detail))
+            result.append(card(column(*detail, gap="sm")))
 
             if r.get("version"):
                 result.append(

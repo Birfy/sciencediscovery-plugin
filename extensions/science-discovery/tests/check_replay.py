@@ -15,11 +15,11 @@ from package.plugins.research.search_service import replay
 def exercise(page, archive, method):
     # The winner need not be last. Invalid candidates may leave gaps in index.
     job = dict(
-        id="fixture", winner=2, objective="Check display precision",
+        id="fixture", winner=2, objective="Check display precision " * 7 + "last instruction",
         direction="minimize", metric="mae",
         nodes=[
             dict(index=0, parent=None, score=0.99, test=0.04, text="baseline"),
-            dict(index=2, parent=0, score=0.999998, test=0.0000096, text="winner"),
+            dict(index=2, parent=0, score=0.999999999754678, gate=1.0, test=0.0000096, text="winner"),
             dict(index=3, parent=0, score=0.999556, text="other"),
         ],
     )
@@ -34,7 +34,13 @@ def exercise(page, archive, method):
     page.locator(".rp-detail").wait_for(timeout=4000)
     body = page.locator("body").inner_text()
     assert "项目评估器 · mae" in body and "模型盲评" not in body
-    assert "0.0000096" in body and "0.999556" in body and "0.999998" in body
+    assert "0.0000096" in body and "0.999556" in body and "0.999999999754678" in body
+    assert "1−2.5e-10" in page.locator(".evolve-node-list").inner_text()
+    assert "1−2.5e-10" in page.locator(".evolve-tree-score").all_text_contents()
+    assert "last instruction" not in body
+    page.get_by_text("完整任务", exact=True).click()
+    assert "last instruction" in page.locator("h2").inner_text()
+    page.get_by_text("收起任务", exact=True).click()
     page.get_by_text("回放", exact=True).click()
     page.get_by_text("暂停", exact=True).click()
     assert "0.0000096" not in page.locator("body").inner_text()

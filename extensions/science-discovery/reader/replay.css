@@ -43,3 +43,9 @@
 .rp-detail pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 monospace}
 .rp-metrics{flex-wrap:wrap;gap:12px}
 .rp-metrics strong{font-size:clamp(14px,2.7vw,18px)}
+
+.replay .rp-goal{border:0;background:transparent;color:#1859bd;padding:2px 0;font-size:12px}
+.rp-top>div{min-width:0}
+.rp-top>button{flex:none}
+.rp-metrics{flex-wrap:wrap;row-gap:8px}
+.replay .evolve-node-score{font-variant-numeric:tabular-nums;white-space:nowrap}

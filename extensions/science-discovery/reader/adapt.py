@@ -42,4 +42,4 @@ change("EvolveNodeList", [
 model = root.parent.parent / "evolve/model.ts"
 source = model.read_text()
 assert "value.toFixed(4)" in source
-model.write_text(source.replace("value.toFixed(4)", "String(+value.toPrecision(7))", 1))
+model.write_text(source.replace("value.toFixed(4)", "(value<1 && value>0.99999 ? '1−'+(1-value).toExponential(1) : String(+value.toPrecision(7)))", 1))
