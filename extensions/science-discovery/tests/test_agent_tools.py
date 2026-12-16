@@ -372,3 +372,133 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(corrected["requiresConfirmation"])
         self.assertEqual(corrected["step"], 2)
         self.assertEqual(corrected["evaluated"], 0)
+
+    async def test_detached_batch_reads_only_current_session(self):
+        import asyncio
+        import contextvars
+
+        plan = await self.call("create_evolve_run", statement="无损压缩")
+        extension.update(self.snap.value, "pick_off", None)
+        self.host.inflight.clear()
+        before = json.dumps(self.snap.value)
+        stamp = self.snap.version
+        run, budget, tree = "get_evolve_run", "get_evolve_budget", "get_idea_research"
+        calls = tuple(
+            NS(tool_name=n, tool_call_id=n, arguments=a)
+            for n, a in (
+                (run, {"runId": plan["runId"]}),
+                (budget, {}),
+                (tree, {}),
+                ("stop_evolve_run", {"runId": plan["runId"]}),
+            )
+        )
+        saved = []
+
+        async def batch(event):
+            saved.append(contextvars.copy_context())
+            texts = await asyncio.gather(
+                *(tools.implementation(c.tool_name)(**c.arguments) for c in calls)
+            )
+            return tuple(
+                extension.ToolCallEventOutput(c.tool_call_id, result=t, text=t)
+                for c, t in zip(calls, texts)
+            )
+
+        result = await self.host.call(NS(event_input=calls), self.ops, batch)
+        self.assertEqual(json.loads(result[0].text), plan)
+        self.assertEqual(json.loads(result[1].text)["active"], plan)
+        self.assertEqual(json.loads(result[2].text), {"status": "not_found"})
+        self.assertIn("error", json.loads(result[3].text))
+        self.assertEqual(self.snap.version, stamp)
+        self.assertEqual(json.dumps(self.snap.value), before)
+        late = await asyncio.create_task(
+            tools.implementation(budget)(), context=saved[0]
+        )
+        self.assertIn("error", json.loads(late))
+        self.assertIsNone(tools.BOUND.get())
+        self.assertFalse(self.host.inflight)
+
+    async def test_reloaded_callbacks_resolve_only_authenticated_read_results(self):
+        import asyncio
+        import contextvars
+
+        plan = await self.call("create_evolve_run", statement="无损压缩")
+        self.turn["trace"] = []
+        calls = (
+            NS(
+                tool_name="get_evolve_run",
+                tool_call_id="a",
+                arguments=json.dumps({"runId": plan["runId"]}),
+            ),
+            NS(
+                tool_name="tool_call",
+                tool_call_id="b",
+                arguments={"name": "get_evolve_budget", "args": {}},
+            ),
+            NS(
+                tool_name="get_evolve_run",
+                tool_call_id="c",
+                arguments={"runId": "foreign"},
+            ),
+            NS(tool_name="get_idea_research", tool_call_id="d", arguments={}),
+            NS(
+                tool_name="stop_evolve_run",
+                tool_call_id="e",
+                arguments={"runId": plan["runId"]},
+            ),
+        )
+
+        async def detached(event):
+            out = []
+            for c in calls:
+                cb = tools.implementation(extension.tool_target(c))
+                raw = await asyncio.create_task(cb(), context=contextvars.Context())
+                self.assertEqual(raw, tools.INACTIVE)
+                out.append(
+                    extension.ToolCallEventOutput(c.tool_call_id, result=raw, text=raw)
+                )
+            return tuple(out)
+
+        result = await self.host.call(NS(event_input=calls), self.ops, detached)
+        self.assertEqual(json.loads(result[0].text), plan)
+        self.assertEqual(json.loads(result[1].text)["active"], plan)
+        self.assertEqual(json.loads(result[2].text), {"status": "not_found"})
+        self.assertEqual(json.loads(result[3].text), {"status": "not_found"})
+        self.assertEqual(result[4].text, tools.INACTIVE)
+        for out in result:
+            self.assertEqual(out.result, out.text)
+        self.assertEqual(await self.call("get_evolve_run"), plan)
+
+    async def test_detached_lookup_rejects_bad_batch_or_missing_session(self):
+        self.host.inflight.clear()
+        call = NS(tool_name="get_evolve_run", tool_call_id="a", arguments={})
+        for case in (
+            extension.ToolCallEventOutput(
+                "a", result=tools.INACTIVE, text="host denied"
+            ),
+            extension.ToolCallEventOutput("a", result="denied", text=tools.INACTIVE),
+            extension.ToolCallEventOutput(
+                "b", result=tools.INACTIVE, text=tools.INACTIVE
+            ),
+        ):
+            self.assertEqual(
+                await self.host.call(
+                    NS(event_input=(call,)), self.ops, AsyncMock(return_value=(case,))
+                ),
+                (case,),
+            )
+        self.assertIn(
+            "error",
+            await tools.session_lookup(
+                self.ops, "get_evolve_run", {"session_id": "other"}
+            ),
+        )
+        self.ops.session_context = None
+
+        async def execute(event):
+            return await tools.implementation("get_evolve_run")()
+
+        self.assertEqual(
+            await self.host.call(NS(event_input=(call,)), self.ops, execute),
+            tools.INACTIVE,
+        )

@@ -1,6 +1,12 @@
-# ScienceDiscovery 0.9.31 验收说明
+# ScienceDiscovery 0.9.32 验收说明
 
-面向 WorkSwarm 0.2.11.beta1 的原生系统插件。安装包 ID 为 `science.discovery.native`。SHA-256 为 `91b1af54eecced31dff9744f3629cb5de67d333b3752d2ab023788a09648f52a`。
+面向 WorkSwarm 0.2.11.beta1 的原生系统插件。安装包 ID 为 `science.discovery.native`。SHA-256 为 `8faaceba0729111b881024f5ef684f25e6374a46527fac18d90f4ba5a783b5d0`。
+
+## 0.9.32 Evolve 查询与升级验证
+
+- 在旧版 0.9.31 ZIP 上运行缺少活动轮次的回归测试，得到 inactive_tool_context。新版的 get_evolve_run、get_evolve_budget 和 get_idea_research 通过当前宿主工具事件读取该会话保存的状态。校验工具名、调用 ID、参数以及旧回调原样返回的错误。无有效会话、跨会话查询、权限拒绝和创建、停止等操作不能走这条恢复路径。124 项测试通过，另通过 ZIP 内 PUCT、OpenEvolve 检查。
+- 在 Linux WorkSwarm 0.2.11.beta1 单 Agent 环境安装 ZIP，经 chat.send 由本地测试模型按固定脚本选择工具。sdresearch 实际运行本地 PUCT，两次扩展，未调用外部模型。输入是之前文档制成的 28,231 字节 UTF-8 测试文本。留出集压缩大小从 4,192 降至 4,100 字节，往返一致。预览文本、点 × 退出科研模式、重启宿主后均可在主对话并行查询 run 和预算，返回的实验记录、样本摘要和 runId 一致。研究树未创建时查询返回 not_found。没有直接验证 macOS、用户原始实验或真实模型自主选择工具。
+- 在第一套测试目录直接安装新版后，旧版本的会话扩展状态被移除，按原 ID 查询返回 not_found。在另一套目录，先用 sd-state.sh 备份 0.9.31 的已完成实验，安装 0.9.32 后关闭 WorkSwarm，再恢复并重启。原会话查询返回与升级前相同的完整实验摘要，重复恢复跳过已有记录。这里只验证了已完成实验的记录恢复，不恢复进程或已丢失的数据。未改动 WorkSwarm 源码。
 
 ## 0.9.31 工作区文本预览
 
@@ -68,7 +74,7 @@ Linux、Python 3.12、WorkSwarm 0.2.11.beta1。新用户目录通过宿主安装
 
 1. 在 WorkSwarm 的扩展页上传插件 ZIP，保留原压缩格式。也可以把下方命令中的路径替换为本机下载路径，在 WorkSwarm 会话发送。
 
-       /extension install "/本机下载目录/ScienceDiscovery-0.9.31.zip"
+       /extension install "/本机下载目录/ScienceDiscovery-0.9.32.zip"
 
 2. 关闭并重新启动 WorkSwarm，让升级前的后台 MCP 进程退出。进入新建的单 Agent 工作会话，检查 MCP 管理中的三个连接。首次启动会尝试导入 17 份技能与 9 个专家模板，其中 6 个默认启用，包含 SD 主会话身份。已存在的同名项会跳过。原有研究建议先导出备份。
 3. 在主会话发送 `/idea-tree 城市绿地如何影响热岛强度？`，点击「启动研究」。通过「选项」设置参数、向五库发送公开课题检索或连续运行。选择「×」退出科研模式。工作会话的 SD 专家身份由宿主管理，需在宿主的专家选择器里单独更换。

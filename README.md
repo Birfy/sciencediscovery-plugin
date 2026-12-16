@@ -12,7 +12,7 @@ cd extensions/science-discovery
 python3 build.py
 ```
 
-在 WorkSwarm 的扩展页上传生成的 `ScienceDiscovery-0.9.31.zip`。安装方法、运行限制及验证步骤见[系统插件说明](extensions/science-discovery/README.md)。
+在 WorkSwarm 的扩展页上传生成的 `ScienceDiscovery-0.9.32.zip`。安装方法、运行限制及验证步骤见[系统插件说明](extensions/science-discovery/README.md)。
 
 ## 文献调研插件
 

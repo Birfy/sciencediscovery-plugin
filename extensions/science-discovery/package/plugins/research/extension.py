@@ -3942,8 +3942,13 @@ class Research:
     async def call(self, event, ops, next_handler):
         state = await self.active(ops)
         calls = event.event_input
-        if not state and not self.inflight.get(self.sid(ops)):
-            return await next_handler(event)
+        targets = {tool_target(c) for c in calls}
+        if not self.inflight.get(self.sid(ops)):
+            # An agent can retain tools across turns or extension reloads.
+            # Only bind read access here, never synthesize a user instruction.
+            targets.intersection_update(agent_tools.LOOKUPS)
+            if not state and (not targets or not self.sid(ops)):
+                return await next_handler(event)
         if state and not all(
             permitted(c, state, self.recall_tools(ops)) for c in calls
         ):
@@ -3978,9 +3983,7 @@ class Research:
                 )
                 for c in calls
             )
-        scope = agent_tools.BOUND.set(
-            (self, ops, {tool_target(c) for c in calls}, asyncio.Lock())
-        )
+        scope = agent_tools.BOUND.set((self, ops, targets, asyncio.Lock()))
         token = WRAPPERS.set(
             frozenset(
                 (ops.session_context.session_id, c.tool_call_id)
@@ -3990,6 +3993,39 @@ class Research:
         )
         try:
             outputs = await next_handler(event)
+            # A cached pre-upgrade callback may belong to a different ContextVar.
+            # Repair only a completed SD lookup with the exact legacy sentinel.
+            # Never rerun a mutation, host denial, or another tool's result.
+            if targets & agent_tools.LOOKUPS and any(
+                o.text == agent_tools.INACTIVE for o in outputs
+            ):
+                repaired = list(outputs)
+                for i, (c, o) in enumerate(zip(calls, outputs)):
+                    name = tool_target(c)
+                    if (
+                        name not in agent_tools.LOOKUPS
+                        or name not in targets
+                        or not c.tool_call_id
+                        or c.tool_call_id != o.tool_call_id
+                        or o.text != agent_tools.INACTIVE
+                        or o.result != agent_tools.INACTIVE
+                    ):
+                        continue
+                    try:
+                        args = (
+                            json.loads(c.arguments)
+                            if isinstance(c.arguments, str)
+                            else c.arguments
+                        )
+                        if c.tool_name == "tool_call":
+                            args = args["args"]
+                        if not isinstance(args, dict):
+                            continue
+                        recovered = await agent_tools.implementation(name)(**args)
+                    except (TypeError, ValueError, RecursionError):
+                        continue
+                    repaired[i] = replace(o, text=recovered, result=recovered)
+                outputs = tuple(repaired)
             pending = self.inflight.get(self.sid(ops))
             if pending and not pending.get("lookup_only"):
                 for c, o in zip(calls, outputs):
@@ -4012,6 +4048,7 @@ class Research:
                     )
             return outputs
         finally:
+            targets.clear()  # Invalidate copied contexts when the host batch ends.
             WRAPPERS.reset(token)
             agent_tools.BOUND.reset(scope)
 

@@ -7,6 +7,7 @@ from openjiuwen.core.events.builtins.event_types.tool_register import ToolRegist
 from openjiuwen.core.foundation.tool import ToolCard
 
 BOUND = ContextVar("sd_agent_tool_scope", default=None)
+INACTIVE = '{"error":"inactive_tool_context"}'
 
 
 def string(size=160):
@@ -81,11 +82,16 @@ def implementation(name):
     async def execute(**kw):
         scope = BOUND.get()
         if not scope or name not in scope[2]:
-            return '{"error":"inactive_tool_context"}'
+            return INACTIVE
         host, ops, _, lock = scope
         async with lock:
             try:
-                result = await invoke(host, ops, name, kw)
+                if name not in scope[2]:
+                    return INACTIVE
+                if name in LOOKUPS:
+                    result = await session_lookup(ops, name, kw)
+                else:
+                    result = await invoke(host, ops, name, kw)
             except programs.ExperimentError as e:
                 result = {"error": str(e)}
             except Exception as e:
@@ -243,23 +249,25 @@ async def literature(ops, turn, state, args):
     )
 
 
-async def invoke(host, ops, name, args):
-    args = {k: v for k, v in args.items() if v is not None}
+async def session_lookup(ops, name, args):
+    """Read only the state bound to the host event. Never infer a session from a run ID."""
     from .extension import STATE, unpack
 
-    sid = host.sid(ops)
-    turn = host.inflight.get(sid)
-    if not turn or turn.get("exited"):
-        return dict(error="没有活动的 SD 用户会话")
-    if turn.get("lookup_only") and name not in LOOKUPS:
-        return dict(
-            error="当前已退出科研模式，只能查询本会话的实验、预算与研究树。请先重新进入科研模式。"
+    ctx = ops.session_context
+    if not ctx or not ctx.session_id or name not in LOOKUPS:
+        return dict(error="查询需要当前会话。")
+    fields = SPECS[name][1]
+    if not isinstance(args, dict) or any(
+        key not in fields
+        or (
+            value is not None
+            and (not isinstance(value, str) or len(value) > fields[key]["maxLength"])
         )
-    snap = await ops.state.get(STATE)
-    s = unpack(snap)
+        for key, value in args.items()
+    ):
+        return dict(error="查询参数无效。")
+    s = unpack(await ops.state.get(STATE))
     d = s.get("design")
-    if name == "search_literature":
-        return await literature(ops, turn, s, args)
     if name == "get_evolve_budget":
         return dict(
             algorithms=["puct", "openevolve"],
@@ -288,6 +296,27 @@ async def invoke(host, ops, name, args):
         )
     if name == "get_idea_research":
         return study(s, args.get("researchId"))
+
+
+async def invoke(host, ops, name, args):
+    args = {k: v for k, v in args.items() if v is not None}
+    from .extension import STATE, unpack
+
+    sid = host.sid(ops)
+    turn = host.inflight.get(sid)
+    if not turn or turn.get("exited"):
+        return dict(error="没有活动的 SD 用户会话")
+    if turn.get("lookup_only") and name not in LOOKUPS:
+        return dict(
+            error="当前已退出科研模式，只能查询本会话的实验、预算与研究树。请先重新进入科研模式。"
+        )
+    if name in LOOKUPS:
+        return await session_lookup(ops, name, args)
+    snap = await ops.state.get(STATE)
+    s = unpack(snap)
+    d = s.get("design")
+    if name == "search_literature":
+        return await literature(ops, turn, s, args)
     q = turn.get("user_query", "")
     if not q or not turn.get("request_id") or turn.get("native_search"):
         return dict(error="只能由当前主对话发起")
