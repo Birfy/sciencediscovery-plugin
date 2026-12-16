@@ -279,6 +279,50 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
             await self.call("create_evolve_run", statement="无损压缩", local=True),
         )
 
+    async def test_prepared_tree_keeps_selected_paper(self):
+        state = extension.unpack(self.snap)
+        paper = dict(identifier="test-2", title="Quadrature", year="2020",
+                     source="arxiv", url="https://arxiv.org/abs/1203.2445")
+        state["branches"][0]["papers"] = dict(rows=[paper])
+        key = extension.paper_key(state, paper, 0)
+        self.assertTrue(extension.update(state, key, None))
+        tools.conversation.prepare(state, "/idea-tree 比较两种求积规则", [])
+        self.turn.update(prepared_tree=(0, "比较两种求积规则"))
+        await self.ops.state.set(None, state, 0)
+        with patch.object(assist, "session_model", AsyncMock(return_value="m")):
+            t = await self.call("create_idea_research", objective="改写后的求积问题")
+        self.assertEqual(t["objective"], "比较两种求积规则")
+        self.assertEqual(len(self.snap.value["branches"]), 1)
+        branch = self.snap.value["branches"][0]
+        self.assertEqual(json.loads(branch["research"]["materials"])["citations"], [paper])
+        branch.update(showResearch=True, study_error="模型达到输出上限")
+        page = str(extension.view(extension.PANEL, self.snap.value))
+        self.assertIn("模型达到输出上限", page)
+        self.assertIn("本轮未完成", page)
+        result = await self.call("get_idea_research")
+        self.assertEqual(result["status"], "interrupted")
+        self.assertEqual(result["reason"], branch["study_error"])
+
+    async def test_old_paper_button_cannot_save_new_results(self):
+        state = extension.unpack(self.snap)
+        branch = state["branches"][0]
+        key = extension.paper_key(state, dict(identifier="first", title="A"), 0)
+        branch["papers"] = dict(rows=[dict(identifier="other", title="B")])
+        for stale in (key, "savepaper_0"):
+            extension.update(state, stale, None)
+            self.assertFalse(branch["notes"])
+            self.assertIn("已更新", state["chat_note"])
+
+    async def test_prepared_tree_rejects_branch_switch(self):
+        state = extension.unpack(self.snap)
+        state["branches"].append(dict(name="other", notes=[]))
+        state["active"] = 1
+        await self.ops.state.set(None, state, 0)
+        self.turn.update(prepared_tree=(0, "已选课题"))
+        t = await self.call("create_idea_research", objective="另一个课题")
+        self.assertIn("error", t)
+        self.assertNotIn("research", self.snap.value["branches"][1])
+
     async def test_tree(self):
         with patch.object(assist, "session_model", AsyncMock(return_value="m")):
             t = await self.call(

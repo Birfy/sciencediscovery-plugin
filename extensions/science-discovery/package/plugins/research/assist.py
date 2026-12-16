@@ -50,7 +50,7 @@ def connection(selected=None):
     return name, client
 
 
-def configured_model(name, *, program=False):
+def configured_model(name, *, program=False, tree=False):
     # Use the same JiuwenSwarm model factory pattern as the installed duplex extension.
     from jiuwenswarm.common.reasoning_injector import (
         build_reasoning_model_request_kwargs,
@@ -70,9 +70,9 @@ def configured_model(name, *, program=False):
     client.setdefault("client_provider", "OpenAI")
     request = build_reasoning_model_request_kwargs(
         model_client_config=client,
-        # SD's code generator shares its output budget with reasoning tokens.
-        # Keep the smaller cap for the independent review and tree steps.
-        model_config_obj={"max_tokens": 16_000 if program else 4096},
+        # Upstream Idea Tree leaves the output size to the session model.
+        # Keep the request count and time limits in the worker.
+        model_config_obj={} if tree else {"max_tokens": 16_000 if program else 4096},
         model_name=name,
     )
     # Structured worker calls have a short deadline. Use the same capability

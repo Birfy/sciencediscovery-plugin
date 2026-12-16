@@ -442,13 +442,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     *([text(paper["abstract"])] if paper.get("abstract") else []),
                     row(
                         tag("摘要" if paper.get("abstract") else "题录"),
-                        *(
-                            [tag("已记录", "success")]
-                            if any(
-                                n.startswith(paper["identifier"] + " · ") for n in notes
-                            )
-                            else []
-                        ),
+                        paper_action(state, paper, i),
+                        justify="between",
                     ),
                 )
             )
@@ -710,7 +705,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             )
         v = next((x for x in versions if x["id"] == state.get("version")), versions[-1])
         title = lambda x: (
-            f"v{x['id']}　{x.get('file') or MODES[x['stage']][0]}　{x['time'][5:16].replace('T', ' ')}"
+            f"v{x['id']}　{x.get('file') or MODES[x['stage']][0]}　{x['time'][5:16].replace('T', ' ')} UTC"
         )
         picker = menu(
             "version",
@@ -1245,6 +1240,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
             "interrupted": "已中断",
             "budget_exhausted": "预算已用完",
         }.get(r["status"], r["status"])
+        failure = branch.get("study_error")
+        if failure:
+            status = "本轮未完成"
         toggle = action(
             "返回分支笔记" if branch.get("showResearch") else "查看研究结果",
             "showresearch",
@@ -1257,7 +1255,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 row(
                     tag(status),
                     muted(
-                        f"第 {r['round']} / {opts['maxRounds']} 轮　·　{len(r['nodes'])} 个节点　·　{r['calls']} 次请求"
+                        f"第 {r['round']} / {opts['maxRounds']} 轮　·　{len(r['nodes'])} 个节点　·　已保存轮次请求 {r.get('calls', 0)} 次"
                     ),
                     wrap=True,
                 ),
@@ -1265,6 +1263,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     f"{r['template']['label']}　·　{'最大化' if opts['scoreDirection'] == 'maximize' else '最小化'}　·　{r['modelId']}"
                 ),
             ]
+            if failure:
+                result.append(msg(failure))
             if image_url:
                 result.append(
                     Node(
@@ -1365,6 +1365,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
     ]
     if research:
         head.append(row(toggle, tag(status)))
+    if branch.get("study_error"):
+        head.append(msg(branch["study_error"]))
     if image_url and len(branches) > 1:
         head.append(
             Node(
@@ -1432,6 +1434,25 @@ def tree_settings(s):
         ),
         muted("也可回复「研究参数：快速 深度 3 节点 20」。"),
         gap="sm",
+    )
+
+
+def paper_key(state, paper, index):
+    # A previous message may still be visible after a new search.
+    token = lab.digest(json.dumps(
+        [state["active"], paper], sort_keys=True, ensure_ascii=False
+    ))[:16]
+    return f"savepaper_{index}_{token}"
+
+
+def paper_action(state, paper, index):
+    branch = conversation.current(state)
+    taken = any(n.startswith(paper["identifier"] + " · ") for n in branch["notes"])
+    return action(
+        "已记录" if taken else "记为证据",
+        paper_key(state, paper, index),
+        type="link",
+        disabled=taken or len(branch["notes"]) >= 12,
     )
 
 
@@ -1595,7 +1616,6 @@ def chat_card(s):
         if papers.get("error"):
             cards.append(muted(papers["error"]))
         for i, paper in enumerate(papers["rows"]):
-            taken = any(n.startswith(paper["identifier"] + " · ") for n in b["notes"])
             cards.append(
                 row(
                     column(
@@ -1604,12 +1624,7 @@ def chat_card(s):
                         gap="none",
                         flex=1,
                     ),
-                    action(
-                        "已记录" if taken else "记为证据",
-                        "savepaper_" + str(i),
-                        type="link",
-                        disabled=taken,
-                    ),
+                    paper_action(s, paper, i),
                     align="start",
                 )
             )
@@ -2181,8 +2196,14 @@ def update(state, key, value):
                 )
         else:
             return False
-    elif key.startswith("savepaper_") and key[10:].isdigit():
-        state["chat_note"] = conversation.save_paper(state, int(key[10:]))
+    elif key.startswith("savepaper_"):
+        papers = current.get("papers", {}).get("rows", [])
+        for i, paper in enumerate(papers):
+            if key == paper_key(state, paper, i):
+                state["chat_note"] = conversation.save_paper(state, i)
+                break
+        else:
+            state["chat_note"] = "文献列表已更新，请从当前文献页选择来源。"
     elif key == "terms" and isinstance(value, str) and not current.get("run"):
         terms = list(
             dict.fromkeys(t.strip() for t in re.split("[,，]", value) if t.strip())
@@ -2752,6 +2773,7 @@ class Research:
                 await self.chat_refresh(ops, unpack(snap))
                 return
             b = conversation.current(s)
+            b.pop("study_error", None)
             s.pop("chat_note", None)
             s.pop("chat_target", None)
             s["page"] = "tree"
@@ -2762,7 +2784,7 @@ class Research:
             await persist()
             try:
                 name = await assist.session_model(ops)
-                model = assist.configured_model(name)
+                model = assist.configured_model(name, tree=True)
             except Exception:
                 s.pop("idea_live", None)
                 s["chat_note"] = (
@@ -2870,6 +2892,8 @@ class Research:
                 else:
                     reason = f"研究中断（{type(exc).__name__}），请在工具与资源中查看后端自检。"
                 s["chat_note"] = f"{stage}。{reason}"
+                if not stop.is_set():
+                    b["study_error"] = s["chat_note"]
             finally:
                 s.pop("idea_live", None)
             if stop.is_set() and unpack(await ops.state.get(STATE))["mode"] == "off":
@@ -3541,7 +3565,7 @@ class Research:
                     papers = await asyncio.wait_for(
                         setup_sd.search(query, source), timeout=23
                     )
-                    control = "仅依据 papers 返回的题录和摘要作答。逐条列出标题、标识、链接及证据等级。不使用其他来源或重复检索。"
+                    control = "仅依据 papers 返回的题录和摘要作答。按 rows 原始顺序从 1 编号，严禁重排或重编号。用简短列表逐条列出标题、标识、链接及证据等级。不使用其他来源或重复检索。"
                 except Exception as exc:
                     papers = dict(
                         source=source,
@@ -3573,6 +3597,9 @@ class Research:
                     request_id=req if time.monotonic() - when < 120 else None,
                     design=st["design"]["id"] if ed else None,
                     user_query=q,
+                    prepared_tree=(st["active"], body[:2000])
+                    if stage == "tree" and body and not (ed or special)
+                    else None,
                     job_kind=job_kind,
                     native_search=native_search,
                     recall_request=recall_request,

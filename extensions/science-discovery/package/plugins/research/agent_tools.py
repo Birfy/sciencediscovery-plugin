@@ -263,6 +263,8 @@ def study(s, requested=None):
     status = (
         "running"
         if live
+        else "interrupted"
+        if s["branches"][ix].get("study_error")
         else "awaiting_confirmation"
         if not r["round"] and r["status"] == "paused" and not r["batch"]
         else r["status"]
@@ -279,7 +281,7 @@ def study(s, requested=None):
         scoreSource="模型评审，须另行实验验证",
         modelCalls=r.get("calls"),
         version=r.get("version"),
-        reason=r.get("reason"),
+        reason=s["branches"][ix].get("study_error") or r.get("reason"),
     )
 
 
@@ -566,8 +568,19 @@ async def invoke(host, ops, name, args):
         obj = args["objective"].strip()
         if not obj:
             return dict(error="缺少研究问题")
-        conversation.begin(s, obj)
-        b = conversation.current(s)
+        # The slash command has already selected the branch before the
+        # model gets its turn. A paraphrase must not fork away its evidence.
+        prepared = turn.get("prepared_tree")
+        if prepared:
+            ix, objective = prepared
+            b = conversation.current(s)
+            if s["active"] != ix or objective != b.get("objective", b["name"]):
+                return dict(error="课题已切换或没有创建成功，请在当前分支重试。")
+        else:
+            conversation.begin(s, obj)
+            b = conversation.current(s)
+            if obj[:2000] not in (b.get("objective"), b["name"]):
+                return dict(error="课题未创建，请检查分支数量。")
         if b.get("research"):
             return study(s, b["research"]["id"])
         plan = ideas.plan(s)
