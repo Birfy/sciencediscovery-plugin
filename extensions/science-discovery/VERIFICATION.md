@@ -1,6 +1,14 @@
-# ScienceDiscovery 0.9.30 验收说明
+# ScienceDiscovery 0.9.31 验收说明
 
-面向 WorkSwarm 0.2.11.beta1 的原生系统插件。安装包 ID 为 `science.discovery.native`。SHA-256 为 `0f67a6322a49885c029ffff32fc3587cf318ff5d50895d0925f7474de438a4c8`。
+面向 WorkSwarm 0.2.11.beta1 的原生系统插件。安装包 ID 为 `science.discovery.native`。SHA-256 为 `91b1af54eecced31dff9744f3629cb5de67d333b3752d2ab023788a09648f52a`。
+
+## 0.9.31 工作区文本预览
+
+在 WorkSwarm 0.2.11.beta1 的 Linux 单 Agent 环境复现了 0.9.30 的故障。大于 16 KiB 的文本由宿主返回签名快照，旧版聊天预览只读内联正文，文件列表也缺少阅读器入口。新版复用实验样本的会话和快照校验。文本上限仍为 500,000 字节。没有修改 WorkSwarm。
+
+- 从安装包加载后，通过宿主界面事件打开「科研笔记 → 预览 → work → sample_zh_wiki.txt → SD 阅读器」。Chromium 加载阅读器成功，正文可见，源文和下载均与原件一致。输入是从 0.9.30 项目文档截取的 28,231 字节 UTF-8 测试文本，截图中的版本号来自文档正文。未接触用户本机文件，未在 macOS 客户端上测试。
+- 121 项自动化测试通过。旧聊天卡片的测试使用模拟界面事件、实际宿主文件快照，验证从「样本：sample_zh_wiki.txt」解析到 work 目录并将完整内容送入阅读器，保留 Evolve 模式。无项目会话下，根目录、work 和 outputs 有多份内容不同的同名文件时，需要明确指定相对路径。另验证了预览与分析命令、跨会话拒绝和路径越界拒绝。
+- 通过 ZIP 内 PUCT 和 OpenEvolve 回归。通过安装后的 sdresearch 重新运行上一版的本地压缩测试，同一 runId 修正输入路径后完成两次扩展，留出集压缩大小从 4,192 降至 4,100 字节，往返一致。未调用外部模型。
 
 ## 0.9.30 样本绑定与 PUCT
 
@@ -60,7 +68,7 @@ Linux、Python 3.12、WorkSwarm 0.2.11.beta1。新用户目录通过宿主安装
 
 1. 在 WorkSwarm 的扩展页上传插件 ZIP，保留原压缩格式。也可以把下方命令中的路径替换为本机下载路径，在 WorkSwarm 会话发送。
 
-       /extension install "/本机下载目录/ScienceDiscovery-0.9.30.zip"
+       /extension install "/本机下载目录/ScienceDiscovery-0.9.31.zip"
 
 2. 关闭并重新启动 WorkSwarm，让升级前的后台 MCP 进程退出。进入新建的单 Agent 工作会话，检查 MCP 管理中的三个连接。首次启动会尝试导入 17 份技能与 9 个专家模板，其中 6 个默认启用，包含 SD 主会话身份。已存在的同名项会跳过。原有研究建议先导出备份。
 3. 在主会话发送 `/idea-tree 城市绿地如何影响热岛强度？`，点击「启动研究」。通过「选项」设置参数、向五库发送公开课题检索或连续运行。选择「×」退出科研模式。工作会话的 SD 专家身份由宿主管理，需在宿主的专家选择器里单独更换。

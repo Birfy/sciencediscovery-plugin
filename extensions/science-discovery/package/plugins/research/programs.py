@@ -66,9 +66,10 @@ def _snapshot_bytes(file, sid, name, limit):
     return data
 
 
-async def workspace_bytes(ops, name, limit):
+async def workspace_bytes(ops, name, limit, *, reply=None):
     """The host inlines at most 16 KiB, then serves signed UTF-8 snapshots."""
-    reply = await ops.session.read_file(path=name)
+    if reply is None:
+        reply = await ops.session.read_file(path=name)
     status = reply.get("status")
     if status == "missing":
         raise ExperimentError(

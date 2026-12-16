@@ -2,9 +2,20 @@
 
 from pathlib import Path, PurePosixPath
 import json, re, asyncio
-from . import structures, lab
+from . import structures, lab, programs
 
-DOCS = {".csv", ".tsv", ".json", ".md", ".txt", ".py", ".tex", ".ipynb"}
+DOCS = {
+    ".csv",
+    ".tsv",
+    ".json",
+    ".md",
+    ".txt",
+    ".py",
+    ".tex",
+    ".ipynb",
+    ".log",
+    ".jsonl",
+}
 
 
 def supported(name):
@@ -61,13 +72,30 @@ async def workspace(ops):
     return str(Path(root))
 
 
+def reference_name(raw):
+    """Old reply cards may have stored an entire inline command as a path."""
+    if not isinstance(raw, str):
+        return ""
+    return re.sub(r"^(?:样本|预览文件|分析文件)\s*[:：]\s*", "", raw.strip()).strip()
+
+
+def display_entries(entries):
+    # Keep the original key so already-rendered action IDs remain usable.
+    unique = {}
+    for key, raw in entries.items():
+        name = reference_name(raw)
+        if supported(name):
+            unique.setdefault(name, key)
+    return {key: name for name, key in unique.items()}
+
+
 def references(text):
     if not isinstance(text, str):
         return []
     return [
-        x
+        reference_name(x)
         for x in re.findall(r"(?:`|\]\()([^`\n()]{1,400})(?:`|\))", text[:60000])
-        if supported(x)
+        if supported(reference_name(x))
     ][:8]
 
 
@@ -76,6 +104,7 @@ async def remember(ops, s, req, candidates):
     # all path resolution and access happen via the clicked WebUI session.
     entries = {}
     for raw in candidates:
+        raw = reference_name(raw)
         if not supported(raw) or len(raw) > 512 or any(ord(x) < 32 for x in raw):
             continue
         p = Path(raw)
@@ -155,8 +184,49 @@ def _structure(base, cwd, raw):
     return None, "当前工作区找不到该文件。请核对生成位置，或选择已下载的本地文件。"
 
 
+async def document(ops, name):
+    """Resolve document names using only host-authorized, session-relative reads."""
+    root = await ops.session.root()
+    absolute = Path(name).is_absolute()
+    task = None
+    if not root and absolute:
+        task = await structures.task_root(ops)
+    if absolute and not (root or task):
+        raise programs.ExperimentError("文件不在当前会话的工作区内。")
+    short = relative(name, str(root or task or "/"))
+    if not short or (task and not short.startswith(("work/", "outputs/"))):
+        raise programs.ExperimentError("请使用当前工作区内的文件路径。")
+    choices = [short]
+    if not root and not absolute and "/" not in short:
+        # Projectless task files are often referenced by basename only.
+        choices.extend(["work/" + short, "outputs/" + short])
+    selected = None
+    for candidate in choices:
+        reply = await ops.session.read_file(path=candidate)
+        if reply.get("status") == "missing":
+            continue
+        data = await programs.workspace_bytes(ops, candidate, 500000, reply=reply)
+        if not data:
+            raise programs.ExperimentError("文件为空，请检查是否已经写入完成。")
+        if selected and selected[1] != data:
+            raise programs.ExperimentError(
+                "有多份不同的同名文件，请指定 work/ 或 outputs/ 下的路径。"
+            )
+        if not selected:
+            selected = (candidate, data, reply["file"].get("mimeType") or "")
+    if not selected:
+        raise programs.ExperimentError("当前工作区找不到该文件，请核对文件路径。")
+    path, data, mime = selected
+    return dict(
+        name=Path(path).name, path=path, content=data.decode("utf-8"), mimeType=mime
+    )
+
+
 async def resolve(ops, name):
     try:
+        name = reference_name(name)
+        if PurePosixPath(name).suffix.lower() in DOCS:
+            return await document(ops, name), None
         base = await workspace(ops)
         if not base:
             return None, "未绑定工作区。请回到生成文件的会话或打开本地文件。"
@@ -187,23 +257,8 @@ async def resolve(ops, name):
                     if options:
                         return options[0], None
             return await asyncio.to_thread(_structure, base, cwd, name)
-        name = relative(name, base)
-        if name:
-            expanded = [
-                str(p) for p in reversed(PurePosixPath(name).parents) if str(p) != "."
-            ]
-            f = await structures.read(ops, dict(file=name, expanded=expanded))
-            if (
-                f
-                and f.get("content")
-                and not f.get("truncated")
-                and len(f["content"].encode()) <= 500000
-            ):
-                return dict(
-                    name=Path(name).name,
-                    content=f["content"],
-                    mimeType=f.get("mimeType") or "",
-                ), None
+    except programs.ExperimentError as exc:
+        return None, str(exc)
     except PermissionError:
         return None, "宿主没有读取该文件的权限，请检查项目授权。"
     except (OSError, ValueError, TypeError, RuntimeError, AttributeError, KeyError):

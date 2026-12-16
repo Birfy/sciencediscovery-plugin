@@ -5,10 +5,10 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from package.plugins.research import experiment, programs
+from package.plugins.research import experiment, programs, extension, output_files
 from jiuwenswarm.server.runtime.session.workspace_files import SessionWorkspaceFiles
 
 
@@ -88,3 +88,111 @@ class WorkspaceSamples(unittest.IsolatedAsyncioTestCase):
         await experiment.message(state, "样本：work/data.json", [], self.ops)
         self.assertEqual(design["input"], "work/data.json")
         self.assertEqual(design["kind"], "codec")
+
+    def bind_task(self):
+        self.ops.session.root = AsyncMock(return_value=None)
+
+        async def read_file(*, path):
+            try:
+                return SessionWorkspaceFiles._read_file(
+                    self.root, path, session_id=self.ops.session_context.session_id
+                )
+            except FileNotFoundError:
+                return dict(status="missing", file=None)
+
+        self.ops.session.read_file.side_effect = read_file
+
+    async def test_old_reply_button_to_signed_reader(self):
+        data = "样本".encode() * 4705 + b"\n"
+        self.bind(data)
+        self.bind_task()
+        ops = self.ops
+        ops.session_context.metadata = {}
+        sid = ops.session_context.session_id
+        snapshot = SimpleNamespace(
+            exists=True,
+            version=1,
+            value={
+                **extension.unpack(SimpleNamespace(exists=False)),
+                "mode": "evolve",
+                "outputs": {"msg": {"legacy": "样本：sample_zh_wiki.txt"}},
+            },
+        )
+        ops.state = SimpleNamespace(
+            get=AsyncMock(return_value=snapshot), set=AsyncMock()
+        )
+        ops.ui = SimpleNamespace(render=AsyncMock())
+        click = SimpleNamespace(
+            event_input=SimpleNamespace(
+                target=extension.RenderTarget(
+                    sid, extension.AFTER, extension.PKG, "msg"
+                ),
+                payload={"action_id": "out_legacy"},
+            )
+        )
+        host = extension.Research()
+        await host.handle(
+            click, ops, AsyncMock(return_value=SimpleNamespace(accepted=True))
+        )
+        snapshot.value = ops.state.set.await_args.args[1]
+        self.assertEqual(snapshot.value["reader"], {"output": "sample_zh_wiki.txt"})
+        self.assertEqual(snapshot.value["mode"], "evolve")
+        event = SimpleNamespace(
+            event_type="ui.render", event_input=ops.ui.render.await_args.args[0]
+        )
+        with patch.object(
+            extension.diagram,
+            "reader",
+            AsyncMock(return_value=("reader.html", "resid")),
+        ) as reader:
+            await host.render(
+                event, ops, AsyncMock(return_value=SimpleNamespace(status="delivered"))
+            )
+            file = reader.await_args.args[1]
+            self.assertEqual(file["path"], self.filename)
+            self.assertEqual(file["content"].encode(), data)
+
+    async def test_preview_and_analysis_commands(self):
+        data = "中文内容".encode() * 2400
+        self.bind(data)
+        self.ops.session.root = AsyncMock(return_value=str(self.root))
+        state = {}
+        for cmd in ("分析文件", "预览文件"):
+            await extension.Research().file_command(
+                state, cmd + "：" + self.filename, self.ops
+            )
+            ctx = state["file_context"]
+            self.assertEqual(ctx["chars"], len(data.decode()))
+            self.assertEqual(
+                ctx.get("excerpt"), data.decode()[:2500] if cmd == "分析文件" else None
+            )
+        self.ops.session_context.session_id = "other"
+        self.assertIsNone(await output_files.read(self.ops, self.filename))
+
+    async def test_normalize_command_references(self):
+        refs = output_files.references(f"`样本：{self.filename}` 或 `{self.filename}`")
+        self.assertEqual(
+            await output_files.remember(self.ops, {}, "msg", refs), [self.filename]
+        )
+        self.assertEqual(
+            output_files.display_entries(
+                {"old": "样本：" + self.filename, "new": self.filename}
+            ),
+            {"old": self.filename},
+        )
+
+    async def test_bare_reference_ambiguity_and_traversal(self):
+        self.bind_task()
+        name = "sample_zh_wiki.txt"
+        self.bind(b"x" * 28231)
+        self.bind(b"x" * 28231, name)
+        self.assertEqual(
+            (await output_files.read(self.ops, name))["content"], "x" * 28231
+        )
+        self.bind(b"y" * 28231, name)
+        item, reason = await output_files.resolve(self.ops, name)
+        self.assertIsNone(item)
+        self.assertIn("同名", reason)
+        self.ops.session.read_file.reset_mock()
+        self.assertIsNone(await output_files.read(self.ops, "样本：../secret.txt"))
+        self.ops.session.read_file.assert_not_called()
