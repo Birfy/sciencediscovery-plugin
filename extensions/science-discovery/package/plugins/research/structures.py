@@ -116,7 +116,9 @@ def registered_outputs(session_id, cwd):
         if not root:
             return None
         root = Path(root).resolve(strict=True)
-        if root == root.parent or Path(cwd).resolve(strict=True) != root / "work":
+        if root == root.parent or Path(cwd).resolve(strict=True) not in (root, root / "work"):
+            return None
+        if (root / "work").is_symlink() or not (root / "work").is_dir():
             return None
         if (root / "outputs").is_symlink() or not (root / "outputs").is_dir():
             return None

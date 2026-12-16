@@ -157,15 +157,14 @@ class WorkspaceSamples(unittest.IsolatedAsyncioTestCase):
         self.bind(data)
         self.ops.session.root = AsyncMock(return_value=str(self.root))
         state = {}
-        for cmd in ("分析文件", "预览文件"):
-            await extension.Research().file_command(
-                state, cmd + "：" + self.filename, self.ops
-            )
-            ctx = state["file_context"]
-            self.assertEqual(ctx["chars"], len(data.decode()))
-            self.assertEqual(
-                ctx.get("excerpt"), data.decode()[:2500] if cmd == "分析文件" else None
-            )
+        await extension.Research().file_command(
+            state, "分析文件：" + self.filename, self.ops
+        )
+        ctx = state["file_context"]
+        self.assertEqual(ctx["chars"], len(data.decode()))
+        self.assertEqual(
+            ctx.get("excerpt"), data.decode()[:2500]
+        )
         self.ops.session_context.session_id = "other"
         self.assertIsNone(await output_files.read(self.ops, self.filename))
 

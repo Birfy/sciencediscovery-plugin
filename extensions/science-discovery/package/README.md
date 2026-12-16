@@ -1,4 +1,4 @@
-# ScienceDiscovery 0.9.42 · WorkSwarm 科研系统扩展
+# ScienceDiscovery 0.9.45 · WorkSwarm 科研系统扩展
 
 目标是 WorkSwarm v0.2.11.beta1 本机个人部署。扩展 ID 为 science.discovery.native，包含网关外观和科研两个成员。复用原生会话、模型、目录、技能、专家和 MCP。没有修改 WorkSwarm。安装前请信任来源，系统扩展能在宿主进程运行 Python。
 
@@ -10,16 +10,16 @@
 
 ## 安装
 
-0.9.42 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
+0.9.45 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
 
 在扩展页上传整个 ZIP，或在 WorkSwarm 会话发送安装命令。按本机实际位置修改绝对路径。
 
 ```text
-/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.42.zip"
+/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.45.zip"
 /extension query science.discovery.native
 ```
 
-macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.42.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.42.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
+macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.45.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.45.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
 
 ## 后端环境与自检
 
@@ -65,7 +65,7 @@ macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.42.z
 - 自动研究用原版 IdeaTreeEngine，支持快速、标准、深入和评分方向。每个候选经过构思、设计、三项独立模型评估、加权和洞见回传。通用模板分别使用科学合理性 40%、证据与验证准备度 35%、可行性与风险 25%。分数是模型判断。深度上限 20，当前适配器节点上限 100，单轮最多 48 次请求。宿主会话切换分支与自动研究中的候选选择各自独立。
 - 在原生会话发送「查文献：urban heat island」或「查文献 arxiv：urban heat island」。默认 Crossref，也支持 pubmed 和 europepmc。只有明确的检索指令会把检索词发给公共服务，请勿输入敏感数据。返回内容只作为题录或摘要，点击主对话中的「记为证据」或发送「记录文献 1」保存标识和标题。未检到的文献不会由连接器补写。网络不可用时可更换来源。
 - 在主对话发送「实验设计：给出可检验的方案」「数据分析：检查样本偏差」「证据复核：证据还缺什么」「研究报告：整理阶段结论」。这些阶段用当前分支最近三份成果的节选、已记来源与选中节点。「专家复核」经确认后用宿主专家模板和默认模型分别给出意见。只送审当前分支最近一份非专家成果的节选、分支笔记与引用。
-- 「分析文件：demo.csv」通过宿主项目文件权限读取文本，将前 2500 字及 CSV 样本统计发给宿主模型。统计范围最多为前 12000 字内 50 行、10 列。「预览文件：C60.pdb」可在回复卡片打开专用阅读器。预览会提供路径、长度、摘要值及 CSV 样本统计，不附正文。单文件不超过 500 KB。只选择允许交给模型的项目资料。
+- 「分析文件：demo.csv」通过宿主项目文件权限读取文本，将前 2500 字及 CSV 样本统计发给宿主模型。统计范围最多为前 12000 字内 50 行、10 列。「预览文件：C60.pdb」可在输入框下方打开专用阅读器。预览命令在本地生成按钮，点击后才读取文件，不切换研究模式。命令和路径仍会进入宿主会话历史。单文件不超过 500 KB。只选择允许交给模型的项目资料。
 - 在科研会话发送「成果溯源 v2」「对比 v1 和 v2」「恢复版本 v1」或「记忆图谱」。在对话中选择要查看的内容，右侧展开详情。恢复操作保留旧版本并创建新版本。
 
 ### 在主对话设计 Evolve

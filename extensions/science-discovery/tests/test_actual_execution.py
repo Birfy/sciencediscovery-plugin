@@ -97,6 +97,34 @@ class Projectless(unittest.IsolatedAsyncioTestCase):
         self.lookup = registry.start()
         self.addCleanup(registry.stop)
 
+    async def test_first_click_csv_waits_for_cwd(self):
+        self.ops.session.cwd.side_effect = [None, str(self.cwd)]
+        self.ops.session.read_file = AsyncMock(
+            return_value=dict(status="ready", file=dict(content="x,y", size=3))
+        )
+        result = await output_files.read(self.ops, str(self.file.with_suffix(".csv")))
+        self.assertEqual(result["content"], "x,y")
+        self.ops.session.read_file.assert_awaited_once_with(path="outputs/1UBQ.csv")
+
+    async def test_first_click_structure_waits_for_registry(self):
+        self.ops.session.cwd.return_value = str(self.root)
+        self.lookup.side_effect = [None, self.root]
+        result = await output_files.read(self.ops, str(self.file))
+        self.assertEqual(result["content"], self.file.read_text())
+
+    async def test_changed_session_while_waiting(self):
+        def switch():
+            self.ops.session_context.session_id = "other"
+            return str(self.cwd)
+        self.ops.session.cwd.side_effect = switch
+        self.assertIsNone(await output_files.read(self.ops, str(self.file)))
+
+    async def test_wrong_cwd_disallows_absolute_output(self):
+        self.ops.session.cwd.return_value = str(self.root.parent)
+        self.ops.session.read_file = AsyncMock()
+        self.assertIsNone(await output_files.read(self.ops, str(self.file.with_suffix(".csv"))))
+        self.ops.session.read_file.assert_not_awaited()
+
     async def test_old_output_link(self):
         for ref in (str(self.file), "outputs/1UBQ.pdb", "1UBQ.pdb"):
             result = await output_files.read(self.ops, ref)

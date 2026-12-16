@@ -281,7 +281,7 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
 
     async def test_checkpoint_returns_local_step_without_tools(self):
         downstream = AsyncMock()
-        self.turn.update(turn="load", checkpoint_reply="已接续研究")
+        self.turn.update(turn="load", local_reply="已接续研究")
         step = NS(event_input=NS(turn_id="load", index=2))
         result = await self.host.step(step, self.ops, downstream)
         self.assertEqual((result.turn_id, result.index), ("load", 2))
@@ -297,11 +297,43 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
     async def test_normal_turn_does_not_inherit_checkpoint_response(self):
         downstream = AsyncMock(return_value="normal")
         event = NS(event_input=NS(turn_id="normal", index=1))
-        self.turn.update(turn="load", checkpoint_reply="已保存")
+        self.turn.update(turn="load", local_reply="已保存")
         self.assertEqual(await self.host.step(event, self.ops, downstream), "normal")
         self.turn.clear()
         self.assertEqual(await self.host.step(event, self.ops, downstream), "normal")
         self.assertEqual(downstream.await_count, 2)
+
+    async def test_preview_link_stays_local_and_preserves_experiment(self):
+        state = extension.unpack(self.snap)
+        state.update(mode="evolve", design={"id": "keep", "request":"prev", "status":"done", "step":4, "algorithm":"puct"})
+        await self.ops.state.set(None, state, expected_version=0)
+        sid = self.host.sid(self.ops)
+        self.ops.ui = NS(render=AsyncMock())
+        for i, path in enumerate(("outputs/1UBQ.pdb", "work/data.csv", "../bad.csv", "/tmp/bad.pdb")):
+            req = str(i)
+            self.host.requests[sid] = (req, extension.time.monotonic())
+            msg = {"type": "user input", "origin_kind": "external_user_authored",
+                   "source": "webui", "content": "预览文件：" + path}
+            event = NS(event_input=NS(turn_id=req, index=1, text="你收到一条消息：\n" + json.dumps(msg)))
+            await self.host.start(event, self.ops, AsyncMock())
+            downstream = AsyncMock()
+            result = await self.host.step(event, self.ops, downstream)
+            downstream.assert_not_awaited()
+            self.assertEqual(result.tool_uses, ())
+            self.assertEqual("用 SD 预览" in result.answer, i < 2)
+            now = extension.unpack(self.snap)
+            self.assertEqual((now["mode"], now["design"]["id"]), ("evolve", "keep"))
+            self.assertEqual(now.get("preview_link", {}).get("path"), path if i < 2 else None)
+            self.assertNotIn(req, now.get("outputs", {}))
+            if i < 2:
+                key = now["preview_link"]["key"]
+                self.assertIn("pvdoc_" + key, str(extension.view(extension.BAR, now)))
+                target = NS(slot_id=extension.BAR)
+                for action in ("pvdel_stale", "pvdoc_" + key, "pvdel_" + key):
+                    inp = NS(payload={"action_id": action}, target=target)
+                    await self.host.handle(NS(event_input=inp), self.ops, AsyncMock(return_value=NS(accepted=True)))
+                self.assertNotIn("preview_link", self.snap.value)
+                self.assertEqual(self.snap.value["reader"], {"output": path})
 
     async def test_prepared_tree_keeps_selected_paper(self):
         state = extension.unpack(self.snap)

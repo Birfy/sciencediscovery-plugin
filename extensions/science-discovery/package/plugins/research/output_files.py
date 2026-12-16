@@ -196,13 +196,28 @@ def _structure(base, cwd, raw):
     return None, "当前工作区找不到该文件。请核对生成位置，或选择已下载的本地文件。"
 
 
+async def preview_roots(ops):
+    """Wait briefly for the current host binding, never infer it from the file."""
+    sid = getattr(getattr(ops, "session_context", None), "session_id", None)
+    for delay in (0, 0.12, 0.28):
+        if delay:
+            await asyncio.sleep(delay)
+        root = await ops.session.root()
+        task = None if root or not sid else await structures.task_root(ops)
+        if getattr(getattr(ops, "session_context", None), "session_id", None) != sid:
+            raise programs.ExperimentError("会话已切换，请在原会话中重新打开文件。")
+        if root or task or not sid:
+            break
+    return root, task
+
+
 async def document(ops, name):
     """Resolve document names using only host-authorized, session-relative reads."""
-    root = await ops.session.root()
     absolute = Path(name).is_absolute()
-    task = None
-    if not root and absolute:
-        task = await structures.task_root(ops)
+    if absolute:
+        root, task = await preview_roots(ops)
+    else:
+        root, task = await ops.session.root(), None
     if absolute and not (root or task):
         raise programs.ExperimentError("文件不在当前会话的工作区内。")
     short = relative(name, str(root or task or "/"))
@@ -239,15 +254,15 @@ async def resolve(ops, name):
         name = reference_name(name)
         if PurePosixPath(name).suffix.lower() in DOCS:
             return await document(ops, name), None
-        base = await workspace(ops)
-        if not base:
-            return None, "未绑定工作区。请回到生成文件的会话或打开本地文件。"
         if structures.supported(name):
+            root, task = await preview_roots(ops)
+            base = root or task or await workspace(ops)
+            if not base:
+                return None, "未绑定工作区。请回到生成文件的会话或打开本地文件。"
             try:
                 cwd = await ops.session.cwd()
             except (RuntimeError, ValueError, AttributeError):
                 cwd = None
-            task = await structures.task_root(ops)
             if task:
                 short = relative(name, str(task))
                 if short and short.startswith(("outputs/", "work/")):
@@ -268,6 +283,7 @@ async def resolve(ops, name):
                         )
                     if options:
                         return options[0], None
+                return None, "请使用当前会话 work/ 或 outputs/ 中的结构文件。"
             return await asyncio.to_thread(_structure, base, cwd, name)
     except programs.ExperimentError as exc:
         return None, str(exc)
