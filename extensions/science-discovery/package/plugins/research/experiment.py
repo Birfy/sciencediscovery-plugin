@@ -1,7 +1,7 @@
 """Conversation-owned Evolve designs. The panel only projects saved runs."""
 
-import asyncio, json, re, threading, uuid
-from . import lab, codec, composer, assist, search_service, structures, programs
+import asyncio, json, re, uuid
+from . import lab, codec, composer, assist, search_service, programs
 
 TITLES = [
     "描述要优化的任务",
@@ -67,7 +67,7 @@ def summary(d):
         input=d.get("input"),
         needsInput=bool(
             d.get("kind") == "codec"
-            and not d.get("input")
+            and (not d.get("input") or d.get("sample_error"))
             and d.get("status") == "design"
         ),
         evidence={"codec": "字节测量", "program": "项目评估器", "text": "模型盲评"}.get(
@@ -199,16 +199,15 @@ async def samples(ops, d):
         or path.suffix.lower()
         not in (".csv", ".txt", ".md", ".log", ".json", ".tsv", ".jsonl")
     ):
-        raise ValueError("unavailable")
-    f = await structures.read(ops, dict(file=d["input"]))
-    if (
-        not f
-        or not isinstance(f.get("content"), str)
-        or f.get("truncated")
-        or len(f["content"].encode()) > 500000
-    ):
-        raise ValueError("unavailable")
-    return codec.corpus(f["content"].encode())
+        raise programs.ExperimentError(
+            "请使用工作区内的相对路径，支持 txt、csv、md、log、json、tsv、jsonl。"
+        )
+    data = await programs.workspace_bytes(ops, d["input"], 500000)
+    if len(data) < 1024:
+        raise programs.ExperimentError(
+            f"样本只有 {len(data)} 字节，至少需要 1024 字节。"
+        )
+    return codec.corpus(data)
 
 
 async def forward(d, ops):
@@ -216,6 +215,7 @@ async def forward(d, ops):
         d["error"] = "支持 1–12 次扩展，请重新指定预算。"
         return
     d.pop("adjust", None)
+    d.pop("sample_error", None)
     d.pop("error", None)
     if d["status"] != "design" or not d["step"]:
         return
@@ -239,10 +239,12 @@ async def forward(d, ops):
                 d["probe"] = await asyncio.to_thread(
                     codec.probe, await samples(ops, d), d["base"]
                 )
+            except programs.ExperimentError as exc:
+                d["sample_error"] = True
+                d["error"] = str(exc)
+                return
             except Exception:
-                d["error"] = (
-                    "无法试跑。请发送「样本：文件路径」指定项目内 1024–500000 字节的 UTF-8 文件。"
-                )
+                d["error"] = "压缩试跑失败，请核对基线参数及工作区读取状态。"
                 return
         elif not d.get("seed"):
             d["error"] = "请用「基线：…」发送要改进的文本。"
@@ -277,7 +279,8 @@ async def message(s, q, skills, ops):
     bare = cmd[0] if cmd else q
     spec = (
         re.fullmatch(r"(?:实验清单\s*[：:]\s*)?(.+\.json)", bare)
-        if cmd or active or q.startswith("实验清单")
+        if (cmd or active or q.startswith("实验清单"))
+        and not re.search(r"(?:^|\s)样本[：:]", bare)
         else None
     )
     if not (d and d["status"] == "running") and (
@@ -434,6 +437,7 @@ async def message(s, q, skills, ops):
             sample = re.search(r"(?:^|\s)样本[：:]\s*([^\n]+)$", q)
             if sample:
                 d["input"] = sample[1].strip()
+                d.pop("sample_error", None)
                 d.pop("probe", None)
                 d.update(step=1, history=[])
             m2 = re.search(r"(?:基线|起点)[ ：:]*(zlib|bz2|lzma)[ ：:]*(\d)", q, re.I)

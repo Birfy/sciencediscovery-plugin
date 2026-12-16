@@ -1,4 +1,4 @@
-# ScienceDiscovery 0.9.29 · WorkSwarm 科研系统扩展
+# ScienceDiscovery 0.9.30 · WorkSwarm 科研系统扩展
 
 目标是 WorkSwarm v0.2.11.beta1 本机个人部署。扩展 ID 为 science.discovery.native，包含网关外观和科研两个成员。复用原生会话、模型、目录、技能、专家和 MCP。没有修改 WorkSwarm。安装前请信任来源，系统扩展能在宿主进程运行 Python。
 
@@ -10,16 +10,16 @@
 
 ## 安装
 
-0.9.29 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
+0.9.30 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
 
 在扩展页上传整个 ZIP，或在 WorkSwarm 会话发送安装命令。按本机实际位置修改绝对路径。
 
 ```text
-/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.29.zip"
+/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.30.zip"
 /extension query science.discovery.native
 ```
 
-macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.29.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.29.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
+macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.30.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.30.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
 
 ## 后端环境与自检
 
@@ -71,7 +71,7 @@ macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.29.z
 ### 在主对话设计 Evolve
 
 - Evolve 全程在主对话设计。点击输入框下面的 Evolve 再输入「优化一下压缩算法」，或直接发送下方命令。输入区可切换算法和逐步确认模式。右侧看板只展示实验进展、候选、历史和查看结果的入口。原有 0.9.2 未完成的压缩目标可回到同一会话点 Evolve 继续。
-- 第一步确认目标与样本。压缩参数任务需要真实输入，在主对话发送「样本：data.txt」指定项目内 1024–500000 字节的 UTF-8 文件，或由模型将真实项目路径作为 samplePath 参数传入。没有输入时停在设计阶段。按解码再编码的 UTF-8 内容计算，去掉 BOM。第二步试跑冻结的基线，第三步确认预算并启动，第四步显示结果。可以发「确认，继续」「改用 OpenEvolve」「改成 8 次扩展」「基线：zlib 4」「本地搜索」「停止实验」。新建另一项实验请点击输入区的「新实验」。
+- 第一步确认目标与样本。压缩参数任务需要真实输入。模型可直接通过 samplePath 绑定文件，校验未通过时可对同一实验修正路径，无需重复创建。超过 16 KiB 的文本使用宿主签名快照，校验会话、大小和摘要。也可以在主对话发送「样本：data.txt」指定工作区内 1024–500000 字节的 UTF-8 文件。无项目会话下可指定 work/data.txt。没有输入时停在设计阶段。压缩评测保留文件的原始字节，包括 UTF-8 BOM。第二步试跑冻结的基线，第三步确认预算并启动，第四步显示结果。可以发「确认，继续」「改用 OpenEvolve」「改成 8 次扩展」「基线：zlib 4」「本地搜索」「停止实验」。新建另一项实验请点击输入区的「新实验」。
 - 无损压缩在 zlib、bz2、lzma 与可逆预处理之间搜索，使用 SD 的 PUCT 或 OpenEvolve 引擎。原始字节分 8 组，2 组探索，4 组复评，2 组独立测试。压缩结果必须逐字节还原，复评得分为原始字节数除以原始加压缩字节数。复评最优可能没有改善独立测试集。回放可查看并下载 Python 候选。参数由模型提议，重复或无效时停止并报告失败，绝不使用本地参数补齐。当前支持 1–12 次扩展。选「本地搜索」无需额外生成请求，原生聊天本身仍调用宿主模型。
 - 文本目标支持显式「改进摘要 | 原稿」，采用量表盲评，1–3 次扩展，最多 40 次模型请求。其他程序目标没有可用评测器时提示范围，不会改作文本评分。最近 4 次搜索保留完整回放。扩展在宿主事件内执行搜索并回写进度，需保持在线，等待上限 240 秒。
 

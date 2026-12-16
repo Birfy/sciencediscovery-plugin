@@ -39,7 +39,7 @@ SPECS = {
         [],
     ),
     "create_evolve_run": (
-        "Create a real Evolve run in this session. Use manifestPath for a general workspace experiment JSON. For lossless compression supply statement and samplePath to a real project file. For text supply the actual text and rubric. No synthetic data. Use local=true only if the user explicitly requests offline parameter search. Otherwise use the session model. Return the runId and actual status. Approval takes place in chat, do not poll.",
+        "Create a real Evolve run in this session. Use manifestPath for a general workspace experiment JSON. For lossless compression supply statement and samplePath to a real project file. If needsInput is true, supply the corrected samplePath on this same design. No special user message prefix is required. For text supply the actual text and rubric. No synthetic data. Use local=true only if the user explicitly requests offline parameter search. Otherwise use the session model. Return the runId and actual status. Approval takes place in chat, do not poll.",
         {
             "statement": string(1800),
             "algorithm": {"type": "string", "enum": ["puct", "openevolve"]},
@@ -308,7 +308,29 @@ async def invoke(host, ops, name, args):
             host.searches[d["id"]][0].set()
         turn["agent_action"] = "evolve"
         return experiment.summary(d)
-    if turn.get("agent_action") or sid in host.jobs or (d and d["status"] == "running"):
+    # A rejected or incomplete sample has not submitted a job. Let the model
+    # repair that input without replacing the design or changing its budget.
+    repair = (
+        name == "create_evolve_run"
+        and d
+        and d.get("kind") == "codec"
+        and d["status"] == "design"
+        and d["step"] == 1
+        and (d.get("sample_error") or not d.get("input"))
+        and args.get("samplePath", "").strip()
+        and not args.get("manifestPath")
+        and turn.get("agent_action") in (None, "evolve")
+        and (
+            turn.get("design") == d["id"]
+            or d.get("request") == req
+            or args.get("statement", "").strip() == d["objective"]
+        )
+    )
+    if (
+        (turn.get("agent_action") and not repair)
+        or sid in host.jobs
+        or (d and d["status"] == "running")
+    ):
         return dict(error="本轮已提交，或已有任务在运行，请查询已有进度。")
     if name == "create_evolve_run":
         path = args.get("manifestPath", "").strip()
@@ -316,7 +338,9 @@ async def invoke(host, ops, name, args):
         sample = args.get("samplePath", "").strip()
         if path and sample:
             return dict(error="通用实验请在评估器中处理数据，不可同时传入 samplePath。")
-        alg = args.get("algorithm", "puct")
+        if repair:
+            statement = d["objective"]
+        alg = d["algorithm"] if repair else args.get("algorithm", "puct")
         if not (path or statement) or alg not in ("puct", "openevolve"):
             return dict(error="需要 statement 或项目内 manifestPath，以及受支持的算法")
         if d and d["status"] == "design" and d.get("objective"):
@@ -344,7 +368,7 @@ async def invoke(host, ops, name, args):
                 return dict(error="请用户指定 1–12 次扩展。")
             rounds = (
                 d["rounds"]
-                if d.get("explicit_rounds")
+                if repair or d.get("explicit_rounds")
                 else args.get("expansions", d["rounds"])
             )
             if type(rounds) != int or not 1 <= rounds <= (
@@ -356,18 +380,24 @@ async def invoke(host, ops, name, args):
                 if sample:
                     d["input"] = sample
                     d.pop("probe", None)
+                    d.pop("error", None)
+                    d.pop("sample_error", None)
                 requested_local = args.get("local", d.get("local", False)) is True
                 d["local"] = (
-                    requested_local
-                    and bool(
-                        re.search(
-                            r"(本地搜索|本地压缩|离线搜索|离线压缩|不调用模型|offline search)",
-                            q,
-                            re.I,
+                    d["local"]
+                    if repair
+                    else (
+                        requested_local
+                        and bool(
+                            re.search(
+                                r"(本地搜索|本地压缩|离线搜索|离线压缩|不调用模型|offline search)",
+                                q,
+                                re.I,
+                            )
                         )
-                    )
-                    and not re.search(
-                        r"(不要|不用|禁用|禁止|别用|不要用)(本地|离线)", q
+                        and not re.search(
+                            r"(不要|不用|禁用|禁止|别用|不要用)(本地|离线)", q
+                        )
                     )
                 )
             elif args.get("startingPointText"):
@@ -379,6 +409,9 @@ async def invoke(host, ops, name, args):
                     await experiment.forward(d, ops)
                     if d.get("error") or d["status"] != "design":
                         break
+            elif repair:
+                # Revalidate only. A successful probe still needs approval.
+                await experiment.forward(d, ops)
         d["request"] = req
         d.pop("launch", None)
         await ops.state.set(STATE, s, expected_version=snap.version)

@@ -323,3 +323,52 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
             self.assertIsNone(await output_files.read(ops, str(outside)))
             (work / "symlink.pdb").symlink_to(outside)
             self.assertIsNone(await output_files.read(ops, "symlink.pdb"))
+
+    async def test_same_turn_sample_repair_keeps_id_and_budget(self):
+        self.turn["user_query"] = "直接运行本地压缩，使用 work/sample_zh_wiki.txt"
+        self.ops.session = NS(
+            read_file=AsyncMock(
+                side_effect=[
+                    dict(status="missing", file=None),
+                    dict(status="ready", file=dict(content="甲" * 1000)),
+                ]
+            )
+        )
+        first = await self.call(
+            "create_evolve_run",
+            statement="无损压缩",
+            local=True,
+            expansions=2,
+            samplePath="missing.txt",
+        )
+        self.assertTrue(first["needsInput"])
+        self.assertIn("找不到", first["error"])
+        corrected = await self.call(
+            "create_evolve_run",
+            samplePath="work/sample_zh_wiki.txt",
+            algorithm="openevolve",
+            expansions=9,
+        )
+        self.assertEqual(corrected["runId"], first["runId"])
+        self.assertEqual(corrected["algorithm"], "puct")
+        self.assertEqual(corrected["expansions"], 2)
+        self.assertEqual(corrected["status"], "queued")
+        self.assertFalse(corrected["needsInput"])
+        self.assertIsNone(corrected["error"])
+        duplicate = await self.call("create_evolve_run", samplePath="different.txt")
+        self.assertIn("error", duplicate)
+        self.assertEqual(self.ops.session.read_file.await_count, 2)
+
+    async def test_model_sample_does_not_skip_user_checkpoint(self):
+        self.turn["user_query"] = "开始搜索"
+        self.ops.session = NS(
+            read_file=AsyncMock(
+                return_value=dict(status="ready", file=dict(content="甲" * 1000))
+            )
+        )
+        first = await self.call("create_evolve_run", statement="无损压缩")
+        corrected = await self.call("create_evolve_run", samplePath="work/data.txt")
+        self.assertEqual(corrected["runId"], first["runId"])
+        self.assertTrue(corrected["requiresConfirmation"])
+        self.assertEqual(corrected["step"], 2)
+        self.assertEqual(corrected["evaluated"], 0)

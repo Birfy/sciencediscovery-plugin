@@ -2,7 +2,7 @@
 
 import asyncio, json, math, re, tempfile, uuid
 from pathlib import Path, PurePosixPath
-from . import lab, structures
+from . import lab
 
 
 class ExperimentError(ValueError):
@@ -20,18 +20,105 @@ def path(name, suffix):
     return name
 
 
+def _snapshot_bytes(file, sid, name, limit):
+    """Read only a live WorkSwarm session snapshot, never fetch a URL."""
+    import hashlib
+    import os
+    import stat
+    from urllib.parse import parse_qs, urlsplit
+    from jiuwenswarm.common.file_download_token import validate_file_download_token
+
+    url = urlsplit(file["downloadUrl"])
+    if (
+        not isinstance(sid, str)
+        or not sid.strip()
+        or url.scheme
+        or url.netloc
+        or url.path != "/file-api/download"
+        or file.get("path") != name
+    ):
+        raise ValueError
+    (token,) = parse_qs(url.query, max_num_fields=4)["token"]
+    asset = validate_file_download_token(token, session_id=sid, check_expiry=True)
+    if (
+        not asset
+        or asset.get("kind") != "verified_asset_v1"
+        or asset.get("sid") != sid
+        or asset.get("exp", 0) <= 0
+        or asset.get("name") != PurePosixPath(name).name
+        or asset.get("size") != file.get("size")
+        or not 0 < asset["size"] <= limit
+    ):
+        raise ValueError
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(
+        os.open(asset["path"], flags | getattr(os, "O_NONBLOCK", 0)), "rb"
+    ) as stream:
+        info = os.fstat(stream.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size != asset["size"]:
+            raise ValueError
+        data = stream.read(limit + 1)
+    if (
+        len(data) != asset["size"]
+        or "sha256:" + hashlib.sha256(data).hexdigest() != asset["digest"]
+    ):
+        raise ValueError
+    return data
+
+
+async def workspace_bytes(ops, name, limit):
+    """The host inlines at most 16 KiB, then serves signed UTF-8 snapshots."""
+    reply = await ops.session.read_file(path=name)
+    status = reply.get("status")
+    if status == "missing":
+        raise ExperimentError(
+            f"找不到 {name}，请核对工作区相对路径。无项目会话可用 work/文件名。"
+        )
+    if status == "forbidden":
+        raise ExperimentError("宿主拒绝读取文件，请检查当前工作区和文件权限。")
+    if status == "unavailable":
+        raise ExperimentError("当前会话未绑定可用工作区，请在生成文件的会话中重试。")
+    file = reply.get("file") or {}
+    size = file.get("size")
+    if status == "too_large" or (isinstance(size, int) and size > limit):
+        raise ExperimentError(f"文件超过 {limit} 字节上限，请选用较小的文件。")
+    if status not in (None, "ready", "ok") or file.get("truncated"):
+        raise ExperimentError("无法完整读取文件，请检查文件类型和 UTF-8 编码。")
+    if isinstance(file.get("content"), str):
+        data = file["content"].encode("utf-8")
+        # WorkSwarm decodes inline text with utf-8-sig. Preserve the actual bytes.
+        if size == len(data) + 3:
+            data = b"\xef\xbb\xbf" + data
+    elif status == "ready" and file.get("downloadUrl"):
+        try:
+            data = await asyncio.to_thread(
+                _snapshot_bytes, file, ops.session_context.session_id, name, limit
+            )
+        except Exception:
+            raise ExperimentError(
+                "宿主文件快照校验失败，请在当前会话重新验证文件。"
+            ) from None
+    else:
+        raise ExperimentError("未取得文件正文，请检查工作区相对路径。")
+    if len(data) > limit or (size is not None and len(data) != size):
+        raise ExperimentError("读取的文件大小不一致，请确认文件已写入完成。")
+    try:
+        data.decode("utf-8")
+        if b"\0" in data:
+            raise ValueError
+    except ValueError:
+        raise ExperimentError("需要 UTF-8 文本文件，不支持二进制内容。") from None
+    return data
+
+
 async def read_file(ops, name, limit):
     try:
-        f = await structures.read(ops, dict(file=name))
-        text = f["content"]
-        if (
-            not isinstance(text, str)
-            or not text.strip()
-            or f.get("truncated")
-            or len(text.encode()) > limit
-        ):
+        text = (await workspace_bytes(ops, name, limit)).decode("utf-8-sig")
+        if not text.strip():
             raise ValueError
         return text
+    except ExperimentError:
+        raise
     except Exception:
         raise ExperimentError(
             f"宿主无法完整读取 {name}，请检查项目路径、编码和大小（上限 {limit} 字节）。"

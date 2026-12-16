@@ -1,6 +1,15 @@
-# ScienceDiscovery 0.9.29 验收说明
+# ScienceDiscovery 0.9.30 验收说明
 
-面向 WorkSwarm 0.2.11.beta1 的原生系统插件。安装包 ID 为 `science.discovery.native`。SHA-256 为 `63cb0156d8d35438efc0dd8351932aa0f49ede372521af1961bc70e84bd3c538`。
+面向 WorkSwarm 0.2.11.beta1 的原生系统插件。安装包 ID 为 `science.discovery.native`。SHA-256 为 `0f67a6322a49885c029ffff32fc3587cf318ff5d50895d0925f7474de438a4c8`。
+
+## 0.9.30 样本绑定与 PUCT
+
+WorkSwarm 0.2.11.beta1 的文件接口将不超过 16 KiB 的文本放在 content 字段。更大文件会返回签名快照 downloadUrl。旧版缺少正文就会拒绝试跑，且创建工具会把失败的尝试标成已提交。新版通过宿主的 validate_file_download_token 验证当前会话和有效期，再核对快照类型、名称、大小及摘要。不会请求任意外部地址。通用实验的评估器也能读取签名快照，仍遵守各类文件原有的大小限制。
+
+- 用户已指定文件时，模型可传入 samplePath。也可在当前设计中发送「样本：work/sample_zh_wiki.txt」。缺失或校验失败时允许同轮修正，保持 runId、算法和预算，已提交的搜索拒绝重复创建。需要确认的任务仍需确认。
+- Linux 单 Agent 个人部署。新用户目录安装 ZIP 后，使用 WorkSwarm 的真实文件服务、插件工具入口与 sdresearch MCP。测试程序提供会话状态和工具参数，未自动操作 macOS 客户端。输入为项目说明文档截取的 28,231 字节 UTF-8 文件，没有用户原文。样本 SHA-256 为 `2062f07132059c10d60535824464a77a592b300a05fdd0c469d71c22a1ca0add`。
+- 先传缺失路径，再传 work/sample_zh_wiki.txt。试跑及正式执行均通过签名快照读取，实验由 design 进入 queued，最后为 done。显式本地 PUCT 搜索评测两个新候选，模型调用 0 次。7,058 字节留出集压缩大小从 4,192 降至 4,100 字节，基线和候选均逐字节还原。
+- 117 项测试通过，覆盖 16 KiB 两侧、28,231 字节、500,000 字节上限、UTF-8 BOM、不可变快照、跨会话拒绝、文件权限、重复提交及人工确认。另通过 ZIP 内 PUCT、OpenEvolve 回归。下文为历史版本验收记录。
 
 ## 0.9.29 验收
 
@@ -51,7 +60,7 @@ Linux、Python 3.12、WorkSwarm 0.2.11.beta1。新用户目录通过宿主安装
 
 1. 在 WorkSwarm 的扩展页上传插件 ZIP，保留原压缩格式。也可以把下方命令中的路径替换为本机下载路径，在 WorkSwarm 会话发送。
 
-       /extension install "/本机下载目录/ScienceDiscovery-0.9.29.zip"
+       /extension install "/本机下载目录/ScienceDiscovery-0.9.30.zip"
 
 2. 关闭并重新启动 WorkSwarm，让升级前的后台 MCP 进程退出。进入新建的单 Agent 工作会话，检查 MCP 管理中的三个连接。首次启动会尝试导入 17 份技能与 9 个专家模板，其中 6 个默认启用，包含 SD 主会话身份。已存在的同名项会跳过。原有研究建议先导出备份。
 3. 在主会话发送 `/idea-tree 城市绿地如何影响热岛强度？`，点击「启动研究」。通过「选项」设置参数、向五库发送公开课题检索或连续运行。选择「×」退出科研模式。工作会话的 SD 专家身份由宿主管理，需在宿主的专家选择器里单独更换。
