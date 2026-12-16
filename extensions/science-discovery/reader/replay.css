@@ -39,3 +39,7 @@
 .replay .evolve-chart-canvas{overflow:visible}
 .replay .evolve-chart-x-label{display:none}
 @media(max-width:480px){.rp-card{padding:12px 9px}.rp-line span{font-size:11px}.replay .evolve-chart-legend{flex-wrap:wrap}}
+
+.rp-detail pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 monospace}
+.rp-metrics{flex-wrap:wrap;gap:12px}
+.rp-metrics strong{font-size:clamp(14px,2.7vw,18px)}

@@ -1152,6 +1152,10 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         else x.get("label") or x.get("text", "")[:48]
                     )
                     score = f"{x['size']:,} B" if "size" in x else f"{x['score']:.3f}"
+                    if d["kind"] == "program":
+                        score = f"{x['score']:.9g}"
+                        if x.get("test") is not None:
+                            score += f"　留出 {x['test']:.6g}"
                     rows.append(
                         row(
                             tag(
@@ -1168,7 +1172,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 blocks.append(
                     card(
                         section(
-                            "归一化得分"
+                            f"归一化得分 · 留出 {d.get('metric', '')}"
                             if d["kind"] == "program"
                             else "候选实测"
                             if d["kind"] == "codec"

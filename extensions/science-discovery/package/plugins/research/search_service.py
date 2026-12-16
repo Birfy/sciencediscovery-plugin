@@ -233,5 +233,7 @@ def replay(run):
         terms=[],
         selected=indices[job["winner"]],
         judge=True,
+        metric=job.get("metric"),
+        direction=job.get("direction"),
         objective=job["objective"],
     )

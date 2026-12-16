@@ -21,16 +21,25 @@ change('EvolveTree',[
     ('y2 = y(to.depth) - RADIUS - 2;','y2 = x(to.x);'),
     ('const cx = x(node.x);','const cx = y(node.depth);'),
     ('const cy = y(node.depth);','const cy = x(node.x);'),
-    ('#{candidate.nodeIndex}', '#{candidate.nodeIndex+1}'),
+    ('#{candidate.nodeIndex}', '#{candidate.displayIndex ?? candidate.nodeIndex+1}'),
 ])
 change('ScoreChart',[
+    ('TEXT.evolve.detail.nodeTitle(hoverPoint.index)', 'view.candidates[hoverPoint.index]?.displayIndex == null ? TEXT.evolve.detail.nodeTitle(hoverPoint.index) : "#" + view.candidates[hoverPoint.index].displayIndex'),
     ('const HEIGHT = 280;', 'const HEIGHT = 218;'),
-    ('>\n            {index}\n','>\n            {index+1}\n'),
-    ('#${point.index}', '#${point.index+1}'),
-    ('#${bestNode.nodeIndex}', '#${bestNode.nodeIndex+1}'),
-    ('#${index}', '#${index+1}'),
+    ('>\n            {index}\n','>\n            {view.candidates[index]?.displayIndex ?? index+1}\n'),
+    ('#${point.index}', '#${view.candidates[point.index]?.displayIndex ?? point.index+1}'),
+    ('#${bestNode.nodeIndex}', '#${view.candidates[bestNode.nodeIndex]?.displayIndex ?? bestNode.nodeIndex+1}'),
+    ('#${index}', '#${view.candidates[index]?.displayIndex ?? index+1}'),
 ])
 
 for component in ("EvolveTree", "EvolveNodeList", "ScoreChart"):
     path = root / (component + ".tsx")
     path.write_text(path.read_text().replace("../../text.js", "../../chartText.js"))
+
+change("EvolveNodeList", [
+    ("TEXT.evolve.detail.nodeTitle(candidate.nodeIndex)", "candidate.displayIndex == null ? TEXT.evolve.detail.nodeTitle(candidate.nodeIndex) : candidate.displayIndex === 0 ? '基线' : '候选 #' + candidate.displayIndex"),
+])
+model = root.parent.parent / "evolve/model.ts"
+source = model.read_text()
+assert "value.toFixed(4)" in source
+model.write_text(source.replace("value.toFixed(4)", "String(+value.toPrecision(7))", 1))
