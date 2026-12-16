@@ -502,3 +502,113 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
             await self.host.call(NS(event_input=(call,)), self.ops, execute),
             tools.INACTIVE,
         )
+
+    def live_create(self):
+        import time
+
+        self.turn.update(turn="original-turn", since=time.monotonic(), trace=[])
+        return NS(
+            tool_name="create_evolve_run",
+            tool_call_id="create1",
+            arguments={
+                "statement": "无损压缩",
+                "samplePath": "work/sample_zh_wiki.txt",
+                "algorithm": "puct",
+                "expansions": 2,
+                "call_goal": "创建实验",
+            },
+        )
+
+    async def test_old_agent_uses_current_registration_before_tool_result(self):
+        from contextvars import ContextVar
+
+        call = self.live_create()
+        # A retained function keeps the old module's globals, including its
+        # ContextVar identity, after the extension is enabled again.
+        import types
+
+        fn = tools.implementation(call.tool_name)
+        old = types.FunctionType(
+            fn.__code__,
+            dict(fn.__globals__, BOUND=ContextVar(tools.BOUND.name, default=None)),
+            closure=fn.__closure__,
+        )
+
+        async def execute(event):
+            text = await old(**call.arguments)
+            self.assertNotEqual(text, tools.INACTIVE)
+            return (
+                extension.ToolCallEventOutput(
+                    call.tool_call_id, result=text, text=text
+                ),
+            )
+
+        (response,) = await self.host.call(NS(event_input=(call,)), self.ops, execute)
+        self.assertEqual(
+            json.loads(response.text)["runId"], self.snap.value["design"]["id"]
+        )
+        self.assertEqual(self.snap.version, 1)
+        self.assertEqual(await old(**call.arguments), tools.INACTIVE)
+
+    async def test_legacy_create_after_upgrade_once(self):
+        call = self.live_create()
+        call.arguments = json.dumps(call.arguments)
+        event = NS(event_input=(call,))
+        inactive = extension.ToolCallEventOutput(
+            "create1", result=tools.INACTIVE, text=tools.INACTIVE
+        )
+        execute = AsyncMock(return_value=(inactive,))
+        (created,) = await self.host.call(event, self.ops, execute)
+        plan = json.loads(created.text)
+        self.assertEqual(plan["status"], "design")
+        self.assertTrue(plan["requiresConfirmation"])
+        self.assertEqual(plan["input"], "work/sample_zh_wiki.txt")
+        self.assertEqual(plan["expansions"], 2)
+        (again,) = await self.host.call(event, self.ops, execute)
+        self.assertEqual(again, inactive)
+        self.assertEqual(self.snap.version, 1)
+
+    async def test_legacy_create_respects_host_denials_and_turn_changes(self):
+        call = self.live_create()
+        event = NS(event_input=(call,))
+        inactive = extension.ToolCallEventOutput(
+            "create1", result=tools.INACTIVE, text=tools.INACTIVE
+        )
+        for out in (
+            extension.ToolCallEventOutput(
+                "create1", result=tools.INACTIVE, text="host denied"
+            ),
+            extension.ToolCallEventOutput(
+                "create1", result="denied", text=tools.INACTIVE
+            ),
+            extension.ToolCallEventOutput(
+                "wrong", result=tools.INACTIVE, text=tools.INACTIVE
+            ),
+        ):
+            self.assertEqual(
+                await self.host.call(event, self.ops, AsyncMock(return_value=(out,))),
+                (out,),
+            )
+        for args in (
+            dict(local="true"),
+            dict(expansions=True),
+            dict(expansions=15),
+            dict(session_id="other"),
+        ):
+            call = self.live_create()
+            call.arguments.update(args)
+            self.assertEqual(
+                await self.host.call(
+                    NS(event_input=(call,)),
+                    self.ops,
+                    AsyncMock(return_value=(inactive,)),
+                ),
+                (inactive,),
+            )
+
+        async def switch(event):
+            self.host.inflight[self.host.sid(self.ops)] = dict(self.turn, turn="later")
+            return (inactive,)
+
+        self.assertEqual(await self.host.call(event, self.ops, switch), (inactive,))
+        self.assertFalse(self.snap.exists)

@@ -150,10 +150,15 @@ def create(s, q, flags=None):
         )
         # Apply the budget to every creation path, including agent tools,
         # goal edits and direct creation outside the chat command parser.
-        budget = re.search(r"(?<![0-9])([0-9]+)\s*(?:次\s*扩展|轮\s*搜索)", q)
+        budget = re.search(
+            r"(?<![0-9])([0-9]+)\s*(?:次\s*扩展|轮\s*搜索)"
+            r"|(?:扩展|搜索)\s*([0-9]+)\s*(?:次|轮)",
+            q,
+        )
         if budget:
-            if len(budget[1]) <= 3 and 1 <= int(budget[1]) <= 12:
-                d["rounds"] = int(budget[1])
+            amount = budget[1] or budget[2]
+            if len(amount) <= 3 and 1 <= int(amount) <= 12:
+                d["rounds"] = int(amount)
                 d["explicit_rounds"] = True
             else:
                 d.update(

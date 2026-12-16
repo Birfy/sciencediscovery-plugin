@@ -4,15 +4,21 @@ WorkSwarm 0.2.11.beta1 的系统插件，包 ID 为 `science.discovery.native`�
 
 ## 保留旧实验记录
 
-WorkSwarm 0.2.11.beta1 上传新版时可能清除旧会话的扩展状态。普通退出再启动会保留已完成记录。升级前请先从「成果」导出重要内容，单独保留工作区样本。导出包用于查阅，无法自动恢复 runId。
+WorkSwarm 0.2.11.beta1 停用插件或上传新版时可能清除旧会话的扩展状态。请勿先停用或卸载。普通退出再启动会保留已完成记录。升级前请先从「成果」导出重要内容，单独保留工作区样本。导出包用于查阅，无法自动恢复 runId。
 
 macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh`。请用同一系统账户，确认没有实验正在执行，并在两次运行脚本前都彻底退出 WorkSwarm。
 
-1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.32`，可能包含本机研究资料，请妥善保管。
+1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.36`，可能包含本机研究资料，请妥善保管。
 2. 打开 WorkSwarm，直接安装新版 ZIP，先别在原会话发消息。彻底退出 WorkSwarm。
 3. 运行 `bash sd-state.sh restore`，再重启 WorkSwarm，回到原会话查询实验状态。脚本只补回缺失的文件，已有同名记录会跳过，不合并或覆盖。
 
 该工具只复制 `~/.jiuwenswarm/extension/state/science.discovery.research` 的会话及应用 JSON，不包含模型配置、工作区样本或运行进程。自定义目录请在两次操作中使用相同的 `EXTENSION_STATE_DIR` 绝对路径。已被清除且没有备份的记录无法通过此工具找回。
+
+## 常见问题
+
+- 点击 × 会退出科研模式。退出后只可查询，创建前请先在输入框下点击「Evolve」或「研究树」。若刚安装过新版，请彻底退出 WorkSwarm 再启动，让缓存的工具回调一并更新。查到预算只说明工具收到请求。查询返回 `not_found` 表示本会话未找到对应记录，不能据此推断实验正在运行。
+- 实验遇到模型响应超时或无效参数时，主会话会显示失败状态。点击「重新验证」会保留设置并产生新的运行 ID。确认前请核对样本、模型和预算。对于压缩任务，也可在确认前发送「本地搜索」以实际评测本地生成的候选。两种生成方式分别标注。
+- 打开工作区 PDB 请从「科研笔记 → 预览」选择文件，再点「查看三维结构」。不支持 WebGL 时使用兼容渲染，可拖动旋转和缩放，不能显示丝带。原生「产物」页仍由 WorkSwarm 渲染。
 
 ## 构建和安装
 
@@ -22,10 +28,10 @@ macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh
 python3 build.py
 ```
 
-生成的 `ScienceDiscovery-0.9.32.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
+生成的 `ScienceDiscovery-0.9.36.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
 
 ```text
-/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.32.zip"
+/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.36.zip"
 /extension query science.discovery.native
 ```
 
@@ -47,7 +53,7 @@ python3 build.py
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install mcp==1.30.0 fastapi==0.168.1 websockets==15.0.1
-.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.32.zip
+.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.36.zip
 ```
 
 完整测试还需 WorkSwarm 0.2.11.beta1 开发环境，确保当前 Python 可以导入该版本的 `jiuwenswarm`、`openjiuwen` 等依赖。测试使用模拟模型响应。项目程序运行需可用的隔离后端。

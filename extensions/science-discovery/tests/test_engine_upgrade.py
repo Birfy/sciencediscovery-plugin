@@ -18,6 +18,17 @@ from package.plugins.research import (
 
 
 class Upgrade(unittest.IsolatedAsyncioTestCase):
+    def test_budget_after_verb(self):
+        for phrase in ("只扩展 1 次", "扩展2次", "搜索 3 轮", "扩展 13 次"):
+            with self.subTest(phrase=phrase):
+                state = dict(active=0)
+                plan = experiment.create(state, "优化无损字节压缩算法，PUCT，" + phrase)
+                if "13" in phrase:
+                    self.assertTrue(plan["invalid_budget"])
+                else:
+                    self.assertTrue(plan["explicit_rounds"])
+                    self.assertEqual(plan["rounds"], int(next(c for c in phrase if c.isdigit())))
+
     async def test_explicit_budget(self):
         state = dict(mode="off", active=0, branches=[dict(name="Q", notes=[])])
         plan = experiment.create(state, "优化无损字节压缩算法 6 次扩展")

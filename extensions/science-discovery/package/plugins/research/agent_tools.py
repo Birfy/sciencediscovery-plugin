@@ -1,12 +1,14 @@
 """Public DeepAgent tools. Only the current tool event can supply the session."""
 
 import asyncio, json, re, logging
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
+from dataclasses import replace
+import time
 from . import assist, conversation, experiment, ideas, programs, setup_sd
 from openjiuwen.core.events.builtins.event_types.tool_register import ToolRegisterSpec
 from openjiuwen.core.foundation.tool import ToolCard
 
-BOUND = ContextVar("sd_agent_tool_scope", default=None)
+BOUND = ContextVar("science.discovery.research.tool_dispatch.v1", default=None)
 INACTIVE = '{"error":"inactive_tool_context"}'
 
 
@@ -78,15 +80,19 @@ NAMES = frozenset(SPECS)
 LOOKUPS = frozenset({"get_evolve_run", "get_evolve_budget", "get_idea_research"})
 
 
-def implementation(name):
-    async def execute(**kw):
-        scope = BOUND.get()
-        if not scope or name not in scope[2]:
-            return INACTIVE
-        host, ops, _, lock = scope
+def bind_batch(host, ops, targets, owner):
+    """Provide the current code and session only for this host tool event."""
+    lock = asyncio.Lock()
+
+    async def dispatch(name, kw):
         async with lock:
             try:
-                if name not in scope[2]:
+                if name not in targets or name not in NAMES:
+                    return INACTIVE
+                if (
+                    name not in LOOKUPS
+                    and host.inflight.get(host.sid(ops)) is not owner
+                ):
                     return INACTIVE
                 if name in LOOKUPS:
                     result = await session_lookup(ops, name, kw)
@@ -104,8 +110,112 @@ def implementation(name):
                 }
         return json.dumps(result, ensure_ascii=False, allow_nan=False)
 
+    return BOUND.set(dispatch)
+
+
+def implementation(name):
+    async def execute(**kw):
+        dispatch = BOUND.get()
+        if dispatch is None:
+            # WorkSwarm may retain this function when the module is reloaded.
+            # Resolve only the versioned dispatch in this task, never another
+            # session or a process-wide "last active" agent.
+            routes = [
+                value for var, value in copy_context().items() if var.name == BOUND.name
+            ]
+            if len(routes) != 1 or not callable(routes[0]):
+                return INACTIVE
+            dispatch = routes[0]
+        return await dispatch(name, kw)
+
     execute.__name__ = name
     return execute
+
+
+def _event_arguments(call, name):
+    """Check the original event against this version of the registered card."""
+    raw = call.arguments
+    try:
+        args = json.loads(raw) if isinstance(raw, str) else raw
+    except (ValueError, RecursionError):
+        return None
+    if call.tool_name == "tool_call":
+        args = args["args"]  # already verified by tool_target
+    if not isinstance(args, dict):
+        return None
+    # DeepAgent can add call_goal for its tool progress caption.
+    args = {k: v for k, v in args.items() if k != "call_goal" and v is not None}
+    _, fields, required = SPECS[name]
+    if not args.keys() <= fields.keys() or not set(required) <= args.keys():
+        return None
+    for key, value in args.items():
+        field = fields[key]
+        kind = field["type"]
+        if kind == "string" and (
+            not isinstance(value, str)
+            or len(value) > field.get("maxLength", 10000)
+            or ("enum" in field and value not in field["enum"])
+        ):
+            return None
+        if kind == "integer" and (
+            type(value) is not int or not field["minimum"] <= value <= field["maximum"]
+        ):
+            return None
+        if kind == "boolean" and type(value) is not bool:
+            return None
+    return args
+
+
+async def finish_unbound(host, ops, owner, calls, outputs, target):
+    """Handle a retained callback that returned before entering invoke().
+
+    The host owns the tool registry. After a reload it may still call a function
+    from the previous module, whose ContextVar cannot see the current batch.
+    Only the literal pre-dispatch sentinel in both host channels is eligible.
+    """
+    ids = [c.tool_call_id for c in calls]
+    if (
+        not all(ids)
+        or len(set(ids)) != len(ids)
+        or ids != [o.tool_call_id for o in outputs]
+    ):
+        return outputs
+    result = list(outputs)
+    for i, (call, out) in enumerate(zip(calls, outputs)):
+        name = target(call)
+        if name not in NAMES or out.text != INACTIVE or out.result != INACTIVE:
+            continue
+        if name not in LOOKUPS:
+            # Mutations must still belong to this same live, external user turn.
+            # Do not retry deferred wrappers, denied tools or a completed call.
+            if (
+                call.tool_name != name
+                or not owner
+                or host.inflight.get(host.sid(ops)) is not owner
+                or owner.get("exited")
+                or owner.get("lookup_only")
+                or not owner.get("turn")
+                or not owner.get("request_id")
+                or not owner.get("user_query")
+                or time.monotonic() - owner["since"] >= 1800
+                or any(
+                    row.get("id") == call.tool_call_id for row in owner.get("trace", ())
+                )
+            ):
+                continue
+        args = _event_arguments(call, name)
+        if args is None:
+            continue
+        if name not in LOOKUPS:
+            seen = owner.setdefault("recovered_calls", set())
+            if call.tool_call_id in seen:
+                continue
+            seen.add(call.tool_call_id)
+        # Re-enter the normal handler under the active event lock, with the
+        # original permission, confirmation, sample and budget checks.
+        response = await implementation(name)(**args)
+        result[i] = replace(out, text=response, result=response)
+    return tuple(result)
 
 
 async def register(ops):

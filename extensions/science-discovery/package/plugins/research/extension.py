@@ -2425,12 +2425,18 @@ class Research:
                 isinstance(ref, str)
                 and ref == state.get("file")
                 and state.get("page") == "preview"
-                and Path(ref).suffix.lower() in output_files.DOCS
             ):
-                ref = {"output": ref}
-            if isinstance(ref, dict) and ref.get("output"):
-                file, reason = await output_files.resolve(ops, ref["output"])
-                if not file:
+                if structures.supported(ref):
+                    ref = {"structure": ref}
+                elif Path(ref).suffix.lower() in output_files.DOCS:
+                    ref = {"output": ref}
+            if isinstance(ref, dict) and (ref.get("output") or ref.get("structure")):
+                if ref.get("structure"):
+                    file = await structures.read(ops, state)
+                    reason = "未能读取工作区结构文件。请刷新文件列表，检查权限和文件大小（上限 500 KB）。"
+                else:
+                    file, reason = await output_files.resolve(ops, ref["output"])
+                if not file or not file.get("content"):
                     return await next_handler(
                         Event(
                             event.event_type,
@@ -2440,7 +2446,7 @@ class Research:
                                     "Panel",
                                     {"title": "SD 阅读器", "icon": "file-text"},
                                     (
-                                        text("未能打开 " + Path(ref["output"]).name),
+                                        text("未能打开 " + Path(ref.get("output") or ref["structure"]).name),
                                         muted(reason),
                                         action(
                                             "选择本地文件",
@@ -2534,8 +2540,6 @@ class Research:
                         "name": v.get("file") or f"成果-v{ref}.md",
                         "content": v["text"],
                     }
-            elif ref and ref == state.get("file") and state.get("page") == "preview":
-                file = await structures.read(ops, state) or {}
             if ref and (
                 not file.get("content")
                 or (ref != "@memory" and len(file["content"].encode()) > 500000)
@@ -3943,7 +3947,8 @@ class Research:
         state = await self.active(ops)
         calls = event.event_input
         targets = {tool_target(c) for c in calls}
-        if not self.inflight.get(self.sid(ops)):
+        owner = self.inflight.get(self.sid(ops))
+        if not owner:
             # An agent can retain tools across turns or extension reloads.
             # Only bind read access here, never synthesize a user instruction.
             targets.intersection_update(agent_tools.LOOKUPS)
@@ -3983,7 +3988,7 @@ class Research:
                 )
                 for c in calls
             )
-        scope = agent_tools.BOUND.set((self, ops, targets, asyncio.Lock()))
+        scope = agent_tools.bind_batch(self, ops, targets, owner)
         token = WRAPPERS.set(
             frozenset(
                 (ops.session_context.session_id, c.tool_call_id)
@@ -3993,39 +3998,10 @@ class Research:
         )
         try:
             outputs = await next_handler(event)
-            # A cached pre-upgrade callback may belong to a different ContextVar.
-            # Repair only a completed SD lookup with the exact legacy sentinel.
-            # Never rerun a mutation, host denial, or another tool's result.
-            if targets & agent_tools.LOOKUPS and any(
-                o.text == agent_tools.INACTIVE for o in outputs
-            ):
-                repaired = list(outputs)
-                for i, (c, o) in enumerate(zip(calls, outputs)):
-                    name = tool_target(c)
-                    if (
-                        name not in agent_tools.LOOKUPS
-                        or name not in targets
-                        or not c.tool_call_id
-                        or c.tool_call_id != o.tool_call_id
-                        or o.text != agent_tools.INACTIVE
-                        or o.result != agent_tools.INACTIVE
-                    ):
-                        continue
-                    try:
-                        args = (
-                            json.loads(c.arguments)
-                            if isinstance(c.arguments, str)
-                            else c.arguments
-                        )
-                        if c.tool_name == "tool_call":
-                            args = args["args"]
-                        if not isinstance(args, dict):
-                            continue
-                        recovered = await agent_tools.implementation(name)(**args)
-                    except (TypeError, ValueError, RecursionError):
-                        continue
-                    repaired[i] = replace(o, text=recovered, result=recovered)
-                outputs = tuple(repaired)
+            if any(o.text == agent_tools.INACTIVE for o in outputs):
+                outputs = await agent_tools.finish_unbound(
+                    self, ops, owner, calls, outputs, tool_target
+                )
             pending = self.inflight.get(self.sid(ops))
             if pending and not pending.get("lookup_only"):
                 for c, o in zip(calls, outputs):

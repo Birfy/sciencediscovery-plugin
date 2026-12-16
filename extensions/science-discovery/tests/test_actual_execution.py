@@ -132,3 +132,17 @@ class Projectless(unittest.IsolatedAsyncioTestCase):
         )
         result = await structures.read(self.ops, dict(file="outputs/1UBQ.pdb"))
         self.assertEqual(result["content"], self.file.read_text())
+
+    async def test_unexpanded_structure_requires_matching_host_listing(self):
+        self.ops.session.read_file = AsyncMock(return_value={"status": "unsupported"})
+        self.ops.session.files = AsyncMock(return_value={"treeData": []})
+        state = dict(file="outputs/1UBQ.pdb", expanded=[])
+        self.assertIsNone(await structures.read(self.ops, state))
+        self.ops.session.files.assert_awaited_once_with(expanded_paths=["outputs"])
+        self.ops.session.files.return_value = {
+            "treeData": [{"kind": "directory", "children": [
+                {"kind": "file", "path": state["file"]}]}]}
+        result = await structures.read(self.ops, state)
+        self.assertEqual(result["content"], self.file.read_text())
+        self.ops.session.read_file.return_value = {"status": "denied"}
+        self.assertIsNone(await structures.read(self.ops, state))

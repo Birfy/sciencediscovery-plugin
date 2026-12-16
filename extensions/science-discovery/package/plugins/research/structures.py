@@ -72,7 +72,14 @@ async def read(ops, state):
     if reply.get("status") != "unsupported" or not supported(name):
         return reply.get("file")
     # No extra access outside local project mode or to files not listed by the host.
-    tree = await ops.session.files(expanded_paths=state.get("expanded", []))
+    # Electron can retain the visible child rows while reporting an empty
+    # expansion list. Ask for the selected path only, still requiring a host
+    # listing before reading a format unsupported by the generic preview.
+    path = PurePosixPath(name)
+    if path.is_absolute() or ".." in path.parts or path.as_posix() != name:
+        return None
+    parents = [str(d) for d in reversed(path.parents) if str(d) != "."]
+    tree = await ops.session.files(expanded_paths=parents)
 
     def contains(nodes):
         return any(
