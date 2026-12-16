@@ -43,7 +43,7 @@ class Run:
         self.pending[ref] = (future, messages)
         self.pulse.set()
         try:
-            ans = await asyncio.wait_for(future, 85)
+            ans = await asyncio.wait_for(future, 138)
             return SimpleNamespace(
                 content=ans["content"],
                 usage_metadata=dict(total_tokens=ans.get("tokens")),
@@ -53,14 +53,17 @@ class Run:
 
     async def work(self, kind, data):
         try:
-            async with asyncio.timeout(480):
+            async with asyncio.timeout(1220):
                 if kind == "idea_tree_run":
                     state = data["record"]
 
                     def notify(s, calls):
-                        self.progress[:] = [
-                            dict(phase=s["phase"], nodes=len(s["nodes"]), calls=calls)
-                        ]
+                        item = dict(phase=s["phase"], nodes=len(s["nodes"]), calls=calls)
+                        # Send the last complete stage with the prompt, before waiting for
+                        # a potentially long model response. No credentials in the record.
+                        if s.get("batch"):
+                            item["checkpoint"] = ideas.partial(s, calls)
+                        self.progress[:] = [item]
                         self.pulse.set()
 
                     calls = await ideas.run(state, self, notify, self.stop)
@@ -83,7 +86,7 @@ class Run:
     async def expire(self, key):
         while key in jobs:
             await asyncio.sleep(10)
-            if time.monotonic() - self.last > 100:
+            if time.monotonic() - self.last > 155:
                 self.stop.set()
                 self.task.cancel()
                 jobs.pop(key, None)

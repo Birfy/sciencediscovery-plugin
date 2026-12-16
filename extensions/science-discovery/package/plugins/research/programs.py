@@ -188,6 +188,9 @@ async def load(ops, name):
 
 
 async def frozen(ops, d):
+    if d.get("draft"):
+        from . import design
+        return design.frozen(d)
     meta, data = await load(ops, d["input"])
     if d["hashes"] != meta["hashes"]:
         raise ExperimentError("实验文件已变化，请重新发送实验清单并确认。")
@@ -276,6 +279,9 @@ def describe(d):
         " 越低越好" if d["direction"] == "minimize" else " 越高越好"
     )
     if d["step"] == 1:
+        if d.get("draft"):
+            label = f"节点 {d['link']['number']} · " if d.get("link") else ""
+            return label + metric + "。请核对代码。确认后隔离试跑两次基线，并验证无效候选会被拒绝。"
         return (
             ("节点 " + str(d["link"]["number"]) + " · " if d.get("link") else "")
             + metric

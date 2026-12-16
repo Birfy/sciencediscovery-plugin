@@ -192,3 +192,25 @@ for(let [a,b,t] of data.edges)if(a===n.key||b===n.key){let v=all.get(a===n.key?b
 let pts=nearby.slice(0,8).map((v,i)=>{let r=i*2*Math.PI/Math.min(8,nearby.length)-Math.PI/2,x=230+157*Math.cos(r),y=158+117*Math.sin(r);el('line',{x1:230,y1:158,x2:x,y2:y,stroke:'#b5c8e3','stroke-width':1.5},svg);return [v,x,y]});pts.forEach(p=>dot(...p));dot(n,230,158,true);by('article').textContent=n.kind+'　'+n.title+'\\n'+n.detail}
 by('#query').oninput=e=>{let q=e.target.value.toLowerCase(),m=by('#matches');m.replaceChildren();if(q)data.nodes.filter(n=>(n.title+n.detail).toLowerCase().includes(q)).slice(0,60).forEach(n=>btn(n,n.kind,m))};show(all.get(data.focus)||data.nodes[0]);</script></html>"""
     )
+
+
+def merge(graph, sessions):
+    """Join explicitly saved studies by exact source/evidence, never fuzzy names."""
+    nodes = {n["key"]: n for n in graph["nodes"]}
+    edges = list(graph["edges"])
+    root = "saved-studies"
+    nodes[root] = dict(key=root, title="已保存的研究", kind="项目",
+                       detail="只包括当前范围内显式保存的研究快照和当前会话。")
+    edges.append([root, "b0", "当前会话"])
+    for token, label, other in sessions:
+        prefix = token + "/"
+        keys = {}
+        for node in other["nodes"]:
+            old = node["key"]
+            key = old if node["kind"] in ("文献", "证据") else prefix + old
+            keys[old] = key
+            nodes.setdefault(key, dict(node, key=key))
+        nodes[prefix] = dict(key=prefix, kind="快照", title=label, detail="手动保存")
+        edges.extend([[root, prefix, "接续记录"], [prefix, keys["b0"], "研究问题"]])
+        edges.extend([keys[a], keys[b], rel] for a, b, rel in other["edges"] if a in keys and b in keys)
+    return dict(nodes=list(nodes.values()), edges=edges, focus=root)

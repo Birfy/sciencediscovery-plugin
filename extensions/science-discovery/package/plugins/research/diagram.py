@@ -121,8 +121,8 @@ async def reader(ops, file):
         .replace(">", r"\u003e")
         .replace("&", r"\u0026")
     )
-    if len(payload.encode()) > 950000:
-        payload = "{}"
+    if len(payload.encode()) > 12_000_000:
+        raise ValueError("编码后预览超过 12 MB，请下载后在阅读器打开。")
     contents = f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">

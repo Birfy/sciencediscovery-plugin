@@ -41,7 +41,7 @@ def selected(root, name):
     if not file.resolve(strict=True).is_relative_to(base):
         return None
     st = file.stat()
-    if not stat.S_ISREG(st.st_mode) or st.st_size > 500000 or st.st_nlink != 1:
+    if not stat.S_ISREG(st.st_mode) or st.st_size > 4_000_000 or st.st_nlink != 1:
         return None
     fd = os.open(
         file,
@@ -55,8 +55,8 @@ def selected(root, name):
             strict=True
         ).is_relative_to(base):
             return None
-        raw = stream.read(500001)
-    if len(raw) > 500000 or b"\0" in raw:
+        raw = stream.read(4_000_001)
+    if len(raw) > 4_000_000 or b"\0" in raw:
         return None
     return dict(
         name=path.name,

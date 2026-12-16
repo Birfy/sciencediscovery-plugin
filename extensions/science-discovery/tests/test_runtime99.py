@@ -19,7 +19,7 @@ from package.plugins.research import (
 
 class Cases(unittest.IsolatedAsyncioTestCase):
     async def test_integrity(self):
-        with zipfile.ZipFile(base / "ScienceDiscovery-0.9.48.zip") as z:
+        with zipfile.ZipFile(base / "ScienceDiscovery-0.9.52.zip") as z:
             self.assertIsNone(z.testzip())
             self.assertEqual(
                 json.loads(z.read("manifest.json"))["package_type"], "extension"

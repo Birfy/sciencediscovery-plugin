@@ -37,7 +37,7 @@ class LabTests(unittest.TestCase):
         self.assertEqual(s["versions"][-1]["text"], "初稿")
         self.assertEqual(s["versions"][-1]["origin_turn"], "orig")
         s["import_status"] = "private_status"
-        lab.save(s, "long", "z" * 14001)
+        lab.save(s, "long", "z" * 50001)
         lab.save(s, "last", "正文")
         self.assertFalse(lab.restore(s, 4))
         with tarfile.open(fileobj=io.BytesIO(evidence.archive(s, "id"))) as tar:
@@ -90,9 +90,9 @@ class LabTests(unittest.TestCase):
         self.assertEqual(v["sources"], ["citation 1"])
         self.assertEqual(s["versions"][1]["previous"], lab.digest("draft"))
         self.assertIn("+revision", lab.diff(s["versions"], s["versions"][1]))
-        for i in range(60):
+        for i in range(69):
             lab.save(s, "turn" + str(i), "x")
-        self.assertEqual(len(s["versions"]), 32)
+        self.assertEqual(len(s["versions"]), 64)
 
     def test_both_searches(self):
         for method in ("puct", "open"):
@@ -119,11 +119,11 @@ class LabTests(unittest.TestCase):
                 self.assertIsNone(structures.selected(d, bad))
             os.symlink(path, Path(d) / "link.pdb")
             self.assertIsNone(structures.selected(d, "link.pdb"))
-            path.write_bytes(b"a" * 500001)
+            path.write_bytes(b"a" * 4_000_001)
             self.assertIsNone(structures.selected(d, path.name))
 
     def test_manifest(self):
-        with zipfile.ZipFile(base / "ScienceDiscovery-0.9.48.zip") as z:
+        with zipfile.ZipFile(base / "ScienceDiscovery-0.9.52.zip") as z:
             self.assertIsNone(z.testzip())
             names = z.namelist()
             self.assertEqual(sum(f.endswith("/SKILL.md") for f in names), 17)

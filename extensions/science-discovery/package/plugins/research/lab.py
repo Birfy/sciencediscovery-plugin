@@ -190,8 +190,8 @@ def save(state, turn, answer, model=None, trace=None, source=None, collect=True)
         model=model,
         tools=trace or [],
         sha=digest(answer),
-        text=answer[:14000],
-        cut=len(answer) > 14000,
+        text=answer[:50000],
+        cut=len(answer) > 50000,
         previous=versions[-1]["sha"] if versions else None,
         sources=list(branch["notes"]),
         mcp=state.get("mcp"),
@@ -214,7 +214,7 @@ def save(state, turn, answer, model=None, trace=None, source=None, collect=True)
     if source:
         record["file"] = source
     versions.append(record)
-    if len(versions) > 32:
+    if len(versions) > 64:
         versions.pop(0)
     state.pop("version", None)
     if source or not collect:
@@ -344,7 +344,7 @@ def restore(state, version_id):
         time=datetime.now(timezone.utc).isoformat(timespec="seconds"),
     )
     versions.append(item)
-    del versions[:-32]
+    del versions[:-64]
     state.pop("version", None)
     state["detail"] = "trace"
     return True

@@ -134,6 +134,16 @@ def interruption(phase, recent):
     return "、".join(parts) + "未通过模型调用或输出校验。点击继续研究可接续已完成的步骤。"
 
 
+def partial(record, calls):
+    result = deepcopy(record)
+    result.update(status="interrupted", calls=result.get("calls", 0) + calls,
+                  reason="上次研究未结束，已保留节点和评审进度。")
+    for item in result.get("activities", []):
+        if item.get("error"):
+            item["error"] = "模型调用或结构校验失败"
+    return result
+
+
 async def run(s, model, notify=None, stop=None):
     loop = asyncio.get_running_loop()
     calls = 0
@@ -151,7 +161,7 @@ async def run(s, model, notify=None, stop=None):
         def transport(self, system, payload):
             task = asyncio.run_coroutine_threadsafe(request(system, payload), loop)
             try:
-                return task.result(85)
+                return task.result(145)
             except Exception:
                 task.cancel()
                 self.check_stop()

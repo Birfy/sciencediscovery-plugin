@@ -120,7 +120,7 @@ def model_failure(exc):
         if isinstance(code, int) and 400 <= code <= 599:
             return f"模型服务返回 HTTP {code}，请核对模型配置与服务状态。"
         if isinstance(exc, TimeoutError) or "Timeout" in type(exc).__name__:
-            return "等待模型回复超时（单次上限 72 秒）。请检查模型延迟，或换用响应更快的模型。"
+            return "等待模型回复超时（单次上限 120 秒）。请检查模型延迟，或换用响应更快的模型。"
         if isinstance(exc, ConnectionError) or "Connect" in type(exc).__name__:
             return "无法连接模型服务，请检查模型地址和网络。"
         exc = exc.__cause__ or exc.__context__
@@ -131,7 +131,7 @@ async def model_answer(model, msgs):
     if model is None:
         raise programs.ExperimentError("本次任务没有获得模型调用授权。")
     try:
-        result = await asyncio.wait_for(model.invoke(msgs), 72)
+        result = await asyncio.wait_for(model.invoke(msgs), 120)
     except Exception as exc:
         raise programs.ExperimentError(model_failure(exc)) from None
     if getattr(result, "finish_reason", None) in ("length", "max_tokens"):
@@ -235,7 +235,7 @@ async def tree(r, model, notify, stop):
     async def emit(info):
         if notify:
             notify(
-                dict(phase=info["phase"], nodes=[None] * info["nodes"]), info["calls"]
+                info.get("checkpoint") or dict(phase=info["phase"], nodes=[None] * info["nodes"]), info["calls"]
             )
 
     out = await run("idea_tree_run", dict(record=r), model, emit, stop)

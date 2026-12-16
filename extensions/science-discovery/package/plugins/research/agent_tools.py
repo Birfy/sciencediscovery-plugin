@@ -1,5 +1,6 @@
 """Public DeepAgent tools. Only the current tool event can supply the session."""
 
+from . import recovery
 import asyncio, json, re, logging
 from contextvars import ContextVar, copy_context
 from dataclasses import replace
@@ -42,12 +43,14 @@ SPECS = {
         [],
     ),
     "create_evolve_run": (
-        "Create a real Evolve run in this session. Use manifestPath for a general workspace experiment JSON. For lossless compression supply statement and samplePath to a real project file. If needsInput is true, supply the corrected samplePath on this same design. No special user message prefix is required. For text supply the actual text and rubric. No synthetic data. Use local=true only if the user explicitly requests offline parameter search. Otherwise use the session model. Return the runId and actual status. Approval takes place in chat, do not poll.",
+        "Create a real Evolve run in this session. Use manifestPath for a general workspace experiment JSON. For self-contained numerical tasks without files, designProgram=true prepares a baseline and evaluator for human review, never starts execution. Optional nodeNumber links a program to the current Idea Tree (1-based). For lossless compression supply statement and samplePath to a real project file. If needsInput is true, supply the corrected samplePath on this same design. No special user message prefix is required. For text supply the actual text and rubric. No synthetic data. Use local=true only if the user explicitly requests offline parameter search. Otherwise use the session model. Return the runId and actual status. Approval takes place in chat, do not poll.",
         {
             "statement": string(1800),
             "algorithm": {"type": "string", "enum": ["puct", "openevolve"]},
             "expansions": {"type": "integer", "minimum": 1, "maximum": 12},
             "manifestPath": string(260),
+            "nodeNumber": {"type":"integer", "minimum":1, "maximum":100},
+            "designProgram": {"type":"boolean"},
             "samplePath": string(260),
             "startingPointText": string(1800),
             "rubric": string(480),
@@ -255,8 +258,9 @@ def study(s, requested=None):
         return dict(status="not_found")
     ix, r = max(rows, key=lambda x: x[1]["updatedAt"])
     findings = [
-        dict(id=n["id"], hypothesis=n.get("hypothesis", "")[:500], score=n["score"])
-        for n in r["nodes"]
+        dict(id=n["id"], nodeNumber=index, hypothesis=n.get("hypothesis", "")[:500],
+             score=n["score"], experiments=n.get("experiments", [])[-2:])
+        for index, n in enumerate(r["nodes"], 1)
         if n.get("score") is not None
     ]
     live = s.get("idea_live") if ix == s["active"] else None
@@ -278,6 +282,8 @@ def study(s, requested=None):
         phase=r.get("phase"),
         nodes=len(r["nodes"]),
         findings=findings[:10],
+        measured=[dict(nodeNumber=i, **item) for i, n in enumerate(r["nodes"],1)
+                  for item in n.get("experiments", [])][-12:],
         scoreSource="模型评审，须另行实验验证",
         modelCalls=r.get("calls"),
         version=r.get("version"),
@@ -339,7 +345,7 @@ async def literature(ops, turn, state, args):
     # if a concurrent panel action advances the state version.
     saved = False
     try:
-        snap = await ops.state.get(STATE)
+        snap = await recovery.get(ops, STATE)
         latest = unpack(snap)
         if (
             latest["active"] == ix
@@ -347,7 +353,7 @@ async def literature(ops, turn, state, args):
             and papers["rows"]
         ):
             latest["branches"][ix]["papers"] = papers
-            await ops.state.set(STATE, latest, expected_version=snap.version)
+            await recovery.put(ops, STATE, latest, expected_version=snap.version)
             saved = True
     except Exception as exc:
         logging.getLogger(__name__).warning(
@@ -378,7 +384,7 @@ async def session_lookup(ops, name, args):
         for key, value in args.items()
     ):
         return dict(error="查询参数无效。")
-    s = unpack(await ops.state.get(STATE))
+    s = unpack(await recovery.get(ops, STATE))
     d = s.get("design")
     if name == "get_evolve_budget":
         return dict(
@@ -391,7 +397,7 @@ async def session_lookup(ops, name, args):
                 program="at most one per expansion",
                 ideaTreePerRound=48,
             ),
-            timeoutSeconds=240,
+            timeoutSeconds=1200, modelTimeoutSeconds=120,
             active=experiment.summary(d),
             note="Local ceilings only. Provider balance is unknown.",
         )
@@ -424,7 +430,7 @@ async def invoke(host, ops, name, args):
         )
     if name in LOOKUPS:
         return await session_lookup(ops, name, args)
-    snap = await ops.state.get(STATE)
+    snap = await recovery.get(ops, STATE)
     s = unpack(snap)
     d = s.get("design")
     if name == "search_literature":
@@ -444,7 +450,7 @@ async def invoke(host, ops, name, args):
             return experiment.summary(d)
         d.update(status="cancelled", request=req)
         d.pop("launch", None)
-        await ops.state.set(STATE, s, expected_version=snap.version)
+        await recovery.put(ops, STATE, s, expected_version=snap.version)
         if d["id"] in host.searches:
             host.searches[d["id"]][0].set()
         turn["agent_action"] = "evolve"
@@ -494,8 +500,20 @@ async def invoke(host, ops, name, args):
             if d["step"] > 1 or d["kind"] == "program":
                 return experiment.summary(d)
             statement = d["objective"]
-        if path:
+        from . import design
+        number = args.get("nodeNumber")
+        if args.get("designProgram"):
+            if path or sample or not statement:
+                return dict(error="自动设计需要独立的 statement，不能同时指定样本或清单。")
+            d = await design.generate(ops, s, statement, number=number,
+                                      rounds=args.get("expansions", 3), algorithm=alg)
+        elif number is not None and not path:
+            return dict(error="节点实验请提供 manifestPath 或 designProgram。")
+        elif path:
             meta, _ = await programs.load(ops, path)
+            anchor = design.link(s, number) if number is not None else None
+            if anchor:
+                meta.update(link=anchor, objective=anchor["hypothesis"] + " · " + meta["objective"])
             d = experiment.create(s, path, dict(algorithm=alg))
             d.update(meta, kind="program", auto=False, status="design")
         else:
@@ -555,7 +573,7 @@ async def invoke(host, ops, name, args):
                 await experiment.forward(d, ops)
         d["request"] = req
         d.pop("launch", None)
-        await ops.state.set(STATE, s, expected_version=snap.version)
+        await recovery.put(ops, STATE, s, expected_version=snap.version)
         turn["agent_action"] = "evolve"
         result = experiment.summary(d)
         if d["status"] == "running":
@@ -599,7 +617,7 @@ async def invoke(host, ops, name, args):
             chat_mode="tree",
             chat_label="研究树 · " + b["name"],
         )
-        await ops.state.set(STATE, s, expected_version=snap.version)
+        await recovery.put(ops, STATE, s, expected_version=snap.version)
         run = authorized(q, True) or turn.get("job_kind") == "once"
         turn["agent_action"] = "tree_run" if run else "tree"
         answer = study(s, r["id"])

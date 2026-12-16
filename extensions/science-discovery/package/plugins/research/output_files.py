@@ -182,7 +182,7 @@ def _structure(base, cwd, raw):
         if not file:
             return (
                 None,
-                "无法读取该结构。请选择 500 KB 以内的普通文本文件，不支持链接或二进制文件。",
+                "无法读取该结构。请选择 4 MB 以内的普通文本文件，不支持链接或二进制文件。",
             )
         if not file["content"].strip():
             return None, "结构文件为空，请检查生成或下载是否完成。"
@@ -232,7 +232,7 @@ async def document(ops, name):
         reply = await ops.session.read_file(path=candidate)
         if reply.get("status") == "missing":
             continue
-        data = await programs.workspace_bytes(ops, candidate, 500000, reply=reply)
+        data = await programs.workspace_bytes(ops, candidate, 4_000_000, reply=reply)
         if not data:
             raise programs.ExperimentError("文件为空，请检查是否已经写入完成。")
         if selected and selected[1] != data:

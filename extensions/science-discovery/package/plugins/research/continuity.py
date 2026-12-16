@@ -1,5 +1,6 @@
 """Portable research checkpoints in WorkSwarm extension state. No private memory backend."""
 
+from . import recovery
 import asyncio
 from copy import deepcopy
 from datetime import datetime, timezone
@@ -24,11 +25,12 @@ KEEP = (
     "seq",
     "versions",
     "experiments",
+    "sd_history",
     "design",
     "algorithm",
     "origins",
 )
-MAX_BYTES = 1_200_000
+MAX_BYTES = 4_000_000
 READ_TOOLS = frozenset({"memory_search", "memory_get", "agent_memory_search"})
 
 
@@ -39,7 +41,7 @@ def parse(q):
         return "list"
     if q in ("继续上次研究", "接续上次研究"):
         return "load:1"
-    m = re.fullmatch(r"(接续研究|继续研究|忘记研究进度)\s*#?([1-9])", q)
+    m = re.fullmatch(r"(接续研究|继续研究|忘记研究进度)\s*#?(10|[1-9])", q)
     if m:
         return ("drop:" if m[1] == "忘记研究进度" else "load:") + m[2]
 
@@ -151,7 +153,7 @@ def snapshot(s, sid):
         )
     raw = json.dumps(data, ensure_ascii=False, sort_keys=True)
     if len(raw.encode()) > MAX_BYTES:
-        raise LookupError("研究进度超过 1.2 MB，请使用成果页导出研究包。")
+        raise LookupError("研究进度超过 4 MB，请使用成果页导出研究包。")
     if forbidden(raw):
         raise LookupError("内容命中记忆保护规则，未保存。")
     return dict(
@@ -214,7 +216,7 @@ async def perform(ops, s, cmd):
             raise LookupError(
                 "宿主记忆已关闭，无法保存或接续。仍可按编号忘记已保存的进度。"
             )
-        old = await ops.state.get(ref)
+        old = await recovery.get(ops, ref)
         rows = old.value if old.exists else []
         s["shelf"] = dict(personal=personal, items=[describe(i) for i in rows])
         if cmd == "list":
@@ -222,8 +224,8 @@ async def perform(ops, s, cmd):
         if cmd == "save":
             item = snapshot(s, sid)
             rows = [item] + [i for i in rows if i["session"] != item["session"]]
-            if len(rows) > 5:
-                raise LookupError("已保留 5 份，请先忘记一份旧进度。")
+            if len(rows) > 10 or len(json.dumps(rows, ensure_ascii=False).encode()) > 18_000_000:
+                raise LookupError("进度已达到 10 份或 18 MB 的上限，请先忘记一份旧进度。")
             msg = "已保存。可在新会话发送「继续上次研究」。"
         else:
             action, ident = cmd.split(":", 1)
@@ -244,7 +246,7 @@ async def perform(ops, s, cmd):
                 raise ValueError("unknown action")
             rows = [x for x in rows if x["token"] != item["token"]]
             msg = "已忘记这份进度。原会话和已接续的副本仍然保留。"
-        result = await ops.state.set(ref, rows, expected_version=old.version)
+        result = await recovery.put(ops, ref, rows, expected_version=old.version)
         if not result.is_set:
             raise LookupError("进度已变化，请刷新后重试。")
         s["shelf"]["items"] = [describe(i) for i in rows]
@@ -260,3 +262,17 @@ async def perform(ops, s, cmd):
             "Study continuity unavailable (%s)", type(exc).__name__
         )
         return "无法核对宿主记忆或会话范围。请检查本机网关连接。"
+
+
+async def saved_studies(ops):
+    ref, enabled, _ = await host(ops)
+    if not enabled:
+        raise LookupError("宿主记忆已关闭。")
+    saved = await recovery.get(ops, ref)
+    rows = []
+    for item in saved.value if saved.exists else []:
+        raw = json.dumps(item["data"], ensure_ascii=False, sort_keys=True)
+        if lab.digest(raw) != item["sha"] or forbidden(raw):
+            raise LookupError("快照校验未通过。")
+        rows.append((item["token"], item["title"], item["data"]))
+    return rows

@@ -91,6 +91,8 @@ def summary(d):
         error=d.get("error"),
         version=d.get("version"),
         requiresConfirmation=d.get("status") == "design",
+        nodeNumber=(d.get("link") or {}).get("number"),
+        draftHash=d["hashes"][0] if d.get("draft") else None,
         local=d.get("local", False),
     )
     if d.get("kind") == "program" and d["status"] == "done" and job.get("test"):
@@ -121,7 +123,7 @@ def create(s, q, flags=None):
     old = s.get("design")
     if old and old.get("status") in ("done", "cancelled", "failed"):
         history = {**s.get("sd_history", {}), old["id"]: summary(old)}
-        s["sd_history"] = dict(list(history.items())[-12:])
+        s["sd_history"] = dict(list(history.items())[-64:])
     flags = flags or {}
     s.update(page="evolve", mode="evolve")
     k = kind(q)
@@ -277,6 +279,27 @@ async def message(s, q, skills, ops):
     cmd = command(q, skills)
     d = s.get("design")
     active = s["mode"] == "evolve"
+    auto = re.fullmatch(r"自动设计实验[：:]\s*(.+)|自动验证节点\s*#?(\d{1,4})(?:[：:]\s*(.*))?", q, re.S)
+    if auto and not (d and d.get("status") == "running"):
+        from . import design
+        try:
+            await design.generate(ops, s, auto[1] or auto[3] or "",
+                                  number=int(auto[2]) if auto[2] else None)
+        except programs.ExperimentError as exc:
+            if not d or d.get("status") in ("done", "cancelled", "failed"):
+                d = create(s, q)
+                d.update(status="unsupported", auto=False)
+            d["error"] = str(exc)
+        return True
+    if (active and d and d.get("draft") and d["status"] in ("failed", "cancelled", "done")
+            and q in ("重新运行", "重新开始", "重试", "重试实验")):
+        old = d
+        d = create(s, old["objective"], dict(algorithm=old["algorithm"]))
+        d["status"] = "design"
+        for key in ("objective", "kind", "input", "link", "rounds", "draft", "author",
+                    "metric", "bounds", "direction", "files", "hashes", "ix"):
+            d[key] = old[key]
+        return True
     link = None
     node = re.fullmatch(
         r"(?:验证节点|节点实验|运行节点实验)\s*#?(\d*)\s*[：:]\s*(.+)", q
@@ -408,7 +431,10 @@ async def message(s, q, skills, ops):
             d["adjust"] = True
             return True
         if d["kind"] == "program":
-            if re.fullmatch(r"(改用|使用)?(openevolve|puct)", q, re.I):
+            budget = re.fullmatch(r"(?:改为|改成|调整为)?([1-9]|1[0-2])次扩展", q.replace(" ", ""))
+            if budget and not d.get("local"):
+                d["rounds"] = int(budget[1])
+            elif re.fullmatch(r"(改用|使用)?(openevolve|puct)", q, re.I):
                 d["algorithm"] = "puct" if "puct" in q.lower() else "openevolve"
             else:
                 d["error"] = "自定义实验需要逐步确认。修改文件后请重新发送实验清单。"
@@ -469,7 +495,7 @@ def describe(d):
     if d["status"] == "unsupported":
         return (
             d.get("error")
-            or "该目标尚未绑定可运行的评估器。请发送「实验清单：experiment.json」指定项目基线和评估器。也支持无损字节压缩和文本盲评。"
+            or "请发送「自动设计实验：计算目标与指标」准备草案，或用「实验清单：experiment.json」指定已有项目基线和评估器。"
         )
     if d["status"] == "cancelled":
         return "已取消本次实验。"
@@ -619,7 +645,7 @@ def save(s, d, job):
         ]
         v["judgment"]["sample"] = d.get("input") or "文本盲评"
         d.update(result=result, status="done", version=v["id"], progress=[], job=job)
-        s["experiments"] = (s.get("experiments", []) + [job])[-4:]
+        s["experiments"] = (s.get("experiments", []) + [job])[-10:]
     finally:
         s["active"], s["mode"] = previous
 
@@ -648,9 +674,8 @@ async def execute(d, blocks, notify, cancel, model=None):
             raise InterruptedError
         f = asyncio.run_coroutine_threadsafe(request(prompt, system), loop)
         try:
-            # For program generation the host times out at 72 s, the MCP
-            # bridge at 85 s. Do not lose an in-flight reply at 50 s.
-            return f.result(80 if d["kind"] == "program" else 50)
+            # Wait longer than the model deadline, but never leave a hung bridge.
+            return f.result(145)
         except BaseException:
             f.cancel()
             raise

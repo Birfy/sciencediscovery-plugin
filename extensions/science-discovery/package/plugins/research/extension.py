@@ -7,6 +7,7 @@ import threading
 
 from . import prompt_sd, runtime_client, artifacts, agent_tools, output_files
 from . import lab, diagram, setup_sd, structures, assist, composer
+from . import recovery
 import asyncio, uuid, logging, time
 import json
 import re
@@ -178,10 +179,19 @@ def composer_controls(state):
         ]
         if continuity.occupied(state) and shelf:
             head.append(action("保存进度", "carry_save", color="blue", variant="solid"))
+        if shelf.get("items"):
+            head.append(action("项目图谱", "project_graph", openPanel="reader", type="text"))
         rows = [row(*head, wrap=True)]
         if state.get("carry_note"):
             rows.append(muted(state["carry_note"]))
-        for index, item in enumerate(shelf.get("items", []), 1):
+        entries = shelf.get("items", [])
+        start = min(state.get("shelf_offset", 0), max(0, (len(entries) - 1) // 3 * 3))
+        if len(entries) > 3:
+            rows.append(row(simple("上一页", "shelf_previous", disabled=start == 0),
+                            muted(f"{start // 3 + 1} / {(len(entries) + 2) // 3}"),
+                            simple("下一页", "shelf_next", disabled=start + 3 >= len(entries)),
+                            justify="between"))
+        for index, item in enumerate(entries[start:start + 3], start + 1):
             key = item["token"]
             actions = []
             if not continuity.occupied(state):
@@ -273,11 +283,26 @@ def composer_controls(state):
             return column(
                 line,
                 muted(
-                    "在主对话说明优化目标、数据和指标，或发送「实验清单：项目相对路径」。"
+                    "发送「自动设计实验：计算目标与指标」，或「实验清单：项目相对路径」。"
                 ),
                 gap="sm",
             )
-        if not d.get("request") or d.get("migrated"):
+        if not d.get("request") or d.get("migrated") or d.get("draft") and d["status"] == "design":
+            if d.get("draft") and d["status"] == "design":
+                token = d["id"] + "_" + str(d["step"])
+                return column(
+                    line,
+                    row(muted(f"{d['step']}/4 · {experiment.TITLES[d['step']]}"),
+                        action("核对基线和评估器", "draft_" + d["id"], type="link",
+                               openPanel="reader", icon="file-text"),
+                        wrap=True, justify="between", gap="none"),
+                    muted(d.get("error") or experiment.describe(d)),
+                    row(action("确认并启动" if d["step"] == 3 else "确认，继续",
+                               "ed_yes_" + token, color="blue", variant="solid"),
+                        action("取消", "ed_stop_" + token, type="text"),
+                        muted("主对话可调整算法和扩展次数"), wrap=True),
+                    gap="sm",
+                )
             return column(line, checkpoint(d), gap="sm")
         return line
     b = conversation.current(state)
@@ -692,7 +717,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         )
                     ),
                     muted(
-                        "仅在本机读取所选项目结构。超过 500 KB 或宿主未提供项目路径时，请在阅读器打开本地文件。"
+                        "仅在本机读取所选项目结构。超过 4 MB 或宿主未提供项目路径时，请在阅读器打开本地文件。"
                     ),
                 )
             )
@@ -725,7 +750,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         ),
                         *(
                             [action("保存快照", "snapshot", icon="save")]
-                            if content and len(content) <= 14000
+                            if content and len(content) <= 50000
                             else []
                         ),
                         wrap=True,
@@ -1049,7 +1074,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             else:
                 content = v["text"]
             if v.get("cut"):
-                details.append(msg("长回复只保留前 14,000 字。完整内容请从会话查看。"))
+                details.append(msg("长回复只保留前 50,000 字。完整内容请从会话查看。"))
             if mode == "read":
                 details.append(
                     row(
@@ -1296,7 +1321,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     ("已保存轮次请求", str(r.get("calls", 0))),
                 )),
                 row(muted(f"{r['template']['label']} · {'最大化' if opts['scoreDirection'] == 'maximize' else '最小化'} · {r['modelId']}"),
-                    toggle, wrap=True, justify="between"),
+                    row(action("交互画布", "tree_canvas", openPanel="reader", icon="git-branch"),
+                        toggle, wrap=True), wrap=True, justify="between"),
             ]
             if failure:
                 result.append(msg(failure))
@@ -1350,7 +1376,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             )
             detail.append(
                 muted(
-                    f"主对话发送「验证节点 {focus + 1}：experiment.json」运行项目实验。"
+                    f"主对话发送「自动验证节点 {focus + 1}」生成可核对的计算实验，或「验证节点 {focus + 1}：experiment.json」使用现有项目。"
                 )
             )
             if n.get("insight"):
@@ -1632,7 +1658,7 @@ def chat_card(s):
             if s.get("experiment_help"):
                 cards.append(
                     muted(
-                        f"主对话发送「验证节点 {b.get('focus', 0) + 1}：experiment.json」。使用项目里的基线、评估脚本及候选，三步确认后运行 PUCT。"
+                        f"主对话发送「自动验证节点 {b.get('focus', 0) + 1}」生成可复核的计算实验，或「验证节点 {b.get('focus', 0) + 1}：experiment.json」使用项目清单。"
                     )
                 )
             for run in n.get("experiments", [])[-1:]:
@@ -1767,6 +1793,8 @@ def checkpoint(d):
         ),
         text(experiment.describe(d)),
     ]
+    if d.get("draft"):
+        blocks.append(action("核对基线和评估器", "draft_" + d["id"], openPanel="reader", icon="file-text"))
     if d.get("auto") and d["history"]:
         blocks.insert(
             1, muted("　·　".join(f"{i + 1} {x}" for i, x in enumerate(d["history"])))
@@ -1933,6 +1961,8 @@ def reply_main(state, request_id):
         and d.get("request") == request_id
         and state["mode"] == "evolve"
     ):
+        if d.get("draft") and d["status"] == "design":
+            return row()
         return checkpoint(d)
     if state["mode"] != "off" and request_id in state.get("checkpoints", {}):
         return muted(state["checkpoints"][request_id])
@@ -1984,6 +2014,20 @@ def update(state, key, value):
     branches = state["branches"]
     current = branches[state["active"]]
     state.pop("editing", None)
+    if key in ("shelf_previous", "shelf_next"):
+        state["shelf_offset"] = max(0, min(9, state.get("shelf_offset", 0)
+                                            + (3 if key == "shelf_next" else -3)))
+        return True
+    if key == "tree_canvas" and current.get("research"):
+        state["reader"] = "@tree"
+        return True
+    if key == "project_graph":
+        state.pop("picker", None)
+        state["reader"] = "@project"
+        return True
+    if key.startswith("draft_") and state.get("design", {}).get("draft") and key[6:] == state["design"]["id"]:
+        state["reader"] = "@draft"
+        return True
     if key in ("it_board", "it_papers"):
         state["page"] = "tree" if key == "it_board" else "papers"
         if current.get("research") and key == "it_board":
@@ -2428,7 +2472,7 @@ class Research:
         req = event.event_input.target
         if req.slot_id == AFTER:
             if req.instance_key and req.session_id and req.package_id in ("", PKG):
-                state = unpack(await ops.state.get(STATE))
+                state = unpack(await recovery.get(ops, STATE))
                 if (
                     req.instance_key
                     in (
@@ -2469,7 +2513,7 @@ class Research:
         req = event.event_input
         if req.target.slot_id not in SLOTS:
             return await next_handler(event)
-        state = unpack(await ops.state.get(STATE))
+        state = unpack(await recovery.get(ops, STATE))
         if req.target.slot_id == BAR and state.get("picker") == "carry":
             msg = await continuity.perform(ops, state, "list")
             if not state.get("carry_note") or not state.get("shelf"):
@@ -2499,7 +2543,7 @@ class Research:
             if isinstance(ref, dict) and (ref.get("output") or ref.get("structure")):
                 if ref.get("structure"):
                     file = await structures.read(ops, state)
-                    reason = "未能读取工作区结构文件。请刷新文件列表，检查权限和文件大小（上限 500 KB）。"
+                    reason = "未能读取工作区结构文件。请刷新文件列表，检查权限和文件大小（上限 4 MB）。"
                 else:
                     file, reason = await output_files.resolve(ops, ref["output"])
                 if not file or not file.get("content"):
@@ -2524,7 +2568,13 @@ class Research:
                             ),
                         )
                     )
-            elif ref == "@memory":
+            elif ref == "@draft" and state.get("design", {}).get("draft"):
+                from . import design
+                file = dict(name="experiment-source.py", content=design.source(state["design"]))
+            elif ref == "@tree" and state["branches"][state["active"]].get("research"):
+                from . import canvas
+                file = dict(name="tree", content=canvas.html(state["branches"][state["active"]]))
+            elif ref in ("@memory", "@project"):
                 from . import memory
 
                 try:
@@ -2536,6 +2586,14 @@ class Research:
                             if k in state
                         },
                     )
+                    if ref == "@project":
+                        others = []
+                        for token, label, data in await continuity.saved_studies(ops):
+                            other = await runtime_client.one("memory_graph", {
+                                k: data[k] for k in ("branches", "versions") if k in data
+                            })
+                            others.append((token, label, other))
+                        graph = memory.merge(graph, others)
                     file = dict(name="memory", content=memory.html(state, graph))
                 except Exception:
                     body = Node(
@@ -2608,7 +2666,7 @@ class Research:
                     }
             if ref and (
                 not file.get("content")
-                or (ref != "@memory" and len(file["content"].encode()) > 500000)
+                or (ref != "@memory" and len(file["content"].encode()) > 4_000_000)
             ):
                 file = {"name": "", "content": ""}
             if not ref:
@@ -2617,7 +2675,7 @@ class Research:
                     {"title": "SD 阅读器", "icon": "file-text"},
                     (
                         muted(
-                            "从科研笔记选择成果或 500 KB 以内的文本文件，点击 SD 阅读器。"
+                            "从科研笔记选择成果或 4 MB 以内的文本文件，点击 SD 阅读器。"
                         ),
                     ),
                 )
@@ -2630,7 +2688,7 @@ class Research:
                 fingerprint = "export-" + export
             if old and old[0] == fingerprint:
                 url = old[1]
-            elif ref == "@memory":
+            elif ref in ("@tree", "@memory", "@project"):
                 url, fresh = await diagram.publish_html(ops, file["content"])
             elif export:
                 url, fresh = await diagram.export_page(ops, state, export)
@@ -2715,7 +2773,7 @@ class Research:
         async def work():
             async def publish(n=None, job=None, error=None):
                 for _ in range(3):
-                    snap = await ops.state.get(STATE)
+                    snap = await recovery.get(ops, STATE)
                     state = unpack(snap)
                     live = state.get("design", {})
                     if (
@@ -2734,7 +2792,7 @@ class Research:
                             {k: v for k, v in n.items() if k != "text"}
                         )
                     try:
-                        await ops.state.set(STATE, state, expected_version=snap.version)
+                        await recovery.put(ops, STATE, state, expected_version=snap.version)
                     except Exception as problem:
                         logging.getLogger(__name__).warning(
                             "Evolve checkpoint rejected %s", type(problem).__name__
@@ -2745,7 +2803,7 @@ class Research:
                 raise RuntimeError("Concurrent state update")
 
             try:
-                async with asyncio.timeout(240):
+                async with asyncio.timeout(1200):
                     blocks = (
                         await experiment.samples(ops, d)
                         if d["kind"] == "codec"
@@ -2793,17 +2851,17 @@ class Research:
         stop = self.stops[sid] = asyncio.Event()
 
         async def persist():
-            snap = await ops.state.get(STATE)
+            snap = await recovery.get(ops, STATE)
             if snap.version != stamp[0]:
                 if stop.is_set():
                     return
                 raise ValueError("state changed")
-            await ops.state.set(STATE, s, expected_version=snap.version)
-            stamp[0] = (await ops.state.get(STATE)).version
+            await recovery.put(ops, STATE, s, expected_version=snap.version)
+            stamp[0] = (await recovery.get(ops, STATE)).version
             await self.chat_refresh(ops, s)
 
         try:
-            snap = await ops.state.get(STATE)
+            snap = await recovery.get(ops, STATE)
             stamp = [snap.version]
             if unpack(snap) != s:
                 await self.chat_refresh(ops, unpack(snap))
@@ -2857,7 +2915,7 @@ class Research:
                     await persist()
                     return
             try:
-                async with asyncio.timeout(240):
+                async with asyncio.timeout(1200):
                     for i in range(6 if kind == "all" else 1):
                         spec = ideas.plan(s)
                         if not spec or stop.is_set():
@@ -2871,6 +2929,9 @@ class Research:
                         queue = asyncio.Queue()
 
                         def signal(record, calls):
+                            if record.get("batch") and record.get("status") == "interrupted":
+                                b["research"] = record
+                                b["showResearch"] = True
                             queue.put_nowait(
                                 (
                                     record.get("phase", "ideate"),
@@ -2922,7 +2983,7 @@ class Research:
                 if isinstance(exc, experiment.programs.ExperimentError):
                     reason = str(exc)
                 elif isinstance(exc, TimeoutError):
-                    reason = "研究已达 240 秒时限，请分轮运行或减少候选数。"
+                    reason = "研究已达 20 分钟时限，请分轮运行或减少候选数。"
                 elif isinstance(exc, ModuleNotFoundError):
                     reason = runtime_client.engines.diagnosis(exc)
                 else:
@@ -2932,7 +2993,7 @@ class Research:
                     b["study_error"] = s["chat_note"]
             finally:
                 s.pop("idea_live", None)
-            if stop.is_set() and unpack(await ops.state.get(STATE))["mode"] == "off":
+            if stop.is_set() and unpack(await recovery.get(ops, STATE))["mode"] == "off":
                 return
             if stop.is_set() and ideas.plan(s):
                 s["chat_note"] = "已暂停研究，可以继续。"
@@ -2953,7 +3014,7 @@ class Research:
             if sid in self.stops:
                 self.stops[sid].set()
             for _ in range(3):
-                snap = await ops.state.get(STATE)
+                snap = await recovery.get(ops, STATE)
                 st = unpack(snap)
                 d = st.get("design", {})
                 if d.get("status") == "running":
@@ -2972,7 +3033,7 @@ class Research:
                 ):
                     st.pop(k, None)
                 try:
-                    await ops.state.set(STATE, st, expected_version=snap.version)
+                    await recovery.put(ops, STATE, st, expected_version=snap.version)
                 except Exception:
                     continue
                 await self.chat_refresh(ops, st)
@@ -3008,10 +3069,10 @@ class Research:
             if key == "import_sd":
                 setup_sd.activate(force=True)
                 await asyncio.sleep(0)
-            await self.chat_refresh(ops, unpack(await ops.state.get(STATE)))
+            await self.chat_refresh(ops, unpack(await recovery.get(ops, STATE)))
             return receipt
         if key != "open":
-            snapshot = await ops.state.get(STATE)
+            snapshot = await recovery.get(ops, STATE)
             state = unpack(snapshot)
             if key.startswith(("pvdoc_", "pvdel_")):
                 link = state.get("preview_link")
@@ -3024,7 +3085,7 @@ class Research:
                 else:
                     state.pop("preview_link")
                     target = RenderTarget(sid[1], BAR, PKG, "mode")
-                await ops.state.set(STATE, state, expected_version=snapshot.version)
+                await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                 await ops.ui.render(UiRenderInput(target))
                 return receipt
             if key.startswith("out_"):
@@ -3035,7 +3096,7 @@ class Research:
                 if target.slot_id != AFTER or not path:
                     return receipt
                 state["reader"] = {"output": output_files.reference_name(path)}
-                await ops.state.set(STATE, state, expected_version=snapshot.version)
+                await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                 await ops.ui.render(
                     UiRenderInput(RenderTarget(sid[1], PANEL, PKG, "reader"))
                 )
@@ -3063,7 +3124,7 @@ class Research:
                     if v["artifact"] != "pdb":
                         return receipt
                     state["reader"] = v["id"]
-                    await ops.state.set(STATE, state, expected_version=snapshot.version)
+                    await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                     await ops.ui.render(
                         UiRenderInput(RenderTarget(sid[1], PANEL, PKG, "reader"))
                     )
@@ -3098,7 +3159,7 @@ class Research:
                         )
                         file = None
                     for attempt in range(3):
-                        snap = await ops.state.get(STATE)
+                        snap = await recovery.get(ops, STATE)
                         new = unpack(snap)
                         current = find(new)
                         if not current or current["sha"] != v["sha"]:
@@ -3122,8 +3183,7 @@ class Research:
                             )
                             new["active"] = active
                         try:
-                            await ops.state.set(
-                                STATE, new, expected_version=snap.version
+                            await recovery.put(ops, STATE, new, expected_version=snap.version
                             )
                             break
                         except Exception:
@@ -3147,7 +3207,7 @@ class Research:
                     state.pop("drop_token", None)
                     state["carry_note"] = await continuity.perform(ops, state, command)
                 state.pop("shelf", None)
-                await ops.state.set(STATE, state, expected_version=snapshot.version)
+                await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                 await self.chat_refresh(ops, state)
                 return receipt
             if key.startswith("it_more_"):
@@ -3168,7 +3228,7 @@ class Research:
                     return receipt
                 if not ideas.plan(state) or key.split("_", 2)[-1] != study_token(state):
                     state["chat_note"] = "研究状态已更新，请按当前课题重新启动。"
-                    await ops.state.set(STATE, state, expected_version=snapshot.version)
+                    await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                     await self.chat_refresh(ops, state)
                     return receipt
                 if running:
@@ -3202,7 +3262,7 @@ class Research:
                 else:
                     await experiment.forward(d, ops)
                 d.pop("launch", None)
-                await ops.state.set(STATE, state, expected_version=snapshot.version)
+                await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                 await self.repaint(ops, d)
                 await self.launch(ops, d)
                 return receipt
@@ -3259,7 +3319,7 @@ class Research:
                 ):
                     state["notice"] = "请等会话空闲后重新确认。"
                     state["notice_page"] = state.get("page")
-                    await ops.state.set(STATE, state, expected_version=snapshot.version)
+                    await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                     return receipt
                 self.jobs.add(sid)
                 try:
@@ -3274,7 +3334,7 @@ class Research:
                     state["notice_kind"] = kind
                     state["notice"] = notice
                     state["notice_page"] = state.get("page")
-                    await ops.state.set(STATE, state, expected_version=snapshot.version)
+                    await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                     await self.chat_refresh(ops, state)
                 finally:
                     self.jobs.discard(sid)
@@ -3296,7 +3356,7 @@ class Research:
                     "file"
                 ) or {}
                 content = file.get("content") or ""
-                if content.strip() and len(content) <= 14000:
+                if content.strip() and len(content) <= 50000:
                     lab.save(
                         state, "file-" + uuid.uuid4().hex, content, source=file["path"]
                     )
@@ -3324,7 +3384,7 @@ class Research:
                     state.pop("chat_note", None)
                 if key == "prepare_review" and state.get("notice"):
                     state["chat_note"] = state["notice"]
-                await ops.state.set(STATE, state, expected_version=snapshot.version)
+                await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                 await self.chat_refresh(ops, state)
                 if state.get("design", {}).get("request") and key.startswith(
                     ("pick_", "ed_")
@@ -3335,7 +3395,7 @@ class Research:
     async def active(self, ops):
         if not ops.session_context or not ops.session_context.session_id:
             return None
-        state = unpack(await ops.state.get(STATE))
+        state = unpack(await recovery.get(ops, STATE))
         return state if state["mode"] != "off" else None
 
     def sid(self, ops):
@@ -3405,7 +3465,7 @@ class Research:
             if (
                 not item
                 or not isinstance(item.get("content"), str)
-                or len(item["content"].encode()) > 500000
+                or len(item["content"].encode()) > 4_000_000
                 or not item["content"].strip()
             ):
                 raise ValueError()
@@ -3424,7 +3484,7 @@ class Research:
         except Exception:
             s.pop("file", None)
             return composer.Notice(
-                "未读取文件。请检查项目相对路径和 500 KB 限制，不要猜测内容。"
+                "未读取文件。请检查项目相对路径和 4 MB 限制，不要猜测内容。"
             )
 
     async def start(self, event, ops, next_handler):
@@ -3432,7 +3492,7 @@ class Research:
         sid = self.sid(ops)
         if sid:
             req, when = self.requests.pop(sid, (None, 0))
-            snap = await ops.state.get(STATE)
+            snap = await recovery.get(ops, STATE)
             st = unpack(snap)
             q, skills = composer.message(event.event_input.text)
             if q or skills:
@@ -3451,7 +3511,7 @@ class Research:
                         and not output_files.command_reference(path)):
                     st["preview_link"] = dict(path=path, key=uuid.uuid4().hex[:20])
                     reply = "点击输入框下方的「用 SD 预览」打开文件。"
-                await ops.state.set(STATE, st, expected_version=snap.version)
+                await recovery.put(ops, STATE, st, expected_version=snap.version)
                 await ops.ui.render(UiRenderInput(RenderTarget(sid[1], BAR, PKG, "mode")))
                 self.inflight[sid] = dict(
                     passive=True, mode=st["mode"], state=st,
@@ -3528,7 +3588,7 @@ class Research:
                         "已在本地处理研究进度。不要再调用工具。"
                     ),
                 )
-                await ops.state.set(STATE, st, expected_version=snap.version)
+                await recovery.put(ops, STATE, st, expected_version=snap.version)
                 await self.chat_refresh(ops, st)
                 return output
             st.pop("drop_token", None)
@@ -3671,10 +3731,21 @@ class Research:
             if control or st.pop("picker", None) or (q and st["mode"] != "off"):
                 st.pop("picker", None)
                 st.pop("pending", None)
-                await ops.state.set(STATE, st, expected_version=snap.version)
+                await recovery.put(ops, STATE, st, expected_version=snap.version)
             if st["mode"] != "off":
+                # A reviewed design has a single source of truth. Do not have a
+                # second chat completion invent different files or test cases.
+                reply = None
+                if ed and q.startswith(("自动设计实验", "自动验证节点")):
+                    draft = d.get("draft")
+                    if d.get("error"):
+                        reply = d["error"]
+                    elif draft and d["status"] == "design":
+                        reply = ("已生成实验草案，尚未运行。\n\n" + draft["contract"]
+                                 + "\n\n请核对基线和评估器。确认后才会隔离试跑。")
                 self.inflight[sid] = dict(
-                    request_id=req if time.monotonic() - when < 120 else None,
+                    local_reply=reply,
+                    request_id=req if time.monotonic() - when < 180 else None,
                     design=st["design"]["id"] if ed else None,
                     user_query=q,
                     prepared_tree=(st["active"], body[:2000])
@@ -3762,18 +3833,18 @@ class Research:
             ):
                 return result
             req = data.get("request_id")
-            if event.event_input.reason == "completed" and req:
+            if event.event_input.reason == "completed" and req and not data.get("local_reply"):
                 paths = data.get("delivered", []) + output_files.references(
                     event.event_input.answer
                 )
                 if paths:
-                    snap = await ops.state.get(STATE)
+                    snap = await recovery.get(ops, STATE)
                     st = unpack(snap)
                     if await output_files.remember(ops, st, req, paths):
-                        await ops.state.set(STATE, st, expected_version=snap.version)
+                        await recovery.put(ops, STATE, st, expected_version=snap.version)
                         await self.repaint(ops, dict(request=req))
             if data.get("agent_action"):
-                st = unpack(await ops.state.get(STATE))
+                st = unpack(await recovery.get(ops, STATE))
                 if data["agent_action"] == "evolve":
                     d = st.get("design")
                     if d and d.get("request") == req:
@@ -3829,7 +3900,7 @@ class Research:
                 PermissionError,
             ):
                 pass
-            snap = await ops.state.get(STATE)
+            snap = await recovery.get(ops, STATE)
             state = unpack(snap)
             if data.get("artifacts"):
                 active, mode = state["active"], state["mode"]
@@ -3846,7 +3917,7 @@ class Research:
                 for item in records:
                     item["query_sha"] = data.get("query_sha")
                 state["active"], state["mode"] = active, mode
-                await ops.state.set(STATE, state, expected_version=snap.version)
+                await recovery.put(ops, STATE, state, expected_version=snap.version)
                 await self.repaint(ops, dict(request=data["request_id"]))
                 return result
             if (
@@ -3860,7 +3931,9 @@ class Research:
                     records[d["request"]] = d.get("summary", "Evolve · 已记录")
                     state["checkpoints"] = dict(list(records.items())[-24:])
                 d.pop("migrated", None)
-                d["request"] = data["request_id"]
+                # Locally completed turns may have no native message anchor.
+                # Keep their controls in the composer across refresh and retry.
+                d["request"] = None if data.get("local_reply") else data["request_id"]
                 d["summary"] = f"Evolve · {d['step']}/4　" + experiment.describe(d)
                 if (
                     d["kind"] == "text"
@@ -3871,7 +3944,7 @@ class Research:
                     draft = event.event_input.answer.strip()
                     if 0 < len(draft) <= 1800:
                         d["seed"] = draft
-                await ops.state.set(STATE, state, expected_version=snap.version)
+                await recovery.put(ops, STATE, state, expected_version=snap.version)
                 await self.repaint(ops, d)
                 await self.launch(ops, d)
                 return result
@@ -3941,11 +4014,11 @@ class Research:
                     or data.get("job_kind")
                     or str(data.get("control", "")).startswith("本地操作")
                 ):
-                    await ops.state.set(STATE, state, expected_version=snap.version)
+                    await recovery.put(ops, STATE, state, expected_version=snap.version)
                     await self.chat_refresh(ops, state)
                     if data.get("job_kind") in ("once", "all", "lookup"):
                         await self.run_study(
-                            ops, unpack(await ops.state.get(STATE)), data["job_kind"]
+                            ops, unpack(await recovery.get(ops, STATE)), data["job_kind"]
                         )
                     return result
             current = state["active"], state["mode"]
@@ -3990,7 +4063,7 @@ class Research:
                         last_reply=data["request_id"],
                         reply_version=state["versions"][-1]["id"],
                     )
-            await ops.state.set(STATE, state, expected_version=snap.version)
+            await recovery.put(ops, STATE, state, expected_version=snap.version)
             if (
                 data
                 and data.get("request_id")

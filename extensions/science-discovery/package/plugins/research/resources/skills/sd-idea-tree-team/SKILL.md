@@ -15,3 +15,5 @@ description: 在当前主会话准备课题与资料，跟踪真实研究节点�
 用户要实测某个节点时，使用「验证节点 2：experiment.json」进入主会话设计。按节点编号引用 experiments 内的实测记录，区分模型评议和实测，不以合成示例证实科学假设。
 
 主会话可调用 create_idea_research 提交 objective 和 materials。查询时用 get_idea_research 读取实际进度与候选，不要循环轮询。
+
+明确要求设计可独立计算的程序实验且无需额外数据时，调用 create_evolve_run，传 statement、designProgram=true。验证研究树节点要传入 get_idea_research 返回的 nodeNumber，从 1 起。已有实验清单则传 manifestPath 和 nodeNumber。用户核对草案和隔离试跑后再启动。把 measured 中的独立评估与模型评分分开报告，只引用已实际运行的输入范围。缺少外部数据、真值或可行评估方法时说明缺口，不能伪造样本或结果。
