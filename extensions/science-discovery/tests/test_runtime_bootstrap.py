@@ -198,6 +198,32 @@ class Bootstrap(unittest.IsolatedAsyncioTestCase):
 
 
 class WorkerDiagnostics(unittest.IsolatedAsyncioTestCase):
+    async def test_incomplete_candidates_are_never_evaluated(self):
+        from types import SimpleNamespace
+        from package.plugins.research import runtime_client as rt
+
+        for reason, content in [("length", ""), ("max_tokens", "def score(): return 1")]:
+            model = AsyncMock()
+            model.invoke.return_value = SimpleNamespace(content=content, finish_reason=reason)
+            with self.assertRaisesRegex(programs.ExperimentError, "输出上限"):
+                await rt.model_answer(model, [])
+            model.invoke.assert_awaited_once()
+
+    async def test_evolve_code_budget_only_for_generated_programs(self):
+        from package.plugins.research import runtime_client as rt
+
+        with patch.object(rt.assist, "configured_model") as make, patch.object(
+            rt, "run", AsyncMock(return_value={})
+        ) as run:
+            for kind in ("program", "text", "codec"):
+                plan = dict(kind=kind, model="session")
+                await rt.evolve(plan, [], None, None)
+                make.assert_called_once_with("session", program=kind == "program")
+                make.reset_mock()
+            await rt.evolve(dict(kind="program", local=True), [], None, None)
+            make.assert_not_called()
+            self.assertIsNone(run.await_args.args[2])
+
     async def test_timeout_identifies_model_not_gateway(self):
         from package.plugins.research import runtime_client as rt
 

@@ -292,7 +292,7 @@ def describe(d):
         + (
             "使用项目候选，不调用额外模型。"
             if d["local"]
-            else f"将任务、代码和评估反馈交给 {d['model']}，最多 {d['rounds']} 次额外生成请求。"
+            else f"将任务、代码和评估反馈交给 {d['model']}，最多 {d['rounds']} 次额外生成请求，每次输出上限 16,000 token（含推理）。"
         )
         + "确认后在隔离环境运行。"
     )
@@ -336,7 +336,7 @@ def run(d, data, generate, publish, cancel):
                 return "```python\n" + choices[count - 1] + "\n```"
             reply = generate(
                 prompt,
-                "SD_PROGRAM 按任务和接口只输出一个 Python 代码块。不得改变评估器、访问外部资源或读写文件。",
+                "SD_PROGRAM 每次只选一种改进方案，按任务和接口直接输出一个简洁的 Python 代码块。不得改变评估器、访问外部资源或读写文件。",
             )
             if len(reply.encode()) > 12000:
                 raise ExperimentError("候选过长。")

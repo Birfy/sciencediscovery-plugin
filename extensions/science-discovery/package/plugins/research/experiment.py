@@ -626,7 +626,10 @@ def save(s, d, job):
 
 async def execute(d, blocks, notify, cancel, model=None):
     loop = asyncio.get_running_loop()
-    model = None if d.get("local") else (model or assist.configured_model(d["model"]))
+    if d.get("local"):
+        model = None
+    elif model is None:
+        model = assist.configured_model(d["model"], program=d["kind"] == "program")
 
     async def request(prompt, system):
         result = await model.invoke(
@@ -645,7 +648,9 @@ async def execute(d, blocks, notify, cancel, model=None):
             raise InterruptedError
         f = asyncio.run_coroutine_threadsafe(request(prompt, system), loop)
         try:
-            return f.result(50)
+            # For program generation the host times out at 72 s, the MCP
+            # bridge at 85 s. Do not lose an in-flight reply at 50 s.
+            return f.result(80 if d["kind"] == "program" else 50)
         except BaseException:
             f.cancel()
             raise

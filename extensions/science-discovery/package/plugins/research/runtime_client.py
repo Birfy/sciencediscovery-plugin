@@ -134,6 +134,10 @@ async def model_answer(model, msgs):
         result = await asyncio.wait_for(model.invoke(msgs), 72)
     except Exception as exc:
         raise programs.ExperimentError(model_failure(exc)) from None
+    if getattr(result, "finish_reason", None) in ("length", "max_tokens"):
+        raise programs.ExperimentError(
+            "模型达到输出上限，未采用截断的回复。请降低推理强度、简化任务或切换模型后重试。"
+        )
     content = getattr(result, "content", None)
     if not isinstance(content, str) or not content.strip():
         raise programs.ExperimentError("模型未返回可用正文，请检查输出长度与推理设置。")
@@ -219,7 +223,9 @@ async def run_job(kind, payload, model, emit, stop):
 async def evolve(plan, blocks, notify, cancel):
     if plan["kind"] == "codec":
         blocks = [base64.b64encode(b).decode() for b in blocks]
-    model = None if plan.get("local") else assist.configured_model(plan["model"])
+    model = None
+    if not plan.get("local"):
+        model = assist.configured_model(plan["model"], program=plan["kind"] == "program")
     job = await run("evolve_run", dict(plan=plan, blocks=blocks), model, notify, cancel)
     job["service"] = "sdresearch.evolve_run"
     return job
