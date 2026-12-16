@@ -279,6 +279,30 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
             await self.call("create_evolve_run", statement="无损压缩", local=True),
         )
 
+    async def test_checkpoint_returns_local_step_without_tools(self):
+        downstream = AsyncMock()
+        self.turn.update(turn="load", checkpoint_reply="已接续研究")
+        step = NS(event_input=NS(turn_id="load", index=2))
+        result = await self.host.step(step, self.ops, downstream)
+        self.assertEqual((result.turn_id, result.index), ("load", 2))
+        self.assertEqual((result.answer, result.tool_uses), ("已接续研究", ()))
+        self.assertEqual(result.stop_reason, "stop")
+        tool = NS(tool_name="bash", tool_call_id="1")
+        check = await self.host.check(NS(event_input=tool), self.ops, downstream)
+        self.assertEqual(check.decision, "deny")
+        batch = await self.host.call(NS(event_input=[tool]), self.ops, downstream)
+        self.assertIn("不执行工具", batch[0].text)
+        downstream.assert_not_awaited()
+
+    async def test_normal_turn_does_not_inherit_checkpoint_response(self):
+        downstream = AsyncMock(return_value="normal")
+        event = NS(event_input=NS(turn_id="normal", index=1))
+        self.turn.update(turn="load", checkpoint_reply="已保存")
+        self.assertEqual(await self.host.step(event, self.ops, downstream), "normal")
+        self.turn.clear()
+        self.assertEqual(await self.host.step(event, self.ops, downstream), "normal")
+        self.assertEqual(downstream.await_count, 2)
+
     async def test_prepared_tree_keeps_selected_paper(self):
         state = extension.unpack(self.snap)
         paper = dict(identifier="test-2", title="Quadrature", year="2020",
