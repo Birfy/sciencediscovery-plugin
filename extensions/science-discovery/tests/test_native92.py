@@ -130,3 +130,35 @@ class Native(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(r["judge"])
             self.assertEqual(r["items"][r["selected"]]["text"], "new draft")
             self.assertTrue(1 < j["calls"] <= 40)
+
+
+class CompletedTree(unittest.IsolatedAsyncioTestCase):
+    async def test_no_duplicate_version_when_budget_exhausted(self):
+        state = dict(
+            mode="tree",
+            active=0,
+            width=1,
+            depth=1,
+            budget=2,
+            branches=[dict(name="城市气温", notes=["资料"])],
+        )
+        data = ideas.plan(state)
+        r = ideas.start(data, "test")
+        r["materials"] = json.dumps(
+            dict(context=json.loads(r["materials"]), evidence="旧记录")
+        )
+        state["branches"][0]["research"] = r
+        await ideas.execute(state, ideas.plan(state), "test", Local())
+        record = state["branches"][0]["research"]
+        self.assertEqual(record["status"], "completed")
+        self.assertEqual(len(state["versions"]), 1)
+        self.assertIn("旧记录", state["versions"][0]["sources"][-1])
+
+        async def resume(*args):
+            return 0
+
+        result = await ideas.execute(
+            state, dict(id=record["id"]), "test", None, backend=resume
+        )
+        self.assertIn("没有新增", result)
+        self.assertEqual(len(state["versions"]), 1)

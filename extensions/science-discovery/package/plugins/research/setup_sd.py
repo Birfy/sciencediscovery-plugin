@@ -2,7 +2,8 @@
 
 import asyncio, json, os, uuid, re, sys, hashlib, logging
 from pathlib import Path
-from websockets.asyncio.client import connect
+from . import runtime_env
+import time
 
 
 from contextlib import asynccontextmanager
@@ -16,6 +17,7 @@ async def local_gateway():
         raise ValueError("Invalid local gateway")
     options = dict(open_timeout=4, close_timeout=1, max_size=16 * 1024**2)
     import websockets
+    from websockets.asyncio.client import connect
 
     if int(websockets.__version__.split(".")[0]) >= 15:
         options["proxy"] = None
@@ -63,19 +65,24 @@ async def import_resources():
             "failed": [],
             "inactive": [],
         }
-        for name in SERVERS:
+        results["checks"] = {}
+        for name in (*SERVERS, SERVER):
+            key = "literature" if name == SERVER else name
             try:
-                results[name] = (
-                    "connected"
-                    if await ready_server(rpc, name, provision=True)
-                    else "disabled"
-                )
-            except Exception:
+                status = await connect_service(rpc, name, provision=True)
+                results[key] = status
+                if status == "connected":
+                    results["checks"][name] = await health(rpc, name)
+                elif status != "disabled":
+                    results["failed"].append(name)
+            except Exception as exc:
+                results[key] = "failed"
                 results["failed"].append(name)
-        try:
-            results["literature"] = await ensure_literature(rpc)
-        except Exception:
-            results["failed"].append(SERVER)
+                results["checks"][name] = (
+                    exc.reason
+                    if isinstance(exc, CheckFailed)
+                    else "连接失败，请检查 MCP 管理中的启动命令"
+                )
         for item in sorted((base / "skills").glob("sd-*")):
             if item.name in installed:
                 results["skipped"].append(item.name)
@@ -132,6 +139,13 @@ STAMP = STATE_DIR / (
 _tasks = set()
 
 
+def python_command():
+    env = runtime_env.directory(STATE_DIR, sys.executable)
+    if (env / ".verified").is_file():
+        return str(runtime_env.interpreter(env))
+    return sys.executable
+
+
 def spec():
     if not SCRIPT.is_file():
         raise FileNotFoundError("missing literature connector")
@@ -143,7 +157,7 @@ def spec():
     }
     return dict(
         name=SERVER,
-        command=sys.executable,
+        command=python_command(),
         args=["-I", str(SCRIPT)],
         transport="stdio",
         enabled=True,
@@ -152,7 +166,7 @@ def spec():
 
 
 def matches(d):
-    return d.get("args") == ["-I", str(SCRIPT)] and d.get("command") == sys.executable
+    return d.get("args") == ["-I", str(SCRIPT)] and d.get("command") == python_command()
 
 
 def owned_prior(details, script=None):
@@ -160,7 +174,7 @@ def owned_prior(details, script=None):
     if (
         len(args) != 2
         or args[0] != "-I"
-        or details.get("command") != sys.executable
+        or details.get("command") not in (sys.executable, python_command())
         or details.get("transport") != "stdio"
     ):
         return False
@@ -177,7 +191,8 @@ def owned_prior(details, script=None):
         package.name == "science.discovery.native"
         and len(old) > 1
         and old[1:] == new[1:]
-        and bool(re.fullmatch(r"0\.9\.(?:[0-9]|1[0-9]|2[0-3])", old[0]))
+        and all(re.fullmatch(r"0\.9\.(?:0|[1-9][0-9]{0,4})", v) for v in (old[0], new[0]))
+        and int(old[0].split(".")[-1]) < int(new[0].split(".")[-1])
         and details.get("enabled") is not False
         and not (
             set(details.get("env") or {})
@@ -190,46 +205,124 @@ class LiteratureUnavailable(RuntimeError):
     """Report a connection problem separately from a provider failure."""
 
 
-async def ensure_literature(rpc, *, provision=True):
-    config = spec()
-    existing = next(
-        (
-            x
-            for x in (await rpc("mcp.list", dict(filter="local")))["items"]
-            if x.get("name") == SERVER
-        ),
-        None,
-    )
-    if existing:
-        details = (await rpc("mcp.show", dict(name=SERVER)))["item"]
-        if existing.get("enabled") is False or details.get("enabled") is False:
-            return "disabled"
-        if not matches(details):
-            if not owned_prior(details):
-                raise ValueError("A different connector has this name")
-            if existing.get("connection_state") != "connected":
-                return "disabled"
-            await rpc("command.mcp", dict(action="update", **config))
-            current = (await rpc("mcp.show", dict(name=SERVER)))["item"]
-            if not matches(current) or current.get("connection_state") != "connected":
-                raise RuntimeError("Update pending")
-        if existing.get("connection_state") == "connected":
-            return "connected"
-        return "disabled"
-    if not provision and report().get("literature") in ("disabled", "connected"):
-        return "missing"
-    await rpc("mcp.register_custom", config)
-    result = await rpc("mcp.connect", dict(name=SERVER))
-    if result.get("type") != "connected":
-        raise RuntimeError("Not connected")
-    return "connected"
-
-
 SERVERS = {"sdresearch": "runtime_server.py", "sdsources": "sources_server.py"}
 
 
-async def ready_server(rpc, name, provision=False):
-    path = PACKAGE / SERVERS[name]
+class CheckFailed(ValueError):
+    def __init__(self, reason):
+        super().__init__(reason)
+        self.reason = reason
+
+
+@asynccontextmanager
+async def fresh_research():
+    """Only used after verifying WorkSwarm has enabled our exact script."""
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    params = StdioServerParameters(
+        command=python_command(),
+        args=["-I", str(PACKAGE / "runtime_server.py")],
+        env={},
+    )
+    failure = None
+    with open(os.devnull, "w") as err:
+        async with stdio_client(params, errlog=err) as (reader, writer):
+            async with ClientSession(reader, writer) as client:
+                await client.initialize()
+
+                async def rpc(method, args):
+                    if (
+                        method == "mcp_app.list_tools"
+                        and args.get("server") == "sdresearch"
+                    ):
+                        return {
+                            "tools": [
+                                {"name": t.name}
+                                for t in (await client.list_tools()).tools
+                            ]
+                        }
+                    if method != "mcp_app.call_tool" or args["server"] != "sdresearch":
+                        raise ValueError("Unexpected MCP endpoint")
+                    result = await client.call_tool(args["tool"], args["arguments"])
+                    return dict(
+                        isError=result.isError,
+                        structuredContent=result.structuredContent,
+                    )
+
+                try:
+                    yield rpc
+                except Exception as exc:
+                    # Preserve the specific experiment error across anyio task groups.
+                    failure = exc
+    if failure is not None:
+        raise failure
+
+
+async def health(rpc, name):
+    try:
+        return await check_tools(rpc, name)
+    except StaleWorker:
+        # Never disconnect another session's running job or retry a submission.
+        if name != "sdresearch" or not await ready_server(rpc, name):
+            raise
+        async with fresh_research() as client:
+            info = await check_tools(client, name)
+        return "宿主缓存旧版，按任务启动新版 · " + info
+
+
+class StaleWorker(CheckFailed):
+    pass
+
+
+async def check_tools(rpc, name):
+    tools = (await rpc("mcp_app.list_tools", dict(server=name)))["tools"]
+    names = {t["name"] for t in tools}
+    required = {
+        "sdresearch": {
+            "engine_status",
+            "evolve_run",
+            "idea_tree_run",
+            "task_step",
+            "memory_graph",
+            "python_run",
+            "evolve_probe",
+        },
+        "sdliterature": {"search", "search_all"},
+        "sdsources": {"arxiv_search"},
+    }
+    if not required[name] <= names:
+        if name == "sdresearch" and required[name] - names == {"engine_status"}:
+            raise StaleWorker("科研服务版本过旧")
+        raise CheckFailed("工具不完整，请检查版本并重连")
+    if name == "sdresearch":
+        version = json.loads((PACKAGE / "manifest.json").read_text(encoding="utf-8"))[
+            "package"
+        ]["version"]
+        for algorithm in ("puct", "openevolve", "idea-tree"):
+            answer = await rpc(
+                "mcp_app.call_tool",
+                dict(
+                    server=name,
+                    tool="engine_status",
+                    arguments={"algorithm": algorithm},
+                ),
+            )
+            info = answer.get("structuredContent") or {}
+            if info.get("version") != version:
+                raise StaleWorker("进程版本不匹配，请完全退出并重启 WorkSwarm")
+            if (
+                answer.get("isError")
+                or info.get("ready") is not True
+                or info.get("algorithm") != algorithm
+            ):
+                raise CheckFailed(algorithm + " 自检未通过")
+        return "PUCT、OpenEvolve、研究树就绪"
+    return f"{len(names)} 个工具可用"
+
+
+async def connect_service(rpc, name, *, provision):
+    path = SCRIPT if name == SERVER else PACKAGE / SERVERS[name]
     if not path.is_file():
         raise FileNotFoundError(name)
     config = dict(spec(), name=name, args=["-I", str(path)])
@@ -244,37 +337,71 @@ async def ready_server(rpc, name, provision=False):
         None,
     )
     if not exists:
-        if not provision and report().get(name) == "connected":
-            return False
+        # Never race first-run installation by registering the unchecked host interpreter.
+        if not provision and report().get("stage"):
+            raise CheckFailed("请查看科研笔记中的后端自检，等待运行环境就绪。")
+        if not provision and report().get("literature" if name == SERVER else name) in (
+            "connected",
+            "disabled",
+        ):
+            return "disabled"
         await rpc("mcp.register_custom", config)
         result = await rpc("mcp.connect", dict(name=name))
         if result.get("type") != "connected":
-            return False
+            return "failed"
     current = (await rpc("mcp.show", dict(name=name)))["item"]
     if (
         current.get("enabled") is False
-        or current.get("connection_state") != "connected"
+        or (exists and exists.get("enabled") is False)
+        or current.get("connection_state") == "disabled"
     ):
-        return False
-    if current.get("args") != config["args"] and owned_prior(current, path):
+        return "disabled"
+
+    def matches_config(item):
+        return all(item.get(k) == config[k] for k in ("args", "command", "transport"))
+
+    if not matches_config(current):
+        # Only migrate a known SD-owned path. Preserve hand-edited entries.
+        switch = (
+            current.get("command") == sys.executable
+            and current.get("args") == config["args"]
+            and current.get("transport") == "stdio"
+            and not current.get("env")
+        )
+        if not switch and not owned_prior(current, path):
+            raise CheckFailed("同名 MCP 配置冲突，已保留原配置")
         if name == "sdresearch" and current.get("env"):
-            return False
+            return "disabled"
+        if current.get("connection_state") != "connected":
+            return "disabled"
         config["env"] = current.get("env") or {}
         await rpc("command.mcp", dict(action="update", **config))
         current = (await rpc("mcp.show", dict(name=name)))["item"]
-        if (
-            current.get("enabled") is False
-            or current.get("connection_state") != "connected"
-        ):
-            return False
-    same = (
-        current.get("args") == config["args"]
-        and current.get("command") == config["command"]
-        and current.get("transport") == "stdio"
-    )
-    if not same:
-        raise ValueError("MCP name in use")
-    return True
+        if not matches_config(current):
+            raise CheckFailed("更新启动路径失败")
+    if current.get("enabled") is False:
+        return "disabled"
+    if current.get("connection_state") == "connected":
+        return "connected"
+    if (
+        provision
+        and current.get("enabled") is True
+        and current.get("connection_state") in ("failed", "disconnected")
+    ):
+        return (
+            "connected"
+            if (await rpc("mcp.connect", dict(name=name))).get("type") == "connected"
+            else "failed"
+        )
+    return "disabled"
+
+
+async def ensure_literature(rpc, *, provision=True):
+    return await connect_service(rpc, SERVER, provision=provision)
+
+
+async def ready_server(rpc, name, provision=False):
+    return await connect_service(rpc, name, provision=provision) == "connected"
 
 
 async def fresh_call(arguments):
@@ -373,23 +500,47 @@ def report():
         return {}
 
 
-async def provision():
-    STATE_DIR.mkdir(parents=True, exist_ok=True)
-    result = await import_resources()
+def publish(result):
     temp = STAMP.with_name(uuid.uuid4().hex + ".tmp")
-    temp.write_text(json.dumps(result), encoding="utf-8")
+    temp.write_text(
+        json.dumps(dict(result, checked=int(time.time()))), encoding="utf-8"
+    )
     temp.replace(STAMP)
+
+
+async def provision():
+    STATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+    publish(dict(stage="检查运行环境，缺少依赖时自动安装…"))
+    try:
+        runtime = await asyncio.to_thread(runtime_env.prepare, STATE_DIR)
+    except Exception as exc:
+        reason = {
+            "isolation": "隔离环境校验失败",
+            "venv": "无法创建专用 Python 环境，请检查 venv 支持",
+            "wheels": "依赖安装失败，请检查 PyPI 连接、pip 及磁盘空间",
+            "probe": "依赖验证失败，请检查安装包完整性",
+        }.get(str(exc), "无法准备运行环境，请检查 Python 和目录权限")
+        result = dict(failed=["runtime"], stage=reason)
+        publish(result)
+        return result
+    publish(dict(runtime=runtime, stage="正在连接并检查三个 MCP 服务…"))
+    try:
+        result = await import_resources()
+    except Exception:
+        result = dict(
+            failed=["gateway"], stage="无法访问 WorkSwarm 网关，请确认宿主已启动"
+        )
+    result["runtime"] = runtime
+    publish(result)
     return result
 
 
 async def bootstrap():
     for delay in (0, 3, 10):
         await asyncio.sleep(delay)
-        if STAMP.exists() and not report().get("failed"):
-            return
         try:
-            r = await provision()
-            if not r["failed"]:
+            result = await provision()
+            if not result["failed"] or "runtime" in result["failed"]:
                 return
         except Exception as e:
             logging.getLogger(__name__).warning(
@@ -397,9 +548,18 @@ async def bootstrap():
             )
 
 
-def activate():
-    if _tasks or (STAMP.exists() and not report().get("failed")):
+_started = False
+
+
+def activate(force=False):
+    global _started
+    if _tasks:
         return
+    if not force and _started:
+        last = report()
+        if not last.get("failed") or time.time() - last.get("checked", 0) < 60:
+            return
     task = asyncio.create_task(bootstrap())
+    _started = True
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)

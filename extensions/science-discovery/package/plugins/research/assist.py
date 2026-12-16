@@ -73,6 +73,16 @@ def configured_model(name):
         model_config_obj={"max_tokens": 4096},
         model_name=name,
     )
+    # Structured worker calls have a short deadline. Use the same capability
+    # negotiation as WorkSwarm's short tasks, never a provider-specific flag.
+    from jiuwenswarm.common.reasoning_config import minimal_reasoning
+
+    try:
+        reasoning = minimal_reasoning(client, name)
+    except (ValueError, KeyError, TypeError):
+        reasoning = None
+    if reasoning is not None:
+        request["reasoning"] = reasoning
     return Model(
         model_client_config=ModelClientConfig.model_validate(client),
         model_config=ModelRequestConfig.model_validate(request),

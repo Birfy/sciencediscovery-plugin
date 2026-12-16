@@ -271,16 +271,8 @@ def composer_controls(state):
         if not d or not d["step"]:
             return column(
                 line,
-                row(
-                    muted("输入优化目标，或发送「实验清单：experiment.json」"),
-                    action(
-                        "模型优化压缩参数",
-                        "ed_model_" + state.get("algorithm", "puct"),
-                        color="blue",
-                        variant="filled",
-                    ),
-                    wrap=True,
-                    justify="between",
+                muted(
+                    "在主对话说明优化目标、数据和指标，或发送「实验清单：项目相对路径」。"
                 ),
                 gap="sm",
             )
@@ -488,14 +480,46 @@ def view(slot, state, image_url=None, files=None, preview=None):
         )
     if page == "tools":
         status = setup_sd.report()
-        setup = state.get("import_status") or (
-            "文献 MCP · "
-            + str(status.get("literature", "待检查"))
-            + "　失败 "
-            + str(len(status.get("failed", [])))
-            if status
-            else "正在初始化，可稍后重试。"
+        stage = status.get("stage")
+        source = {"host": "WorkSwarm Python", "private": "SD 专用 Python"}.get(
+            status.get("runtime"), "等待检查"
         )
+        rows = []
+        for server, label, key in (
+            ("sdresearch", "科研引擎", "sdresearch"),
+            ("sdliterature", "文献检索", "literature"),
+            ("sdsources", "科研数据源", "sdsources"),
+        ):
+            health = status.get(key)
+            note = status.get("checks", {}).get(server)
+            rows.append(
+                row(
+                    text(label, strong=True),
+                    tag(
+                        {
+                            "connected": "已连接",
+                            "failed": "异常",
+                            "disabled": "未启用",
+                        }.get(health, "待检查"),
+                        "success"
+                        if health == "connected"
+                        else "error"
+                        if health == "failed"
+                        else "default",
+                    ),
+                )
+            )
+            rows.append(muted(server + (" · " + note if note else "")))
+        if status.get("checked"):
+            source += " · " + time.strftime(
+                "%m-%d %H:%M:%S", time.localtime(status["checked"])
+            )
+        if stage:
+            rows.append(muted(stage))
+        if status.get("failed"):
+            rows.append(
+                text("未通过 · " + ", ".join(status["failed"][:6]), type="danger")
+            )
         mcp = [muted("只授权一个可信的只读工具。外部工具的实际副作用由连接器决定。")]
         if state.get("mcp"):
             mcp.extend(
@@ -506,7 +530,16 @@ def view(slot, state, image_url=None, files=None, preview=None):
             if state.get("invalid"):
                 mcp.append(text("请检查工具全名，不能使用通配符。", type="danger"))
         return panel(
-            section("工具与资源", tag("仅当前会话")),
+            section("工具与资源"),
+            card(
+                text("后端自检", strong=True),
+                muted(source),
+                *rows,
+                row(
+                    action("重新自检并修复", "import_sd", icon="download"),
+                    action("刷新状态", "sd_refresh"),
+                ),
+            ),
             card(
                 row(
                     icon("shield-check"),
@@ -526,8 +559,6 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 muted(
                     "初次加载自动向宿主注册科研服务、文献和数据源 MCP，导入 17 份技能说明与 9 个专家模板，启用其中 6 个专家。跳过重名项。卸载扩展后导入项仍由宿主管理。"
                 ),
-                row(action("重试导入", "import_sd", icon="download")),
-                *([text(setup)] if setup else []),
             ),
         )
     if page == "preview":
@@ -760,7 +791,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         *(
                             [
                                 muted(
-                                    "样本 · " + v["judgment"].get("sample", "内置样例")
+                                    "样本 · "
+                                    + v["judgment"].get("sample", "未登记样本")
                                 ),
                                 text(v["judgment"]["probe"]["sha"]),
                                 text(
@@ -1097,7 +1129,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             if d["kind"] == "codec" and d.get("probe"):
                 blocks.append(
                     muted(
-                        (d.get("input") or "内置合成样本")
+                        (d.get("input") or "旧实验 · 未绑定项目文件")
                         + "　·　无损往返　·　复评字节越少越好"
                     )
                 )
@@ -1253,7 +1285,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         "已剪枝"
                         if n.get("searchStatus") == "pruned"
                         else (
-                            "加权 " + str(n["score"])
+                            "模型加权评分 " + str(n["score"])
                             if n.get("score") is not None
                             else "方向洞见"
                         )
@@ -1507,7 +1539,12 @@ def chat_card(s):
                     if a["id"] in n["stages"]
                 ]
                 cards.append(
-                    muted("加权 " + str(n["score"]) + "　·　" + "　·　".join(scores))
+                    muted(
+                        "模型加权评分 "
+                        + str(n["score"])
+                        + "　·　"
+                        + "　·　".join(scores)
+                    )
                 )
             if n.get("insight"):
                 cards.append(text(n["insight"][:340]))
@@ -1675,7 +1712,7 @@ def checkpoint(d):
     if step == 4 and d["status"] == "done":
         blocks.append(
             muted(
-                "内置合成样本 · 仅供试跑"
+                "旧版合成样本 · 未使用项目数据"
                 if d["kind"] == "codec" and not d.get("input")
                 else d.get("input") or "文本盲评"
             )
@@ -2172,7 +2209,7 @@ def update(state, key, value):
         if item.get("model"):
             state["versions"][-1]["model"] = item["model"]
         state["versions"][-1]["candidate"] = (
-            f"{run['method']} · 候选 {j + 1} · {origin} · 评分 {item['score']:.1%}"
+            f"{run['method']} · 候选 {j + 1} · {origin} · 关键词覆盖率 {item['score']:.1%}"
         )
         state["page"] = "versions"
         state["detail"] = "read"
@@ -2794,11 +2831,16 @@ class Research:
                 logging.getLogger(__name__).warning(
                     "Study incomplete (%s)", type(exc).__name__
                 )
-                s["chat_note"] = (
-                    str(exc)
-                    if isinstance(exc, experiment.programs.ExperimentError)
-                    else "本轮未完成，请检查 sdresearch 连接、会话模型和额度。"
-                )
+                stage = s.get("idea_live", {}).get("message", "启动研究")
+                if isinstance(exc, experiment.programs.ExperimentError):
+                    reason = str(exc)
+                elif isinstance(exc, TimeoutError):
+                    reason = "研究已达 240 秒时限，请分轮运行或减少候选数。"
+                elif isinstance(exc, ModuleNotFoundError):
+                    reason = runtime_client.engines.diagnosis(exc)
+                else:
+                    reason = f"研究中断（{type(exc).__name__}），请在工具与资源中查看后端自检。"
+                s["chat_note"] = f"{stage}。{reason}"
             finally:
                 s.pop("idea_live", None)
             if stop.is_set() and unpack(await ops.state.get(STATE))["mode"] == "off":
@@ -2816,7 +2858,6 @@ class Research:
             return receipt
         data = event.event_input.payload
         key = data.get("action_id")
-        status = None
         sid = self.sid(ops)
         running = self.inflight.get(sid)
         if key == "pick_off":
@@ -2874,14 +2915,12 @@ class Research:
             )
         ):
             return receipt
-        if key == "import_sd":
-            try:
-                r = await asyncio.wait_for(setup_sd.provision(), timeout=50)
-                status = f"新增技能 {len(r['skills'])} · 专家 {len(r['experts'])} · 待启用 {len(r['inactive'])} · 已有 {len(r['skipped'])} · 失败 {len(r['failed'])}"
-                if r["failed"]:
-                    status += "　" + ", ".join(r["failed"])
-            except Exception:
-                status = "导入未完成。请检查本机 WEB_PORT、WEB_PATH 和宿主授权，核对已有项后重试。"
+        if key in ("import_sd", "sd_refresh"):
+            if key == "import_sd":
+                setup_sd.activate(force=True)
+                await asyncio.sleep(0)
+            await self.chat_refresh(ops, unpack(await ops.state.get(STATE)))
+            return receipt
         if key != "open":
             snapshot = await ops.state.get(STATE)
             state = unpack(snapshot)
@@ -3007,19 +3046,6 @@ class Research:
                 state.pop("shelf", None)
                 await ops.state.set(STATE, state, expected_version=snapshot.version)
                 await self.chat_refresh(ops, state)
-                return receipt
-            if key.startswith("ed_model_"):
-                if (
-                    state["mode"] != "evolve"
-                    or state.get("design", {}).get("step")
-                    or key != "ed_model_" + state.get("algorithm", "puct")
-                ):
-                    return receipt
-                d = experiment.create(state, "优化压缩算法 · 内置合成记录")
-                d.update(local=False, rounds=3, auto=False)
-                await ops.state.set(STATE, state, expected_version=snapshot.version)
-                await self.repaint(ops, d)
-                await self.launch(ops, d)
                 return receipt
             if key.startswith("it_more_"):
                 choice = data.get("data", {}).get("key")
@@ -3173,30 +3199,23 @@ class Research:
                     )
                     state["page"] = "versions"
                     state["detail"] = "read"
-            if status:
-                state["import_status"] = status
-            if (
-                status
-                or key
-                in (
-                    "replay",
-                    "memory",
-                    "memory_version",
-                    "prepare_ideas",
-                    "prepare_judge",
-                    "prepare_review",
-                    "prepare_batch",
-                    "export_sd",
-                    "snapshot",
-                    "read_file",
-                    "read_version",
-                    "open_local",
-                )
-                or update(
-                    state,
-                    key,
-                    data.get("data", {}).get("key", data.get("data", {}).get("value")),
-                )
+            if key in (
+                "replay",
+                "memory",
+                "memory_version",
+                "prepare_ideas",
+                "prepare_judge",
+                "prepare_review",
+                "prepare_batch",
+                "export_sd",
+                "snapshot",
+                "read_file",
+                "read_version",
+                "open_local",
+            ) or update(
+                state,
+                key,
+                data.get("data", {}).get("key", data.get("data", {}).get("value")),
             ):
                 if key == "prepare_review" and state.get("pending"):
                     state.pop("chat_note", None)

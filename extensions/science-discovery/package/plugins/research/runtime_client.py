@@ -24,40 +24,7 @@ async def require_service(rpc):
         raise programs.ExperimentError("请在 WorkSwarm 的 MCP 管理中连接 sdresearch。")
 
 
-@asynccontextmanager
-async def current_session():
-    """Only used after verifying WorkSwarm has enabled our exact script."""
-    from mcp import ClientSession, StdioServerParameters
-    from mcp.client.stdio import stdio_client
-    import sys
-
-    params = StdioServerParameters(
-        command=sys.executable,
-        args=["-I", str(setup_sd.PACKAGE / "runtime_server.py")],
-        env={},
-    )
-    failure = None
-    with open(os.devnull, "w") as err:
-        async with stdio_client(params, errlog=err) as (reader, writer):
-            async with ClientSession(reader, writer) as client:
-                await client.initialize()
-
-                async def rpc(method, args):
-                    if method != "mcp_app.call_tool" or args["server"] != "sdresearch":
-                        raise ValueError("Unexpected MCP endpoint")
-                    result = await client.call_tool(args["tool"], args["arguments"])
-                    return dict(
-                        isError=result.isError,
-                        structuredContent=result.structuredContent,
-                    )
-
-                try:
-                    yield rpc
-                except Exception as exc:
-                    # Preserve the specific experiment error across anyio task groups.
-                    failure = exc
-    if failure is not None:
-        raise failure
+current_session = setup_sd.fresh_research
 
 
 async def compatible(rpc, algorithm):
@@ -73,18 +40,23 @@ async def compatible(rpc, algorithm):
 async def transport(kind, payload):
     async with setup_sd.local_gateway() as rpc:
         await require_service(rpc)
-        if kind != "evolve_run":
+        if kind not in ("evolve_run", "idea_tree_run"):
             yield rpc
             return
-        algorithm = payload["plan"]["algorithm"]
+        algorithm = (
+            "idea-tree" if kind == "idea_tree_run" else payload["plan"]["algorithm"]
+        )
         tools = (await rpc("mcp_app.list_tools", dict(server="sdresearch")))["tools"]
         names = {tool["name"] for tool in tools}
-        if "engine_status" in names and await compatible(rpc, algorithm):
-            yield rpc
-            return
+        # Old workers can list engine_status without supporting Idea Tree probes.
+        probe = "puct" if kind == "idea_tree_run" else algorithm
+        if "engine_status" in names and await compatible(rpc, probe):
+            if probe == algorithm or await compatible(rpc, algorithm):
+                yield rpc
+                return
         # Older gateway workers may still own the previous version's stdio process.
         # Switch only before the single-use ticket is issued. Never resubmit a job.
-        if not {"evolve_run", "task_step"}.issubset(names):
+        if not {kind, "task_step"}.issubset(names):
             raise programs.ExperimentError("请重新连接 sdresearch 并重启 WorkSwarm。")
         await require_service(rpc)
         async with current_session() as fresh:
@@ -133,7 +105,64 @@ async def one(kind, payload):
         return await start(rpc, kind, payload)
 
 
+def model_failure(exc):
+    # Raw provider errors may contain the API key, prompt or server response.
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        code = getattr(exc, "status_code", None)
+        if code is None:
+            code = getattr(getattr(exc, "response", None), "status_code", None)
+        if code in (401, 403):
+            return "模型鉴权失败，请核对 WorkSwarm 中的密钥和模型访问权限。"
+        if code == 429:
+            return "模型服务返回 429，请检查限流或额度，稍后再试。"
+        if isinstance(code, int) and 400 <= code <= 599:
+            return f"模型服务返回 HTTP {code}，请核对模型配置与服务状态。"
+        if isinstance(exc, TimeoutError) or "Timeout" in type(exc).__name__:
+            return "等待模型回复超时（单次上限 72 秒）。请检查模型延迟，或换用响应更快的模型。"
+        if isinstance(exc, ConnectionError) or "Connect" in type(exc).__name__:
+            return "无法连接模型服务，请检查模型地址和网络。"
+        exc = exc.__cause__ or exc.__context__
+    return "会话模型请求失败，请在 WorkSwarm 中验证该模型的连接和配置。"
+
+
+async def model_answer(model, msgs):
+    if model is None:
+        raise programs.ExperimentError("本次任务没有获得模型调用授权。")
+    try:
+        result = await asyncio.wait_for(model.invoke(msgs), 72)
+    except Exception as exc:
+        raise programs.ExperimentError(model_failure(exc)) from None
+    content = getattr(result, "content", None)
+    if not isinstance(content, str) or not content.strip():
+        raise programs.ExperimentError("模型未返回可用正文，请检查输出长度与推理设置。")
+    usage = getattr(result, "usage_metadata", None)
+    # WorkSwarm returns a Pydantic UsageMetadata. Some adapters return a dict.
+    tokens = (
+        usage.get("total_tokens")
+        if isinstance(usage, dict)
+        else getattr(usage, "total_tokens", None)
+    )
+    if type(tokens) is not int or tokens <= 0:
+        tokens = None
+    return dict(content=content, tokens=tokens)
+
+
 async def run(kind, payload, model, emit, stop):
+    try:
+        return await run_job(kind, payload, model, emit, stop)
+    except programs.ExperimentError:
+        raise
+    except TimeoutError:
+        raise programs.ExperimentError("等待 sdresearch 响应超时，请在工具与资源中重新自检。") from None
+    except (OSError, ValueError, KeyError, ImportError) as exc:
+        raise programs.ExperimentError(
+            f"sdresearch 通信异常（{type(exc).__name__}），请在工具与资源中重新自检。"
+        ) from None
+
+
+async def run_job(kind, payload, model, emit, stop):
     async with transport(kind, payload) as rpc:
         key = (await submit(rpc, kind, payload))["job"]
         replies = {}
@@ -141,11 +170,7 @@ async def run(kind, payload, model, emit, stop):
         calls = 0
 
         async def answer(ref, msgs):
-            if model is None:
-                raise RuntimeError("Model not authorized")
-            result = await asyncio.wait_for(model.invoke(msgs), 72)
-            usage = getattr(result, "usage_metadata", None) or {}
-            return ref, dict(content=result.content, tokens=usage.get("total_tokens"))
+            return ref, await model_answer(model, msgs)
 
         try:
             while True:
@@ -167,7 +192,7 @@ async def run(kind, payload, model, emit, stop):
                     else payload["plan"]["rounds"]
                 )
                 if calls > cap:
-                    raise RuntimeError("Model budget exceeded")
+                    raise programs.ExperimentError(f"本轮已达 {cap} 次模型请求上限，未提交额外请求。")
                 replies = {}
                 if asks and not stop.is_set():
                     tasks = [asyncio.create_task(answer(k, v)) for k, v in asks.items()]

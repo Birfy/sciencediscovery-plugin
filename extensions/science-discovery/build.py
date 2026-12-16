@@ -26,23 +26,28 @@ with zipfile.ZipFile(out, "w") as z:
             for part in rel.parts
         ):
             continue
-        if not path.is_file() or path.suffix not in {
-            ".json",
-            ".py",
-            ".png",
-            ".js",
-            ".css",
-            ".svg",
-            ".md",
-            ".agentdescent",
-            "",
-        }:
+        if not path.is_file() or (
+            rel.as_posix() != "plugins/research/runtime-requirements.txt"
+            and path.suffix
+            not in {
+                ".json",
+                ".py",
+                ".png",
+                ".js",
+                ".css",
+                ".svg",
+                ".md",
+                ".agentdescent",
+                "",
+            }
+        ):
             continue
         if not path.resolve().is_relative_to(src) or path.is_symlink():
             raise ValueError(rel)
         source = (
-            src / "plugins/research/setup_sd.py"
-            if rel.as_posix() == "plugins/brand/setup_sd.py"
+            src / "plugins/research" / path.name
+            if rel.as_posix()
+            in ("plugins/brand/setup_sd.py", "plugins/brand/runtime_env.py")
             else path
         )
         content = source.read_bytes()

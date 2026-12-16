@@ -259,9 +259,18 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.snap.exists)
 
     async def test_direct(self):
-        self.turn["user_query"] = "直接运行本地压缩示例"
+        self.turn["user_query"] = "直接运行本地压缩，使用 data.txt"
+        self.ops.session = NS(
+            read_file=AsyncMock(
+                return_value={"file": {"content": Path(__file__).read_text()}}
+            )
+        )
         a = await self.call(
-            "create_evolve_run", statement="无损压缩", local=True, expansions=2
+            "create_evolve_run",
+            statement="无损压缩",
+            local=True,
+            expansions=2,
+            samplePath="data.txt",
         )
         self.assertEqual(a["status"], "queued")
         self.assertEqual((await self.call("get_evolve_run"))["runId"], a["runId"])

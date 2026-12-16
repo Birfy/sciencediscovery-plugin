@@ -1,6 +1,7 @@
 import asyncio, json, os, sys, threading, unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import AsyncMock
+from types import SimpleNamespace as NS
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from package.plugins.research import codec, experiment as ex
@@ -8,10 +9,17 @@ from package.plugins.research import codec, experiment as ex
 
 class Compression(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.ops = NS(
+            session=NS(
+                read_file=AsyncMock(
+                    return_value={"file": {"content": Path(codec.__file__).read_text()}}
+                )
+            )
+        )
         self.s = dict(mode="off", active=0, branches=[dict(name="Q", notes=[])])
 
     async def send(self, q):
-        return await ex.message(self.s, q, [], None)
+        return await ex.message(self.s, q, [], self.ops)
 
     def test_roundtrip(self):
         for algo in ("zlib", "bz2", "lzma"):
@@ -30,6 +38,11 @@ class Compression(unittest.IsolatedAsyncioTestCase):
         d = self.s["design"]
         self.assertEqual(d["step"], 1)
         await self.send("确认，继续")
+        self.assertEqual(d["step"], 1)
+        self.assertNotIn("probe", d)
+        self.assertIn("样本", d["error"])
+        await self.send("样本：codec.txt")
+        await self.send("确认，继续")
         self.assertEqual(d["step"], 2)
         await self.send("确认检查点 1/4，继续。")
         self.assertEqual(d["step"], 2)
@@ -43,7 +56,12 @@ class Compression(unittest.IsolatedAsyncioTestCase):
         async def notify(n):
             updates.append(n["index"])
 
-        job = await ex.execute(d, codec.corpus(), notify, threading.Event())
+        job = await ex.execute(
+            d,
+            codec.corpus(Path(codec.__file__).read_bytes()),
+            notify,
+            threading.Event(),
+        )
         self.assertEqual(updates, [0, 1, 2, 3])
         self.assertEqual(job["calls"], 0)
         ex.save(self.s, d, job)
@@ -59,10 +77,16 @@ class Compression(unittest.IsolatedAsyncioTestCase):
         d = self.s["design"]
         self.assertTrue(d["auto"])
         self.assertEqual(d["algorithm"], "openevolve")
-        d.update(local=True)
+        d.update(local=True, input="codec.txt")
         for _ in range(3):
-            await ex.forward(d, None)
-        job = codec.search(d, codec.corpus(), None, lambda n: None, threading.Event())
+            await ex.forward(d, self.ops)
+        job = codec.search(
+            d,
+            codec.corpus(Path(codec.__file__).read_bytes()),
+            None,
+            lambda n: None,
+            threading.Event(),
+        )
         self.assertEqual(job["holdout"]["count"], 2)
         self.assertLess(job["holdout"]["size"], job["reference"]["size"])
         with self.assertRaises(ValueError):

@@ -39,12 +39,13 @@ SPECS = {
         [],
     ),
     "create_evolve_run": (
-        "Create a real Evolve run in this session. Supply statement for lossless byte compression or text improvement, or manifestPath for an existing workspace experiment JSON. Use local=true only if the user explicitly requests offline parameter search. Otherwise use the session model. Return the runId and actual status. Approval takes place in chat, do not poll.",
+        "Create a real Evolve run in this session. Use manifestPath for a general workspace experiment JSON. For lossless compression supply statement and samplePath to a real project file. For text supply the actual text and rubric. No synthetic data. Use local=true only if the user explicitly requests offline parameter search. Otherwise use the session model. Return the runId and actual status. Approval takes place in chat, do not poll.",
         {
             "statement": string(1800),
             "algorithm": {"type": "string", "enum": ["puct", "openevolve"]},
             "expansions": {"type": "integer", "minimum": 1, "maximum": 12},
             "manifestPath": string(260),
+            "samplePath": string(260),
             "startingPointText": string(1800),
             "rubric": string(480),
             "local": {"type": "boolean"},
@@ -159,6 +160,8 @@ def study(s, requested=None):
         phase=r.get("phase"),
         nodes=len(r["nodes"]),
         findings=findings[:10],
+        scoreSource="模型评审，须另行实验验证",
+        modelCalls=r.get("calls"),
         version=r.get("version"),
         reason=r.get("reason"),
     )
@@ -310,6 +313,9 @@ async def invoke(host, ops, name, args):
     if name == "create_evolve_run":
         path = args.get("manifestPath", "").strip()
         statement = args.get("statement", "").strip()
+        sample = args.get("samplePath", "").strip()
+        if path and sample:
+            return dict(error="通用实验请在评估器中处理数据，不可同时传入 samplePath。")
         alg = args.get("algorithm", "puct")
         if not (path or statement) or alg not in ("puct", "openevolve"):
             return dict(error="需要 statement 或项目内 manifestPath，以及受支持的算法")
@@ -347,6 +353,9 @@ async def invoke(host, ops, name, args):
                 return dict(error="扩展预算超限，请查询 get_evolve_budget")
             d.update(algorithm=alg, rounds=rounds)
             if d["kind"] == "codec":
+                if sample:
+                    d["input"] = sample
+                    d.pop("probe", None)
                 requested_local = args.get("local", d.get("local", False)) is True
                 d["local"] = (
                     requested_local
@@ -395,7 +404,7 @@ async def invoke(host, ops, name, args):
         r = ideas.start(plan, await assist.session_model(ops))
         if args.get("materials"):
             r["materials"] = json.dumps(
-                dict(context=json.loads(r["materials"]), evidence=args["materials"]),
+                dict(**json.loads(r["materials"]), evidence=args["materials"]),
                 ensure_ascii=False,
             )
         b["research"] = r

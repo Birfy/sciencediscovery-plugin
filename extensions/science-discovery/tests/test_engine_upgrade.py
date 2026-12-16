@@ -4,6 +4,7 @@ import sys
 import unittest
 from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace as NS
 from unittest.mock import AsyncMock, patch
 
 base = Path(__file__).resolve().parents[1]
@@ -27,7 +28,15 @@ class Upgrade(unittest.IsolatedAsyncioTestCase):
         await experiment.message(state, "确认", [], None)
         self.assertEqual(state["design"]["step"], 1)
         await experiment.message(state, "改成 6 次扩展", [], None)
-        await experiment.message(state, "确认", [], None)
+        await experiment.message(state, "样本：notes.md", [], None)
+        ops = NS(
+            session=NS(
+                read_file=AsyncMock(
+                    return_value={"file": {"content": (base / "README.md").read_text()}}
+                )
+            )
+        )
+        await experiment.message(state, "确认", [], ops)
         self.assertEqual(state["design"]["step"], 2)
         self.assertEqual(state["design"]["rounds"], 6)
 

@@ -61,6 +61,7 @@ class Brand:
         return replace(reply, decision="replace", payload=data)
 
     async def on_chat(self, event, ops, next_handler):
+        setup_sd.activate()
         req = event.event_input
         reply = await next_handler(event)
         params = dict(reply.params if reply.params is not None else req.params)

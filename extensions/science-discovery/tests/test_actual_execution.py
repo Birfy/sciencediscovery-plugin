@@ -27,7 +27,11 @@ class StrictSearch(unittest.TestCase):
         )
         self.assertFalse(plan["local"])
         plan.update(
-            rounds=2, model="test", probe=codec.probe(codec.corpus(), plan["base"])
+            rounds=2,
+            model="test",
+            probe=codec.probe(
+                codec.corpus(Path(codec.__file__).read_bytes()), plan["base"]
+            ),
         )
         return plan
 
@@ -39,7 +43,7 @@ class StrictSearch(unittest.TestCase):
                     with self.assertRaisesRegex(programs.ExperimentError, "未用预设"):
                         codec.search(
                             self.plan(algo),
-                            codec.corpus(),
+                            codec.corpus(Path(codec.__file__).read_bytes()),
                             lambda _: reply,
                             nodes.append,
                             threading.Event(),
@@ -50,7 +54,7 @@ class StrictSearch(unittest.TestCase):
         with self.assertRaises(programs.ExperimentError):
             codec.search(
                 self.plan("puct"),
-                codec.corpus(),
+                codec.corpus(Path(codec.__file__).read_bytes()),
                 None,
                 lambda _: None,
                 threading.Event(),
@@ -61,7 +65,7 @@ class StrictSearch(unittest.TestCase):
         with self.assertRaisesRegex(programs.ExperimentError, "重复"):
             codec.search(
                 self.plan("puct"),
-                codec.corpus(),
+                codec.corpus(Path(codec.__file__).read_bytes()),
                 lambda _: ["bz2", 5, "raw"],
                 nodes.append,
                 threading.Event(),

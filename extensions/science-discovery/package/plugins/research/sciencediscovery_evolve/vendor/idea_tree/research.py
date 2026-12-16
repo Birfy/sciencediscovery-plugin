@@ -110,6 +110,12 @@ def validate_result(role: str, value: Any, assessor_roles: set[str]) -> dict:
             for key in ('basedOnCandidateIds', 'addressesInsightIds'):
                 if key in item and (not isinstance(item[key], list) or not all(isinstance(identifier, str) for identifier in item[key])):
                     raise ValueError(f'{key} must be an array of ids')
+            # New directions have no prior weakness to address. Some providers
+            # serialize absent optional fields as blank strings. Keep exploit strict.
+            if item.get('explorationType') == 'explore':
+                for key in ('targetedWeakness', 'expectedImprovement', 'newRisk'):
+                    if isinstance(item.get(key), str) and not item[key].strip():
+                        item.pop(key)
             if item.get('targetedWeakness') is not None:
                 text(item['targetedWeakness'], 'targetedWeakness', 2000)
             for key in ('expectedImprovement', 'newRisk', 'rationale'):

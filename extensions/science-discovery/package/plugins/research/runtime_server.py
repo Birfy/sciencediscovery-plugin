@@ -105,7 +105,10 @@ def launch(ticket, kind):
 async def engine_status(algorithm: str = "puct") -> dict[str, Any]:
     """Check the selected engine before authorizing an experiment. No job is created."""
     try:
-        await asyncio.to_thread(engines.load, algorithm)
+        if algorithm == "idea-tree":
+            ideas.effective_settings(ideas.config({}))
+        else:
+            await asyncio.to_thread(engines.load, algorithm)
     except ModuleNotFoundError as exc:
         return dict(version=engines.VERSION, error=engines.diagnosis(exc))
     return dict(version=engines.VERSION, algorithm=algorithm, ready=True)

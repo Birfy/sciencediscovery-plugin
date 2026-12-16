@@ -63,6 +63,18 @@ def summary(d):
     job = d.get("job") or {}
     result = dict(
         runId=d["id"],
+        kind=d.get("kind"),
+        input=d.get("input"),
+        needsInput=bool(
+            d.get("kind") == "codec"
+            and not d.get("input")
+            and d.get("status") == "design"
+        ),
+        evidence={"codec": "字节测量", "program": "项目评估器", "text": "模型盲评"}.get(
+            d.get("kind")
+        )
+        if d.get("status") == "done"
+        else None,
         statement=d["objective"],
         status=d["status"],
         step=d["step"],
@@ -81,12 +93,22 @@ def summary(d):
         requiresConfirmation=d.get("status") == "design",
         local=d.get("local", False),
     )
+    if d.get("kind") == "program" and d["status"] == "done" and job.get("test"):
+        result["holdout"] = dict(
+            metric=job["metric"],
+            direction=job["direction"],
+            baseline=job["test"][0],
+            winner=job["test"][1],
+        )
+        result["files"] = job.get("files")
     if job.get("id") and job["id"] != d["id"]:
         result["jobId"] = job["id"]
     if d.get("kind") == "codec" and d["status"] == "done" and job.get("holdout"):
         test = job["holdout"]
         if test.get("raw") and "size" in test:
             result["holdout"] = dict(
+                sampleSHA256=(job.get("probe") or {}).get("sha"),
+                baselineBytes=(job.get("reference") or {}).get("size"),
                 originalBytes=test["raw"],
                 compressedBytes=test["size"],
                 ratio=test["size"] / test["raw"],
@@ -120,6 +142,9 @@ def create(s, q, flags=None):
         history=[],
     )
     if k == "codec":
+        sample = re.search(r"(?:^|\s)样本[：:]\s*([^\n]+)$", q)
+        if sample:
+            d["input"] = sample[1].strip()
         d["local"] = "本地搜索" in q and not re.search(
             r"不要(?:用)?本地|不用本地|禁用本地|禁止本地|别用本地", q
         )
@@ -162,7 +187,7 @@ def migrate(s):
 
 async def samples(ops, d):
     if not d.get("input"):
-        return codec.corpus()
+        raise programs.ExperimentError("缺少样本。请发送「样本：项目内文件路径」。")
     from pathlib import PurePosixPath
 
     path = PurePosixPath(d["input"])
@@ -216,7 +241,7 @@ async def forward(d, ops):
                 )
             except Exception:
                 d["error"] = (
-                    "无法试跑。请在对话中指定项目内 1–500 KB 的 UTF-8 文件，或发送「使用示例」。"
+                    "无法试跑。请发送「样本：文件路径」指定项目内 1024–500000 字节的 UTF-8 文件。"
                 )
                 return
         elif not d.get("seed"):
@@ -406,8 +431,10 @@ async def message(s, q, skills, ops):
                 d.pop("model", None)
             elif "本地搜索" in q:
                 d.update(local=True, model="本地参数搜索")
-            if "样本：" in q or q == "使用示例":
-                d["input"] = q.partition("样本：")[2].strip()
+            sample = re.search(r"(?:^|\s)样本[：:]\s*([^\n]+)$", q)
+            if sample:
+                d["input"] = sample[1].strip()
+                d.pop("probe", None)
                 d.update(step=1, history=[])
             m2 = re.search(r"(?:基线|起点)[ ：:]*(zlib|bz2|lzma)[ ：:]*(\d)", q, re.I)
             if m2:
@@ -429,7 +456,7 @@ async def message(s, q, skills, ops):
 def describe(d):
     k = d["kind"]
     if not d["step"]:
-        return "请直接在主对话输入任务，例如「优化一下压缩算法」。"
+        return "请在主对话说明优化目标和指标，或发送「实验清单：项目相对路径」。"
     if d["status"] == "unsupported":
         return (
             d.get("error")
@@ -445,9 +472,11 @@ def describe(d):
         return programs.describe(d)
     if d["step"] == 1:
         if k == "codec":
+            if not d.get("input"):
+                return "等待项目数据。请发送「样本：文件路径」指定 UTF-8 文件。要优化自定义程序，请发送「实验清单：文件路径」。"
             return (
                 f"逐字节还原输入，在无损前提下最小化压缩字节数。起点为 {codec.label(d['base'])}。在 zlib、bz2、lzma 及可逆预处理间搜索。样本为"
-                + (d.get("input") or "内置合成记录，未读取你的文件")
+                + d["input"]
                 + "。"
             )
         return (
@@ -515,7 +544,7 @@ def save(s, d, job):
         )
 
     else:
-        result = f"盲评完成，优选得分 {winner['score']:.3f}。"
+        result = f"模型盲评完成，优选得分 {winner['score']:.3f}。"
         if d["kind"] == "program":
             a, z = job["test"]
             result = f"测试分片 · {d['metric']} 基线 {a:.6g} → 优选 {z:.6g}（{'越低越好' if d['direction'] == 'minimize' else '越高越好'}）。复评分最高为 #{job['winner']}。"
@@ -579,7 +608,7 @@ def save(s, d, job):
         v["judgment"]["nodes"] = [
             {k: v for k, v in x.items() if k != "text"} for x in job["nodes"]
         ]
-        v["judgment"]["sample"] = d.get("input") or "内置样例"
+        v["judgment"]["sample"] = d.get("input") or "文本盲评"
         d.update(result=result, status="done", version=v["id"], progress=[], job=job)
         s["experiments"] = (s.get("experiments", []) + [job])[-4:]
     finally:

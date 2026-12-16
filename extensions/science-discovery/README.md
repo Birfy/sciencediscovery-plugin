@@ -10,14 +10,21 @@ WorkSwarm 0.2.11.beta1 的系统插件，包 ID 为 `science.discovery.native`�
 python3 build.py
 ```
 
-生成的 `ScienceDiscovery-0.9.24.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
+生成的 `ScienceDiscovery-0.9.29.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
 
 ```text
-/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.24.zip"
+/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.29.zip"
 /extension query science.discovery.native
 ```
 
 详细用法、权限和功能限制见[安装包说明](package/README.md)。[项目示例](examples/project/)包含基线、评估脚本和清单。普通文件卡仍使用宿主预览，在插件回复下点击「用 SD 预览」打开支持的结构，已有文件可发送 `预览文件：outputs/1CRN.pdb`。
+
+## 首次启动和实测
+
+打开桌面端或进入主会话，插件会试载三个 MCP 服务。缺少依赖时，插件在用户目录创建专用虚拟环境并从 PyPI 安装经过哈希校验的依赖。三个服务都可以使用专用环境，文献服务也无需向宿主 Python 手动安装 mcp。详细要求见安装包说明的「后端环境与自检」。在「科研笔记 → 工具与资源 → 后端自检」查看连接、运行环境和引擎。自检不调用模型，实验仍需在会话中确认。手动停用的服务会保持停用。
+
+- 运行 PUCT 时可以给出项目清单，例如 `/evolve-design --algorithm puct experiment.json`。自定义代码须先审查并通过隔离执行检查。无损压缩任务需要提供真实的项目文本文件，例如在主会话发送「样本：README.md」。
+- 发送 `/idea-tree 如何检验历史行长对预测下一行长度的影响？`，加入材料并确认启动。树上分数来自模型评审。请用项目评估器另行检验假设。
 
 ## 验证
 
@@ -28,7 +35,7 @@ python3 build.py
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install mcp==1.30.0 fastapi==0.168.1 websockets==15.0.1
-.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.24.zip
+.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.29.zip
 ```
 
 完整测试还需 WorkSwarm 0.2.11.beta1 开发环境，确保当前 Python 可以导入该版本的 `jiuwenswarm`、`openjiuwen` 等依赖。测试使用模拟模型响应。项目程序运行需可用的隔离后端。

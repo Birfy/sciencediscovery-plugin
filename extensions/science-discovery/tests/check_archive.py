@@ -37,7 +37,9 @@ async def check():
                 local=local,
                 rounds=6,
                 model="fixture",
-                probe=codec.probe(codec.corpus(), plan["base"]),
+                probe=codec.probe(
+                    codec.corpus(Path(codec.__file__).read_bytes()), plan["base"]
+                ),
             )
             progress = []
 
@@ -45,7 +47,11 @@ async def check():
                 progress.append(node["index"])
 
             job = await experiment.execute(
-                plan, codec.corpus(), emit, threading.Event(), model=Model()
+                plan,
+                codec.corpus(Path(codec.__file__).read_bytes()),
+                emit,
+                threading.Event(),
+                model=Model(),
             )
             assert job["method"] == algo and job["winner"] in progress
             assert len(progress) == 7 and len(job["nodes"]) == 7, progress

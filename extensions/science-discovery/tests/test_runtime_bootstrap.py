@@ -1,0 +1,263 @@
+"""Regression cases for clean startup, package isolation and measured inputs."""
+
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import AsyncMock, patch
+from contextlib import asynccontextmanager
+
+base = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(base))
+from package.plugins.research import (
+    runtime_env as env,
+    setup_sd as sd,
+    experiment,
+    programs,
+    codec,
+)
+from package.plugins.research.sciencediscovery_evolve.vendor.idea_tree.research import (
+    validate_result,
+)
+
+
+class Installation(unittest.TestCase):
+    def test_existing_runtime_needs_no_install(self):
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(env, "works", return_value=True),
+            patch.object(env, "run") as run,
+        ):
+            self.assertEqual(env.prepare(Path(root)), "host")
+            run.assert_not_called()
+
+    def test_missing_runtime_only_installs_private_wheels(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = env.directory(Path(root), sys.executable)
+            directory.mkdir(parents=True)
+            with (
+                patch.object(env, "works", side_effect=[False, True, True]),
+                patch.object(env, "run", return_value=True) as run,
+            ):
+                self.assertEqual(env.prepare(Path(root)), "private")
+                self.assertEqual(env.prepare(Path(root)), "private")
+                installs = [
+                    x.args[0] for x in run.call_args_list if "install" in x.args[0]
+                ]
+                self.assertEqual(len(installs), 1)
+                self.assertEqual(installs[0][0], str(env.interpreter(directory)))
+                for flag in ("--require-hashes", "--only-binary=:all:", "--isolated"):
+                    self.assertIn(flag, installs[0])
+
+    def test_failed_install_never_marks_ready(self):
+        with tempfile.TemporaryDirectory() as root:
+            directory = env.directory(Path(root), sys.executable)
+            directory.mkdir(parents=True)
+            with (
+                patch.object(env, "works", return_value=False),
+                patch.object(env, "run", side_effect=[True, True, True, False]),
+            ):
+                with self.assertRaisesRegex(RuntimeError, "wheels"):
+                    env.prepare(Path(root))
+            self.assertFalse((directory / ".verified").exists())
+
+    def test_blank_weakness_only_for_exploration(self):
+        item = dict(
+            parentId="ROOT",
+            hypothesis="H",
+            targetedWeakness="",
+            explorationType="explore",
+        )
+        result = validate_result(
+            "ideate", dict(reason="first", candidates=[item]), set()
+        )
+        self.assertNotIn("targetedWeakness", result["candidates"][0])
+        with self.assertRaises(ValueError):
+            validate_result(
+                "ideate",
+                dict(
+                    reason="next",
+                    candidates=[
+                        dict(item, explorationType="exploit", targetedWeakness="")
+                    ],
+                ),
+                set(),
+            )
+
+
+class Bootstrap(unittest.IsolatedAsyncioTestCase):
+    async def test_check_runs_all_engines_but_no_experiment(self):
+        calls = []
+
+        async def rpc(method, args):
+            if method == "mcp_app.list_tools":
+                return dict(
+                    tools=[
+                        dict(name=n)
+                        for n in (
+                            "engine_status",
+                            "evolve_run",
+                            "idea_tree_run",
+                            "task_step",
+                            "memory_graph",
+                            "python_run",
+                            "evolve_probe",
+                        )
+                    ]
+                )
+            self.assertEqual(args["tool"], "engine_status")
+            name = args["arguments"]["algorithm"]
+            calls.append(name)
+            version = json.loads((sd.PACKAGE / "manifest.json").read_text())["package"][
+                "version"
+            ]
+            return dict(
+                structuredContent=dict(algorithm=name, ready=True, version=version)
+            )
+
+        self.assertIn("就绪", await sd.health(rpc, "sdresearch"))
+        self.assertEqual(calls, ["puct", "openevolve", "idea-tree"])
+
+    async def test_old_health_cannot_mask_live_failure(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(sd, "STAMP", Path(tmp) / "status.json"),
+            patch.object(sd, "STATE_DIR", Path(tmp)),
+        ):
+            sd.publish(dict(runtime="host", sdresearch="connected", failed=[]))
+            with (
+                patch.object(
+                    sd.runtime_env, "prepare", side_effect=RuntimeError("wheels")
+                ),
+                patch.object(sd, "import_resources", AsyncMock()) as start,
+            ):
+                await sd.provision()
+                self.assertEqual(sd.report()["failed"], ["runtime"])
+                self.assertNotIn("sdresearch", sd.report())
+                start.assert_not_awaited()
+
+    async def test_disabled_never_reconnected(self):
+        async def rpc(method, args):
+            if method == "mcp.list":
+                return dict(items=[dict(name="sdresearch", enabled=False)])
+            self.assertEqual(method, "mcp.show")
+            return dict(item=dict(enabled=False, connection_state="disconnected"))
+
+        self.assertFalse(await sd.ready_server(rpc, "sdresearch", provision=True))
+
+    async def test_stale_worker_checked_before_submission(self):
+        @asynccontextmanager
+        async def fresh():
+            yield "current"
+
+        with (
+            patch.object(
+                sd,
+                "check_tools",
+                AsyncMock(side_effect=[sd.StaleWorker("old"), "verified"]),
+            ),
+            patch.object(sd, "ready_server", AsyncMock(return_value=True)),
+            patch.object(sd, "fresh_research", fresh),
+        ):
+            self.assertIn("verified", await sd.health("old", "sdresearch"))
+
+    async def test_no_project_data_no_score(self):
+        s = dict(active=0, mode="off", branches=[dict(name="q", notes=[])])
+        d = experiment.create(s, "无损压缩")
+        with self.assertRaises(programs.ExperimentError):
+            await experiment.samples(None, d)
+        await experiment.forward(d, None)
+        self.assertTrue(experiment.summary(d)["needsInput"])
+        self.assertNotIn("probe", d)
+        self.assertNotIn("versions", s)
+        with self.assertRaises(ValueError):
+            codec.corpus(None)
+
+    async def test_custom_script_result_reports_real_holdout(self):
+        s = dict(active=0, mode="off", branches=[dict(name="q", notes=[])])
+        d = experiment.create(s, "experiment.json")
+        d.update(
+            kind="program",
+            status="done",
+            input="experiment.json",
+            job=dict(
+                nodes=[{}, {}],
+                test=[2.5, 2.7],
+                metric="mae",
+                direction="minimize",
+                files={"a.py": "sha"},
+            ),
+        )
+        summary = experiment.summary(d)
+        self.assertEqual(
+            summary["holdout"],
+            dict(metric="mae", direction="minimize", baseline=2.5, winner=2.7),
+        )
+        self.assertEqual(summary["files"], {"a.py": "sha"})
+
+
+class WorkerDiagnostics(unittest.IsolatedAsyncioTestCase):
+    async def test_timeout_identifies_model_not_gateway(self):
+        from package.plugins.research import runtime_client as rt
+
+        model = AsyncMock()
+        model.invoke.side_effect = TimeoutError("do not echo provider data")
+        with self.assertRaisesRegex(programs.ExperimentError, "模型回复超时") as err:
+            await rt.model_answer(model, [])
+        self.assertNotIn("provider", str(err.exception))
+
+    async def test_wrapped_provider_status_never_exposes_body(self):
+        from package.plugins.research import runtime_client as rt
+
+        err = RuntimeError("private message")
+        err.__cause__ = RuntimeError("private url")
+        err.__cause__.status_code = 429
+        self.assertIn("429", rt.model_failure(err))
+        self.assertNotIn("private", rt.model_failure(err))
+        err.__cause__.status_code = 401
+        self.assertIn("鉴权", rt.model_failure(err))
+
+    async def test_empty_model_output_has_no_fallback(self):
+        from package.plugins.research import runtime_client as rt
+
+        model = AsyncMock()
+        model.invoke.return_value.content = " "
+        with self.assertRaisesRegex(programs.ExperimentError, "正文"):
+            await rt.model_answer(model, [])
+
+    async def test_only_older_plugin_workers_are_migrated(self):
+        root = Path("/tmp/science.discovery.native")
+        script = root / "0.9.27/plugins/research/literature/server.py"
+        with patch.object(sd, "SCRIPT", script):
+            for version, allowed in (("0.9.25", True), ("0.9.26", True),
+                                     ("0.9.27", False), ("0.9.28", False),
+                                     ("0.9.02", False), ("other", False)):
+                args = ["-I", str(script).replace("0.9.27", version)]
+                entry = dict(transport="stdio", command=sys.executable, args=args)
+                self.assertEqual(sd.owned_prior(entry), allowed)
+
+    async def test_host_usage_object_and_dict(self):
+        from types import SimpleNamespace
+        from package.plugins.research import runtime_client as rt
+        from openjiuwen.core.foundation.llm.schema.message import UsageMetadata
+
+        for usage in (UsageMetadata(total_tokens=56), {"total_tokens": 56}, None):
+            model = AsyncMock()
+            model.invoke.return_value = SimpleNamespace(content="{}", usage_metadata=usage)
+            self.assertEqual(
+                await rt.model_answer(model, []),
+                {"content": "{}", "tokens": 56 if usage else None},
+            )
+
+    def test_concurrent_failure_uses_failed_role_not_last_activity(self):
+        from package.plugins.research import ideas
+
+        recent = [
+            dict(role="design", status="failed", nodeId="2", error="PRIVATE"),
+            dict(role="aggregate", status="completed", nodeId="3"),
+        ]
+        note = ideas.interruption("aggregate", recent)
+        self.assertIn("节点 2 研究设计", note)
+        self.assertNotIn("综合评估", note)
+        self.assertNotIn("PRIVATE", note)

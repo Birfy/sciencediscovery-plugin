@@ -1,30 +1,17 @@
 """SD measurement domain for bounded, executable lossless codecs. No eval or shell."""
 
-import bz2, zlib, lzma, json, hashlib, random, tempfile, uuid, threading
+import bz2, zlib, lzma, json, hashlib, tempfile, threading
 from pathlib import Path
 from . import lab
 
 BASE = ("zlib", 6, "raw")
 
 
-def corpus(data=None):
-    if data is not None:
-        if not 1024 <= len(data) <= 500000:
-            raise ValueError("size")
-        return [data[len(data) * i // 8 : len(data) * (i + 1) // 8] for i in range(8)]
-    parts = []
-    for i in range(8):
-        rng = random.Random(31017 + i)
-        blocks = [
-            f'{{"station":{j % 19},"time":{j + i * 300},"temperature":{rng.randrange(150, 335) / 10},"unit":"C"}}\n'
-            for j in range(260)
-        ]
-        parts.append(
-            "".join(blocks).encode()
-            + bytes((j // (2 + i)) % 256 for j in range(5000))
-            + rng.randbytes(400)
-        )
-    return parts
+def corpus(data):
+    """Split only the project bytes selected by the user. Never invent missing input."""
+    if not isinstance(data, bytes) or not 1024 <= len(data) <= 500000:
+        raise ValueError("size")
+    return [data[len(data) * i // 8 : len(data) * (i + 1) // 8] for i in range(8)]
 
 
 def valid(c):
