@@ -44,7 +44,6 @@ def archive(state, token):
         messages=[],
         workspaceProvenance=[],
         runs=[],
-        trajectory=[],
         runEvents=[],
     )
     files["records.json"] = encode(dict(sessions=[session], artifacts=[]))
@@ -73,9 +72,9 @@ def archive(state, token):
         createdAt=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.36",
+            version="0.9.38",
             plugin="science.discovery.native",
-            pluginVersion="0.9.36",
+            pluginVersion="0.9.38",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

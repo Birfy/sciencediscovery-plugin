@@ -169,6 +169,25 @@ class WorkspaceSamples(unittest.IsolatedAsyncioTestCase):
         self.ops.session_context.session_id = "other"
         self.assertIsNone(await output_files.read(self.ops, self.filename))
 
+    def test_program_invocation_is_not_a_preview(self):
+        message = "`python3 work/check.py` 写入 `outputs/test results.csv`，详见 `work/check.py`"
+        self.assertEqual(
+            output_files.references(message), ["outputs/test results.csv", "work/check.py"]
+        )
+        self.assertEqual(
+            output_files.display_entries({"cmd": "python3 work/check.py", "path": "work/check.py"}),
+            {"path": "work/check.py"},
+        )
+        self.assertEqual(output_files.references("`cat study.csv`"), ["cat study.csv"])
+
+    async def test_export_distinguishes_branches_from_nodes(self):
+        from package.plugins.research import diagram
+
+        state = dict(active=0, branches=[dict(name="Q", research=dict(nodes=[{}, {}, {}]))])
+        with patch.object(diagram, "publish_html", new_callable=AsyncMock) as publish:
+            await diagram.export_page(self.ops, state, "test")
+            self.assertIn("1 个分支　·　3 个研究树节点", publish.await_args.args[1])
+
     async def test_normalize_command_references(self):
         refs = output_files.references(f"`样本：{self.filename}` 或 `{self.filename}`")
         self.assertEqual(

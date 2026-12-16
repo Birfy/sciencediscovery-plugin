@@ -42,6 +42,11 @@ class LabTests(unittest.TestCase):
         self.assertFalse(lab.restore(s, 4))
         with tarfile.open(fileobj=io.BytesIO(evidence.archive(s, "id"))) as tar:
             m = json.load(tar.extractfile("manifest.json"))
+            # The SD importer validates any present trajectory as a structured
+            # index. An evidence-only export must omit it, even for zero runs.
+            records = json.load(tar.extractfile("records.json"))
+            self.assertNotIn("trajectory", records["sessions"][0])
+            self.assertEqual(records["sessions"][0]["runs"], [])
             for entry in m["inventory"]:
                 data = tar.extractfile(entry["path"]).read()
                 self.assertNotIn(b"private_status", data)
@@ -118,7 +123,7 @@ class LabTests(unittest.TestCase):
             self.assertIsNone(structures.selected(d, path.name))
 
     def test_manifest(self):
-        with zipfile.ZipFile(base / "ScienceDiscovery-0.9.36.zip") as z:
+        with zipfile.ZipFile(base / "ScienceDiscovery-0.9.38.zip") as z:
             self.assertIsNone(z.testzip())
             names = z.namelist()
             self.assertEqual(sum(f.endswith("/SKILL.md") for f in names), 17)

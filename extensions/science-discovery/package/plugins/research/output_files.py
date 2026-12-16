@@ -79,12 +79,24 @@ def reference_name(raw):
     return re.sub(r"^(?:样本|预览文件|分析文件)\s*[:：]\s*", "", raw.strip()).strip()
 
 
+def command_reference(raw):
+    # A backticked shell command is not a filename. Preserve spaces in true paths.
+    match = re.match(
+        r"^(?:python(?:[23](?:[.]\d+)?)?|pythonw|bash|sh|zsh|node|cat|head|tail|less|more|uv run)\s+",
+        raw,
+    )
+    if not match:
+        return False
+    arg = raw[match.end():]
+    return "/" in arg or arg.startswith("-") or arg.endswith((".py", ".sh", ".js"))
+
+
 def display_entries(entries):
     # Keep the original key so already-rendered action IDs remain usable.
     unique = {}
     for key, raw in entries.items():
         name = reference_name(raw)
-        if supported(name):
+        if supported(name) and not command_reference(name):
             unique.setdefault(name, key)
     return {key: name for name, key in unique.items()}
 
@@ -95,7 +107,7 @@ def references(text):
     return [
         reference_name(x)
         for x in re.findall(r"(?:`|\]\()([^`\n()]{1,400})(?:`|\))", text[:60000])
-        if supported(reference_name(x))
+        if supported(reference_name(x)) and not command_reference(reference_name(x))
     ][:8]
 
 

@@ -1043,12 +1043,17 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     card(*display) if display else text("请在阅读器中查看。")
                 )
             else:
+                filename = (
+                    "diff.txt"
+                    if mode == "diff"
+                    else (v.get("file") or "report.md").replace("\\", "/").split("/")[-1]
+                )
                 details.append(
                     Node(
                         "FilePreview",
                         {
                             "file": {
-                                "name": "diff.txt" if mode == "diff" else "report.md",
+                                "name": filename,
                                 "path": "version.txt",
                                 "content": clip(content),
                                 "mimeType": "text/plain",

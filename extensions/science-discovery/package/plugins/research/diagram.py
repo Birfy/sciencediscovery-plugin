@@ -136,6 +136,10 @@ async def export_page(ops, state, token):
     from base64 import b64encode
 
     raw = await asyncio.to_thread(evidence.archive, state, token)
+    nodes = sum(
+        len((branch.get("research") or {}).get("nodes", []))
+        for branch in state["branches"]
+    )
     payload = b64encode(raw).decode("ascii")
     link = (
         f'<a href="data:application/gzip;base64,{payload}" download="ScienceDiscovery.sdresearch">下载 .sdresearch</a>'
@@ -149,7 +153,7 @@ async def export_page(ops, state, token):
     h2{{font-size:21px;margin:6px 0}}small{{color:#6480ac}}p{{opacity:.76}}
     a{{display:inline-block;font-weight:600;background:#315ae8;color:white;border-radius:9px;padding:8px 18px;text-decoration:none;margin-top:12px}}</style>
     <small>ScienceDiscovery　/　研究包</small><h2>{escape(state["branches"][0]["name"])}</h2>
-    <div>{len(state["branches"])} 个节点　·　{len(state.get("versions", []))} 个版本　·　{len(raw) / 1024:.1f} KB</div>
+    <div>{len(state["branches"])} 个分支　·　{nodes} 个研究树节点　·　{len(state.get("versions", []))} 个版本　·　{len(raw) / 1024:.1f} KB</div>
     <p>包含本会话的研究树、证据、演化记录、成果正文及溯源。可能包含敏感内容，分享前请检查。未附加完整会话和项目原文件。</p>
     {link}</html>"""
     return await publish_html(ops, html)
