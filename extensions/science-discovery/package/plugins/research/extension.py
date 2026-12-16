@@ -998,9 +998,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 text(v["sha"]),
                 muted("前一份成果"),
                 text(v["previous"] or "首份成果"),
-                muted("当时授权的 MCP"),
+                muted("当时额外授权的 MCP 工具"),
                 text(v.get("mcp") or "无"),
-                muted("工具与返回内容摘要"),
+                muted("已调用工具与返回内容摘要"),
                 *(
                     [
                         text(x["name"] + " · " + (x["sha"] or "无文本"))
@@ -1008,7 +1008,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     ]
                     or [text("未记录工具调用")]
                 ),
-                muted("分支证据快照"),
+                muted("保存此版本时的分支证据"),
                 *[text(f"{i}　{x}") for i, x in enumerate(v["sources"], 1)],
                 *([] if v["sources"] else [muted("未记录证据")]),
                 *(
@@ -1140,7 +1140,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     )
                 )
         return panel(
-            section(f"成果版本　{len(versions)} / 32", export),
+            section(f"成果版本　{len(versions)} / {lab.VERSION_LIMIT}", export),
             card(
                 row(icon("file-text"), picker, wrap=True),
                 row(icon("git-branch"), muted("  ›  ".join(v["path"])), wrap=True),

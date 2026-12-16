@@ -8,6 +8,9 @@ from .puct import PuctTree
 from .archive import OpenEvolveArchive, Program
 
 
+VERSION_LIMIT = 64
+
+
 def digest(value):
     return sha256(value.encode()).hexdigest()
 
@@ -214,8 +217,7 @@ def save(state, turn, answer, model=None, trace=None, source=None, collect=True)
     if source:
         record["file"] = source
     versions.append(record)
-    if len(versions) > 64:
-        versions.pop(0)
+    del versions[:-VERSION_LIMIT]
     state.pop("version", None)
     if source or not collect:
         return
@@ -344,7 +346,7 @@ def restore(state, version_id):
         time=datetime.now(timezone.utc).isoformat(timespec="seconds"),
     )
     versions.append(item)
-    del versions[:-64]
+    del versions[:-VERSION_LIMIT]
     state.pop("version", None)
     state["detail"] = "trace"
     return True
