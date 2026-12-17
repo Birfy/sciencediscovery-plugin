@@ -1,3 +1,22 @@
+# ScienceDiscovery 0.9.55 结构阅读器验收
+
+插件 SHA-256 为 `c0454b600da0c69afb3b9305dfebef4b9c0ea2ef1ea107173a05b2ca9dbb9588`。原版与插件均读取同一份 RCSB 1UBQ.pdb，共 78,570 字节，SHA-256 为 `d4a6812d8951cf6594e6a0763f089e35f5a80b62acb3c117b2c5565228a7b161`。
+
+| 操作 | 原版 Desktop | WorkSwarm 0.2.11.beta1 Linux |
+|---|---|---|
+| 打开 | 原版 API 上传到新会话，工作区打开 1UBQ.pdb，Mol* 读出 660 原子 | 从扩展页覆盖安装，核对 224 个文件。原会话发送「预览文件：outputs/1UBQ.pdb」，点击「用 SD 预览」，显示 660 个原子 |
+| 单击、拖动和退出 | 单击从 203 × 127 展开到 1420 × 920，Esc 还原 | 0.9.54 单击无反应。0.9.55 拖动旋转，单击放大，Esc 退出后与先前旋转画面截图逐字节相同。还可点击「退出放大」。宿主右上角「放大」可将面板铺满窗口 |
+| 检查坐标 | 原文件第 101 号原子 | 悬停读出链 A、ILE 13、CG2 和 33.109, 36.381, 11.435 Å，逐列与 PDB 原文一致 |
+| 错误恢复 | 本轮未测 | 无坐标 PDB 显示错误且不留旧模型，重新选择 1CRN 后显示 327 个原子 |
+
+原版使用 44ce4080 的 Desktop 源码、Vite 和本地 API，在 Chromium 中操作。核对了 apps/desktop、packages、services 中的 2,365 个受版本管理文件。原版 Hyperbot 未配置，试发消息失败，截图保留该状态。文件上传和三维预览独立完成，本轮不计模型或 MCP 验收。
+
+插件无 WebGL 时使用兼容画布，支持球棍、球体和线框。插件仅能在阅读器内放大，整个面板的全屏由宿主控制。原版 Mol* 的序列、测量、晶胞等完整控制面板仍有差距。尚未在 macOS 和 Windows 复测。
+
+重启 Electron 后进入原会话，保留了「用 SD 预览」入口。再次点击后由 WebGL（SwiftShader 软件实现）打开同一文件，确认丝带、球棍两种画面、单击放大和 Esc 返回。不能据此推断物理 GPU 或 macOS 行为。158 项单元测试、双引擎离线归档和回放测试通过。归档测试使用插件自动准备的独立环境，宿主预检 Python 单独以 -I 运行时缺少 mcp。
+
+截图中 orig-compact 和 orig-full 来自原版，compact、hover、expanded、host-large、invalid、recovered 来自兼容渲染。restoredgl、gl-focus 和 gl-stick 来自重启后的 WebGL 路径。阅读器截图仅截取阅读器内容，排除宿主临时资源地址。
+
 # ScienceDiscovery 0.9.54 桌面验收
 
 在 Linux WorkSwarm 0.2.11.beta1 的 Electron 界面内上传系统扩展，逐个核对 224 个文件。未修改宿主。本次覆盖 Evolve 失败后对话、重试、真实运行和结果查询。未在 macOS、Windows 上重测。

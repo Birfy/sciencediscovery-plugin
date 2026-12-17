@@ -2,6 +2,10 @@
 
 [Desktop 功能对照与验收标准](PARITY.md) · [历次实测记录](VERIFICATION.md)
 
+## 查看结构
+
+主会话发送 `预览文件：outputs/1UBQ.pdb`（换成工作区里的实际路径），点击「用 SD 预览」。悬停查看原子坐标，拖动旋转，单击在阅读器内放大，Esc 返回。若要占满窗口，使用 WorkSwarm 面板右上角「放大」。无 WebGL 时自动使用兼容画布，无法显示丝带。可用 `python tests/check_reader.py ScienceDiscovery-0.9.55.zip /path/to/1UBQ.pdb` 在安装 Chromium 和 Python Playwright 的环境中复测兼容路径。
+
 ## 计算实验、画布与恢复
 
 在主会话发送「自动设计实验：计算目标与评估指标」或「自动验证节点 2」。后者只针对当前研究树的第 2 个节点。插件会调用一次会话模型准备自包含的 Python 基线和评估器。数据不足时应停止。点击「核对基线和评估器」审阅源码，检查样本构造、分片独立性、真值和评分方法。此步骤不执行代码。三步确认后才能搜索。可发送「2次扩展」调整模型生成预算。草案保留在会话中，原有清单模式仍支持自备数据与评估方法。自动生成的实验可能存在评价偏差，仅可据实际验证范围解释结果。
@@ -19,7 +23,7 @@ WorkSwarm 0.2.11.beta1 停用插件或上传新版时可能清除旧会话的扩
 
 macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh`。请用同一系统账户，确认没有实验正在执行，并在两次运行脚本前都彻底退出 WorkSwarm。
 
-1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.54`，可能包含本机研究资料，请妥善保管。
+1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.55`，可能包含本机研究资料，请妥善保管。
 2. 打开 WorkSwarm，直接安装新版 ZIP，先别在原会话发消息。彻底退出 WorkSwarm。
 3. 运行 `bash sd-state.sh restore`，再重启 WorkSwarm，回到原会话查询实验状态。脚本只补回缺失的文件，已有同名记录会跳过，不合并或覆盖。
 
@@ -39,10 +43,10 @@ macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh
 python3 build.py
 ```
 
-生成的 `ScienceDiscovery-0.9.54.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
+生成的 `ScienceDiscovery-0.9.55.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
 
 ```text
-/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.54.zip"
+/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.55.zip"
 /extension query science.discovery.native
 ```
 
@@ -64,7 +68,7 @@ python3 build.py
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install mcp==1.30.0 fastapi==0.168.1 websockets==15.0.1
-.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.54.zip
+.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.55.zip
 ```
 
 完整测试还需 WorkSwarm 0.2.11.beta1 开发环境，确保当前 Python 可以导入该版本的 `jiuwenswarm`、`openjiuwen` 等依赖。测试使用模拟模型响应。项目程序运行需可用的隔离后端。

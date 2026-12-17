@@ -1,6 +1,6 @@
 // Orthographic fallback for Electron sessions where the GPU cannot create a
 // WebGL context. Keep 3Dmol's parser and inferred bonds identical to the GL view.
-export function canvasStructure(container, content, format) {
+export function canvasStructure(container, content, format, inspect) {
   const model = new window.$3Dmol.GLModel(0);
   model.addMolData(content, format, {keepH: true});
   const atoms = model.selectedAtoms({});
@@ -15,7 +15,7 @@ export function canvasStructure(container, content, format) {
   });
   const colors = {O:"#e44955", N:"#3867c9", C:"#526880", H:"#d7e1ed", S:"#d9a426", P:"#ed793c", Cl:"#1e9775"};
   const points = atoms.map(a => ({
-    x:a.x-center[0], y:a.y-center[1], z:a.z-center[2],
+    atom:a, x:a.x-center[0], y:a.y-center[1], z:a.z-center[2],
     color:colors[a.elem] || "#438f98", hydrogen:a.elem === "H",
     edges:(a.bonds || []).filter(j => j > a.index && j < atoms.length)
   }));
@@ -27,7 +27,7 @@ export function canvasStructure(container, content, format) {
   canvas.setAttribute("aria-label", "分子结构，可拖动旋转、滚轮缩放");
   container.replaceChildren(canvas);
   let yaw = 0, pitch = 0, zoom = 1, dx = 0, dy = 0, drag, frame = 0;
-  let mode = "auto";
+  let mode = "auto", visible = [];
   function draw() {
     frame = 0;
     const w=canvas.clientWidth, h=canvas.clientHeight, dpr=Math.min(devicePixelRatio,2);
@@ -51,9 +51,11 @@ export function canvasStructure(container, content, format) {
         ctx.beginPath(); ctx.moveTo(p.x,p.y);ctx.lineTo(q.x,q.y);ctx.stroke();
       }
     }
+    visible = projected;
     projected.sort((a,b)=>a.z-b.z);
     for (const p of projected) {
       const r=mode==="line"?1.5:Math.max(1.3,scale*(mode==="sphere"?1.1:.34)*(p.a.hydrogen ? .68 : 1));
+      p.radius = r;
       ctx.globalAlpha=Math.max(.4,Math.min(1,.8+.32*p.z/radius));
       ctx.fillStyle=p.a.color;
       ctx.beginPath();ctx.arc(p.x,p.y,r,0,2*Math.PI);ctx.fill();
@@ -67,18 +69,34 @@ export function canvasStructure(container, content, format) {
   const render=()=>{if(!frame) frame=requestAnimationFrame(draw)};
   canvas.oncontextmenu=e=>e.preventDefault();
   canvas.onpointerdown=e=>{
+    inspect(null);
     canvas.setPointerCapture(e.pointerId);
     drag={x:e.clientX,y:e.clientY,pan:e.button===2};
   };
   canvas.onlostpointercapture=()=>{drag=null};
   canvas.onpointermove=e=>{
-    if(!drag) return;
+    if (!drag) {
+      // The last sphere painted owns the pixel, even after pan or rotation.
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left, y = e.clientY - rect.top;
+      for (let i = visible.length - 1; i >= 0; --i) {
+        const p = visible[i];
+        if ((x-p.x)**2 + (y-p.y)**2 <= Math.max(p.radius, 3)**2) {
+          inspect(p.a.atom);
+          return;
+        }
+      }
+      inspect(null);
+      return;
+    }
     const x=e.clientX-drag.x, y=e.clientY-drag.y;
     if(drag.pan){dx+=x;dy+=y}else{yaw+=x*.012;pitch+=y*.012}
     drag.x=e.clientX;drag.y=e.clientY;
     render();
   };
+  canvas.onpointerleave=()=>inspect(null);
   canvas.onwheel=e=>{
+    inspect(null);
     e.preventDefault();
     zoom=Math.max(.15,Math.min(12,zoom*Math.exp(-e.deltaY*.0015)));
     render();
