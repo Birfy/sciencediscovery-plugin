@@ -1,3 +1,25 @@
+# ScienceDiscovery 0.9.165 运行中查看图谱与会话切换
+
+安装包 SHA-256 为 `491fb49b3ace314c0d50d4f03c1351def5dce32c5107668f36b590145481698c`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 原版对照
+
+[原版 Desktop 的引用卡](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/views/MemoryCardDialog.tsx#L16-L26)用预览和溯源解释报告的引用来源。运行原版 Desktop 页面，连接本地 API 和科学记忆服务，在「设置 → 科学记忆」点「重新检查」，显示运行正常。见 originalMemory.png、originalChecked.png。插件的交互图谱是额外的会话视图。此次不认定已对齐原版引用卡、记忆服务读写或删除行为。
+
+## 桌面复现及处理
+
+1. 163 新建任务，发送「研究树：只登记课题。在区间 [0,1] 用 9 个等距点对 x 的四次方求积分。比较梯形法与辛普森法的误差，要求可复算。无需检索。」接着发送「研究参数：快速 深度 3 节点 10」，点「看板」和「启动研究」。引擎请求模型后点「图谱」，只见阅读器首页。点「查看会话图谱」仍未打开，切回看板再点也未打开。见 oldOpening.png、oldSecond.png、oldThird.png。此时暂停，未写成果。
+2. 164 将查看图谱与编辑任务分开。读取当前快照，在该账号、会话和本次运行内记录查看位置，下次保存进度时一并保存，避免中断研究。通过桌面上传升级后在原研究点「继续研究」，点图谱，出现问题与方向。连续四次从看板切换到图谱均看到了本课题。见 newOpening.png 及 proof/repeat4.json。切到此前 17 点 exp(x) 课题，显示 26 个节点和 32 条关系。回到 9 点课题时显示 4 个节点和 3 条关系。见 prior.png 和 back.png。
+3. 保持图谱打开，未手动刷新，第一轮完成后显示 13 个节点、14 条关系及 v1。见 activeView.png 和 finalGraph.png。原版研究树校验器分别通过两个候选的设计、评审及汇总数据。模型加权分均为 9.325。独立脚本用精确分数复算，9 点梯形法误差为 213/40960，辛普森法为 1/30720，误差比为 159.75。另核对了 3、5、17 点。
+4. 164 在新建 13 点课题首次点击图谱，能打开但尚无方向时错误提示「启动研究」，见 first13.png。暂停后无成果。165 覆盖安装后新建 11 点课题，冷开图谱提示「研究进行中」。等候首批假设后自动显示 4 个节点和 3 条关系，点「暂停研究」后运行提示消失，未发布成果。见 first11.png、firstNodes11.png 和 pause11.png。
+5. 再次进入 9 点任务，读取到 v1 和原来的图谱。见 afterUpgrade.png、nineBoard.png、afterRefresh.png。proof/final.json 与 proof/restored.json 的研究及成果摘要相同，proof/memory.json 与 proof/graph9.json 只有服务版本不同。11 点的图谱独立存放在 proof/graph11.json。
+
+## 验收边界
+
+模型为 deepseek-flash。日志 proof/tree-chat.jsonl 只记录请求摘要和事件。9 点课题累计 14 个请求（163 暂停时已有 1 个，164 完整一轮 13 个）。之后 13 点与 11 点仅做查看和暂停测试，分别发出 1 和 3 个请求。请求中途暂停仍可能计费。以上是单账号切换会话，未在两个真实账号并发验证。164 和 165 各核对安装文件 240 个。根目录保存 164 校验结果，fix/ 保存 165 的 357 项回归测试、安装核验及自检。宿主直连仍指向 143，插件验证独立连接为对应版本。此次未在 165 重新完整跑一轮、未测 macOS 和全新安装。Evolve 独占运行、其它右侧页签及所有并发时序不在此次验证范围。
+
+解压后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。后者对照记录、成果摘要、会话隔离和数值复算。在具备[原版依赖](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve)的环境还可执行 `python3 proof/compare_original.py /path/to/ScienceDiscovery completed.json`。
+
 # ScienceDiscovery 0.9.163 研究树参数、升级续跑与图谱
 
 安装包 SHA-256 为 `7446c3325f0b0f91e248eea91ef09a55067808c4515394b553787da389ca4ffc`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

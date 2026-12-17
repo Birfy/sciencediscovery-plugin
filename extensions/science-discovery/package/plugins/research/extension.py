@@ -3158,6 +3158,7 @@ class Research:
         self.searches = {}
         self.stops = {}
         self.study_controls = {}
+        self.study_graphs = {}
 
     def register(self, registrar):
         for slot in SLOTS:
@@ -3304,6 +3305,7 @@ class Research:
         if req.target.instance_key == "reader":
             key = (ops.session_context.metadata.get("user_id", ""), req.target.key)
             old = self.drawings.get(key)
+            self.apply_study_graph(self.sid(ops), (state.get("idea_live") or {}).get("token"), state)
             file = {}
             ref = state.get("reader")
             if (
@@ -3706,6 +3708,13 @@ class Research:
     async def chat_refresh(self, ops, state):
         await self.repaint(ops, dict(request=state.get("chat_request")))
 
+    def apply_study_graph(self, sid, token, state):
+        # Only the study runner may commit its session snapshot. Until its
+        # next save, render the requested graph from the latest read-only copy.
+        request = self.study_graphs.get(sid)
+        if token and request and request[0] == token:
+            state.update(reader="@memory", memory_center=request[1])
+
     async def run_study(self, ops, s, kind, query=None):
         sid = self.sid(ops)
         if sid in self.jobs or not ideas.plan(s):
@@ -3722,6 +3731,7 @@ class Research:
                     return
                 raise ValueError("state changed")
             token = s.get("idea_live", {}).get("token")
+            self.apply_study_graph(sid, token or published_token, s)
             if token:
                 self.study_controls[sid] = token
             else:
@@ -3882,6 +3892,7 @@ class Research:
         finally:
             self.jobs.discard(sid)
             self.stops.pop(sid, None)
+            self.study_graphs.pop(sid, None)
             if self.study_controls.pop(sid, None):
                 # Restore state-bound controls even on a failed checkpoint.
                 await self.render_targets(ops, [(BAR, "mode")])
@@ -4250,17 +4261,23 @@ class Research:
                 await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                 await self.chat_refresh(ops, state)
                 return receipt
-            job = state.pop("pending", None)
-            state.pop("notice", None)
-            if self.sid(ops) in self.jobs:
-                return receipt
             if key in ("memory", "memory_version"):
-                state["reader"] = "@memory"
-                state["memory_center"] = (
+                center = (
                     ("v" + str(state.get("version") or state["versions"][-1]["id"]))
                     if key == "memory_version" and state.get("versions")
                     else "b" + str(state["active"])
                 )
+                if sid in self.jobs:
+                    token = self.study_controls.get(sid)
+                    if token and token == (state.get("idea_live") or {}).get("token"):
+                        self.study_graphs[sid] = (token, center)
+                        await self.render_targets(ops, [(PANEL, "reader")])
+                    return receipt
+                state.update(reader="@memory", memory_center=center)
+            if sid in self.jobs:
+                return receipt
+            job = state.pop("pending", None)
+            state.pop("notice", None)
             if key == "replay":
                 state["reader"] = "@replay"
                 state["replay_branch"] = state["active"]

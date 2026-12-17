@@ -273,9 +273,11 @@ def project(state):
 
 
 def html(state, graph=None):
-    data = json.dumps(
-        graph if graph is not None else project(state), ensure_ascii=False
-    ).replace("<", r"\u003c")
+    graph = graph if graph is not None else project(state)
+    # This is a presentation hint for this session, never a graph record.
+    if state.get("reader") == "@memory" and state.get("idea_live"):
+        graph = dict(graph, studying=True)
+    data = json.dumps(graph, ensure_ascii=False).replace("<", r"\u003c")
     assets = Path(__file__).with_name("assets")
     return (
         """<!doctype html><html lang="zh"><meta charset="utf-8">

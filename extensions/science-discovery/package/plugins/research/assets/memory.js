@@ -101,13 +101,18 @@ function show(n) {
   by("footer").textContent=nearby.size>8?"图中显示 8 个相邻节点，全部关系见列表":"";
 }
 const empty = graph.size === 1 && data.edges.length === 0;
-by("#stats").textContent = empty ? "当前会话" : graph.size+" 个节点 · "+data.edges.length+" 条关系";
+const counts = graph.size+" 个节点 · "+data.edges.length+" 条关系";
+by("#stats").textContent = data.studying
+  ? (empty ? "研究进行中" : "研究进行中 · "+counts)
+  : (empty ? "当前会话" : counts);
 if (empty) {
   const initial = focused.title === "01 · 主问题";
   by("nav").hidden = by("main").hidden = true;
   by("#empty").hidden = false;
   by("#empty h2").textContent = initial ? "从一个研究问题开始" : focused.title.replace(/^01 · /,"");
-  by("#empty p").textContent = initial
+  by("#empty p").textContent = data.studying
+    ? "正在生成研究方向。首批假设生成后，图谱会自动更新。"
+    : initial
     ? "在对话中发送「研究树：你的问题」，也可从科研笔记选择任务。普通聊天不会自动写入图谱。"
     : "课题已登记，还没有关联记录。启动研究或发送「添加证据：内容」，图谱会随研究进展更新。";
 }
