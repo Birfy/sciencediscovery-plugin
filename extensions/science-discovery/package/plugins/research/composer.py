@@ -280,6 +280,19 @@ def experiment(state, objective, seed=""):
         lab.candidates(r, [seed], None)
 
 
+def lookup_command(query, stage, body):
+    """Resolve a direct search even when WorkSwarm prepends a selected skill."""
+    direct = bibliography(query)
+    if direct or stage != "literature" or not body:
+        return direct
+    nested = bibliography(body)
+    if nested:
+        return nested
+    if query.startswith(("/literature-searcher ", "/sd-literature-searcher ")):
+        return "all", body
+    return None
+
+
 def bibliography(q):
     m = re.fullmatch(
         r"查文献(?:\s+(all|arxiv|crossref|pubmed|europepmc|openalex|doi|arxivid|host))?\s*[:：][ \t]*([^\n]+)",

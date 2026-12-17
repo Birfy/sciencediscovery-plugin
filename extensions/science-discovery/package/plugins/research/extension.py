@@ -214,7 +214,7 @@ def notebook_start():
         row(menu("stage", "更多科研任务",
                  [(k, MODES[k][0]) for k in ("literature", "design", "analysis", "review", "report")],
                  text("更多任务", size="small"), placement="bottomLeft"),
-            muted("在输入框选择 /idea-tree 或 /evolve 技能，输入「：」和任务。"), wrap=True),
+            muted("输入 /idea-tree-team 或 /evolve-design，选中技能后输入「：」和任务。"), wrap=True),
     )
 
 
@@ -656,10 +656,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 *([muted(data["at"])] if data.get("at") else []),
                 *([muted("查文献 host：公开关键词或编号")]
                   if state.get("mcp") and state["mcp"] in setup_sd.paper_providers(setup_sd.report()) else []),
-                muted("查文献：urban heat island　·　五库联合检索"),
-                muted(
-                    "可指定来源，例如「查文献 arxiv：urban heat island」。仅发送公开检索词。"
-                ),
+                *([muted("查文献：urban heat island　·　五库联合检索"),
+                   muted("查文献 doi：10.1038/nature14539　·　精确匹配"),
+                   muted("只输入可公开的检索词或编号。")] if not cards else []),
             ),
             *(
                 cards
@@ -2086,7 +2085,8 @@ def chat_card(s, *, compact=False):
         cards.append(
             row(
                 text("文献调研", strong=True),
-                muted(papers["source"] + "　·　" + str(len(papers["rows"])) + " 条"),
+                muted(("DOI 精确检索" if papers["source"] == "doi" else papers["source"])
+                      + "　·　" + str(len(papers["rows"])) + " 条"),
                 wrap=True,
             )
         )
@@ -4462,17 +4462,7 @@ class Research:
                     control = composer.apply(st, event.event_input.text)
                     if isinstance(control, composer.LocalEdit):
                         job_kind = "local"
-            lookup = composer.bibliography(q)
-            if (
-                not lookup
-                and stage == "literature"
-                and (
-                    q.startswith("/literature-searcher ")
-                    or q.startswith("/sd-literature-searcher ")
-                )
-                and body
-            ):
-                lookup = ("all", body)
+            lookup = composer.lookup_command(q, stage, body)
             if not ed and st["mode"] != "off" and (q or skills):
                 st.pop("chat_note", None)
                 if st.get("idea_live") and sid not in self.jobs:

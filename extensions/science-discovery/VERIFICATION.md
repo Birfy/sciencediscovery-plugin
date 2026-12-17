@@ -1,3 +1,23 @@
+# ScienceDiscovery 0.9.132 原生文献检索和证据图谱
+
+安装包 SHA-256 为 `bc1077be9e1b0e85c109d1a007b9481dc41598a7043fd819ef16180f7c53bc54`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 从输入框查一篇论文
+
+直接发送「查文献 doi：10.1038/nature14539」。也可输入 `/literature-searcher` 选择「文献检索」技能，再输入「：查文献 doi：10.1038/nature14539」。在回复下方点「查看文献」，检查作者、年份、DOI 和证据等级。点击「记为证据」后，图谱通过「题录来源」关联这篇论文和分支证据。先前生成的成果不会自动引用后来保存的证据。
+
+## 真实桌面记录
+
+1. 原版 Desktop 在「文献调研」中有可编辑的选题，见 130 的原版对照。插件以宿主技能选择器进入，尚无同款预填。130 选择文献检索技能，发送上述 DOI 请求。模型先查 DOI，随后改用五库模糊搜索。结果卡混入 4 条无关题录，v1 也收录了这几条。见 selector.png、beforeCard.png 和 proof/before.json。
+2. 在扩展管理中从 130 升级 131，同一技能与 DOI 实查只保留一条。另测直连 131 的 Crossref 关键词接口，精确筛选后没有返回这条题录。132 对完整 DOI 改用 Crossref 单篇接口。两个版本的已安装文件均与 ZIP 比对，两个成员清单由宿主开启。见 installed.txt 和 proof/installed131.txt。
+3. 在 132 重新打开 131 的原会话。之前保存的证据直接连到论文，旧图谱 6 节点 6 关系，升级后 6 节点 7 关系，保留原有关系。见 upgrade.png、proof/graph131.json 和 proof/graph.json。
+4. 新建任务，选择文献检索技能并输入「：查文献 crossref：10.1038/nature14539」。真实调用 deepseek-flash 和 sdliterature。只返回 LeCun、Bengio、Hinton 于 2015 年的《Deep learning》，证据等级为题录。见 afterDraft.png、result.png 和 records.png。保持图谱打开，在会话中点「记为证据」，5 节点 5 关系自动更新为 6 节点 7 关系。点论文再点关联记录跳到证据。见 prior.png、updated.png、paper.png 和 evidence.png。点「溯源」检查 v1 保留了检索记录，生成后增加的笔记没有写回旧成果。见 trace.png 和 proof/latest.json。
+5. 单独从已安装 132 启动本地文献 MCP 实查。无效编号返回错误，doi、all、crossref 各返回一条正确记录。五库联合查询中 Europe PMC 未响应，未将其计作命中。见 proof/stdio.json。310 项回归通过。解压后运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py` 可核对记录、正文摘要和图谱关系。
+
+## 范围
+
+模型请求经本机临时转发，仅保留请求摘要、模型、时间和响应状态。验收脚本核对保存的记录，不会重新发起付费调用。此次只核对一个 DOI，未取得全文。热升级后宿主直连科研引擎仍为 130，插件走 132 进程，详见 versions.txt。未在 132 冷启动或重跑 PUCT 和研究树，未验证 macOS 发行版。
+
 # ScienceDiscovery 0.9.130 原版入口和科学记忆检查
 
 安装包 SHA-256 为 `27129ec2fd36542927724c96795a1ba0c3ec86240d419ad0848a151d283dcb1d`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

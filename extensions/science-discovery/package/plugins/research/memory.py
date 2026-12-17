@@ -39,7 +39,7 @@ def project(state):
         # A bare numeric id is not unique across bibliographic databases.
         identity = [x.get("source"), x["identifier"], x["url"]]
         doi = x.get("doi") or ""
-        detail = " · ".join(filter(None, [x.get("source"), x["identifier"], doi, x["url"]]))
+        detail = " · ".join(dict.fromkeys(filter(None, [x.get("source"), x["identifier"], doi, x["url"]])))
         return add("p" + digest(json.dumps(identity)), "文献", x["title"], detail)
 
     def note(s):
@@ -163,6 +163,13 @@ def project(state):
     # Link by actual IDs, preserving the historical scores and source snapshots.
     for i, branch in enumerate(state["branches"]):
         root = nodes[f"b{i}"]
+        # A citation saved after publication belongs to the live note. Do not
+        # retroactively attach it to an earlier report's frozen source list.
+        for entry in branch["notes"]:
+            citation = branch.get("citations", {}).get(entry)
+            if (citation and all(citation.get(k) for k in ("identifier", "url", "title"))
+                    and entry == (citation["identifier"] + " · " + citation["title"])[:280]):
+                link(publication(citation), note(entry), "题录来源")
         for item in (branch.get("papers") or {}).get("rows", []):
             if all(item.get(k) for k in ("identifier", "url", "title")):
                 link(root, publication(item), "检索到")

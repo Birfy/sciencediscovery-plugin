@@ -605,7 +605,11 @@ def public_terms(value):
 
 
 async def search(query, source="all", limit=5):
+    from .literature.identifiers import exact_doi
+
     query = query.strip()
+    if source in ("doi", "crossref") and exact_doi(query):
+        query = exact_doi(query)
     if not 1 <= len(query) <= 250 or re.search(r"sk-[\w-]{18,}", query):
         raise ValueError("Only public search terms are allowed")
     async with local_gateway() as rpc:
@@ -630,7 +634,9 @@ async def search(query, source="all", limit=5):
             raise LiteratureUnavailable(
                 "sdliterature 未连接。请在 WorkSwarm 的 MCP 管理中启用并连接，若缺失请在科研笔记设置中重试导入。"
             )
-        arguments = dict(query=query, limit=limit, source=source)
+        # An older connected worker treats Crossref DOI queries as fuzzy text.
+        route = "doi" if source == "crossref" and exact_doi(query) else source
+        arguments = dict(query=query, limit=limit, source=route)
         listed = (await rpc("mcp_app.list_tools", dict(server=SERVER))).get("tools", [])
         if "search_all" in {x.get("name") for x in listed}:
             reply = await rpc(
@@ -700,7 +706,10 @@ def paper_records(reply, query, source, limit):
     if reply.get("isError") or not isinstance(data.get("records"), list):
         raise ValueError("No verifiable response")
     rows = []
-    for r in data["records"][:limit]:
+    from .literature.identifiers import doi_matches
+
+    # During a hot upgrade WorkSwarm may still serve a previous MCP worker.
+    for r in doi_matches(data["records"], query)[:limit]:
         url = str(r.get("url") or "")
         if not url.startswith(("https://", "http://")):
             continue
