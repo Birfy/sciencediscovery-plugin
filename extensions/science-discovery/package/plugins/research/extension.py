@@ -913,9 +913,11 @@ def view(slot, state, image_url=None, files=None, preview=None):
         v = next((x for x in versions if x["id"] == state.get("version")), versions[-1])
         from . import evidence
         project = evidence.project_action(v)
+        with_data = project and project.startswith("export_project_data_")
         if project:
             export = row(export, action(
-                f"附源码复算 v{v['id']}", project, openPanel="reader"
+                f"附数据复算 v{v['id']}" if with_data else f"附源码复算 v{v['id']}",
+                project, openPanel="reader"
             ), wrap=True)
         elif evidence.reproduction(state, v):
             export = row(export, action(
@@ -1310,7 +1312,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
             section(f"成果版本　{len(versions)} / {lab.VERSION_LIMIT}", export),
             card(
                 row(icon("file-text"), picker, wrap=True),
-                *([muted("附源码复算会读取项目清单，核对并附上基线和评估器。")] if project else []),
+                *([muted("附数据复算将包含完整 CSV、分片和代码。仅导出研究包不会附带数据集。"
+                         if with_data else "附源码复算会读取项目清单，核对并附上基线和评估器。")]
+                  if project else []),
                 row(icon("git-branch"), muted("  ›  ".join(v["path"])), wrap=True),
                 row(
                     muted(f"{len(v['sources'])} 条证据"),

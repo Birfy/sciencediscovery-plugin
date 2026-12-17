@@ -159,7 +159,7 @@ async def export_page(ops, state, token):
                 return await publish_html(ops, (
                     '<meta charset="utf-8"><main style="font:15px/1.7 system-ui;margin:32px">'
                     f'<h3>未生成 v{int(number)} 复算包</h3><p>{escape(message)}</p>'
-                    '<p>回到「成果」重新点击「附源码复算」，也可导出不附源码的普通研究包。</p></main>'
+                    '<p>回到「成果」重新选择复算方式，也可导出不附项目文件的普通研究包。</p></main>'
                 ))
         else:
             materials = evidence.reproduction(state, selected)
@@ -167,6 +167,9 @@ async def export_page(ops, state, token):
             return await publish_html(ops, '<meta charset="utf-8"><p>该版本缺少可核验的草案或源码，请返回成果页重新选择。</p>')
         extra = (f"<p>含 v{int(number)} 的基线、评估器、优选代码及测试分片。"
                  "请先审阅代码，仅在隔离环境复算。下载不会执行代码。</p>")
+        if materials[1].get("mode") == "dataset_metric":
+            extra = (f"<p>含 v{int(number)} 的完整 CSV、分片、基线及优选代码。"
+                     "请核对分享权限，仅在隔离环境复算。下载不会执行代码。</p>")
     raw = await asyncio.to_thread(evidence.archive, state, token, reproduce=materials)
     nodes = sum(
         len((branch.get("research") or {}).get("nodes", []))
@@ -180,6 +183,8 @@ async def export_page(ops, state, token):
     )
     disclosure = ("附有所选实验的项目基线和评估器，未附加其他项目文件或完整会话。"
                   if materials and state.get("export_project") else "未附加完整会话和项目原文件。")
+    if materials and materials[1].get("mode") == "dataset_metric":
+        disclosure = "此包包含原始数据集，不含完整会话。"
     html = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
     <meta name="referrer" content="no-referrer">

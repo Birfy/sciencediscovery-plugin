@@ -1,3 +1,34 @@
+# ScienceDiscovery 0.9.112 数据集复算与并行分类
+
+安装包 SHA-256 为 `be444d8195886b44dc5f577bf89029b223ea2c7562be8cacbc6e1db5a15c630e`。在 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版测试，使用 Debian 13 x86_64、Xvfb、Electron 43.7.6 和 Python 3.12.14。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」从 0.9.111 升级，核对 237 个文件，两个子插件清单计入宿主启用标记。没有改动宿主。沿用已有数值微分会话及已安装的计算环境，以下三个新实验都未绑定旧研究树节点。阅读器标题沿用会话主问题，实际任务见所选版本的 run.json。
+
+## 从成果回到可运行实验
+
+1. 在 v24「成果溯源」先点「导出研究包」，下载的包没有 research/experiment 附件。再将工作区测试 CSV 末尾多加一个换行，点击「附数据复算 v24」。阅读器显示数据集已变化，没有下载按钮，见 changed.png。还原字节后重新选择 v24，下载成功。此版本来自 0.9.111 的 PUCT 单变量回归，复算通过。
+2. 数据来自 [UCI Auto MPG](https://doi.org/10.24432/C5859H)，出处、许可、转换和源文件摘要见 proof/source.md。将 proof/mpg112 复制到会话 work 目录，在「Evolve → 新实验」发送「实验清单：work/mpg112/fit.json」，再发「改用 OpenEvolve」。确认目标并验证基线，核对预算，点「提高预算」和「确认并启动」。在右侧查看 v25，点「成果溯源 → 附数据复算 v25」，在阅读器确认下载。清单不含项目候选。临时转发器仅放行一次指定的真实模型请求，deepseek-flash 流式响应 HTTP 200，服务报告 1495 tokens。proof/model.jsonl 只收录摘要、时间和计数。
+3. 将 v25 附件全部放入 work/mpg112/fromExport，在新实验提交「实验清单：work/mpg112/fromExport/replay.json」，选择同一算法，确认基线和启动。v26 使用 v25 的优选代码作为项目候选，模型调用 0 次。两次代码摘要、评分配置摘要和留出分相同。这里重跑的是基线和优选评估，未重新生成模型回答。
+4. 将 proof/accuracy 复制为 work/mpg112/classification，提交「实验清单：work/mpg112/classification/classify.json」。核对 PUCT、8 个候选、2 个工作器，在主对话确认验证和启动。看板显示同步并行，进程采样也观察到两个同时存在的 Python 评估进程。v27 的多数类基线及八个最近类中心分类器均实际执行。它们是清单指定的项目代码，未请求模型。按源码及摘要对应九个节点，逐项核对复评分，下载第 7 个候选的成果。
+
+## 独立核对
+
+与 [原版 planSplit](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/api/src/evolution/dataset.ts) 比较零起始行号。398 条数据中 258 条训练，40 条初筛，80 条复评，20 条留出。复评和留出均逐片计算后取平均，每片 10 条。R² 不能按合并的 20 行解释。搜索使用的归一化基线分为 0，原始复评 R² 为负。分数仅用于核对实现，不能推断泛化能力。
+
+| 成果 | 指标 | 基线留出分 | 优选留出分 | 验证 |
+| --- | --- | ---: | ---: | --- |
+| v25 | R² | -0.877359 | 0.592293 | 真实模型生成一元线性回归，复评 R² 从 -0.190021 提高到 0.688211 |
+| v26 | R² | -0.877359 | 0.592293 | 从导出文件重跑，未调用模型 |
+| v27 | accuracy | 0.45 | 0.85 | 排量和重量两个特征。复评 75/80，留出 17/20 |
+
+解压验收材料后运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`（Python 3.10+）。该脚本用标准库独立计算，不运行候选源码或加载插件。proof/v24、v25 和 v27 保存逐字节提取的六个附件。完整研究包包含既有私有历史，未公开。proof/import.mts 是现场使用的 [原版双路径导入](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/packages/research-package/src/index.ts) 检查，另需原版源码和现场研究包。结果见 proof/import.txt、proof/results.json。该测试只验证原版导入库，未覆盖原版 Desktop 的导入交互。另有 273 项单元测试，以及归档和回放检查。
+
+## 升级与重启
+
+热升级时宿主显示已连接 0.9.112，直接调用 PUCT、OpenEvolve、Idea Tree 的 engine_status 却都返回 0.9.111。扩展检测到旧连接后使用 0.9.112 的独立 stdio 服务。三次实验的基线和正式执行均报告 0.9.112。首次查询 MCP 清单时缺少 sdliterature，稍后恢复。完全退出测试桌面并重启后，三项直连均为 0.9.112。再次打开原会话的看板和溯源，仍有 27 个版本。重新下载 v27，其历史摘要一致，六个附件逐字节相同。升级前、升级稳定后、重启后的 9 个专家模板、17 项已安装技能和 4 个 MCP 工具清单一致。见 versions.txt、proof/boot.txt、proof/before.json、proof/hot.json、proof/hot2.json、proof/boot.json 和 reopened.png。这是清单核对，未重新调用全部工具。
+
+## 仍有限制
+
+附数据复算仅限有可验证输入的完整版本，包含完整 CSV，分享前请检查授权。普通导出仍包含会话科研记录。大包受界面传输预算限制，未实现分块下载。尚未验收数据集沿用优选继续搜索、跨平台安装、多人部署和其余程序实验模式。没有复测原版全部页面，也没有验证用户的 macOS 发行包。此轮不能视为完整对齐。
+
 # ScienceDiscovery 0.9.111 数据集基线验证与模型实验
 
 安装包 SHA-256 为 `3f38bf709f6ca4e66a98e329bdc76b721b1e6586f6c4603f763654950a76595a`。使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖安装，核验 237 个文件。未修改宿主。

@@ -168,3 +168,59 @@ class ProjectPackage(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ExperimentError):
             await evidence.project_reproduction(self.ops, self.v, self.action)
         self.ops.session.read_file.assert_not_called()
+
+    def dataset(self):
+        from package.plugins.research import programs, datasets
+        j = self.v["judgment"]
+        table = "x,y\n" + "".join(f"{i},{i*2}\n" for i in range(40))
+        m = dict(mode="dataset_metric", objective="Predict y", baseline="src/base.py",
+                 datasetPath="samples.csv", targetColumn="y", metric="mae", direction="minimize",
+                 split=dict(rolloutShards=4, gateShards=8, testShards=2, seed=0, shardRows=2))
+        self.data["work/run.json"] = json.dumps(m)
+        self.data["work/samples.csv"] = table
+        j.update(dataset=dict(datasets.settings(m), rows=40), metric="mae")
+        j["files"].update({"work/run.json": lab.digest(self.data["work/run.json"]),
+                           "samples.csv": lab.digest(table)})
+        j["scorecard"] = programs.card(dict(j, bounds=[0, 1]), table)["hash"]
+        return evidence.project_action(self.v)
+
+    async def test_data_requires_distinct_explicit_approval(self):
+        from package.plugins.research.programs import ExperimentError
+        action = self.dataset()
+        self.assertNotEqual(action, self.action)
+        with self.assertRaises(ExperimentError):
+            await evidence.project_reproduction(self.ops, self.v, self.action)
+        self.ops.session.read_file.assert_not_called()
+        self.data["work/samples.csv"] += "41,82\n"
+        with self.assertRaisesRegex(ExperimentError,"数据集已变化"):
+            await evidence.project_reproduction(self.ops, self.v, action)
+
+    async def test_verified_data_supports_one_candidate_replay(self):
+        from package.plugins.research import programs
+        action = self.dataset()
+        src, meta = await evidence.project_reproduction(self.ops, self.v, action)
+        self.assertEqual(self.ops.session.read_file.await_count, 3)
+        self.assertEqual(src["dataset.csv"], self.data["work/samples.csv"])
+        self.assertEqual(set(src), {"baseline.py","candidate.py","dataset.csv","split.json","replay.json"})
+        plan, names, rounds, workers = programs.parse_manifest(src["replay.json"])
+        self.assertEqual((rounds,workers), (1,1))
+        self.assertEqual(names, ["baseline.py","dataset.csv","candidate.py"])
+        self.assertEqual(plan["split"], meta["dataset"]["split"])
+        self.assertEqual(len(json.loads(src["split.json"])["trainRows"]), 12)
+        self.assertEqual(meta["sha256"], {k:lab.digest(v) for k,v in src.items()})
+
+    async def test_mismatched_metadata_fails_closed(self):
+        from package.plugins.research.programs import ExperimentError
+        action = self.dataset()
+        self.v["judgment"]["dataset"]["split"]["seed"] = 42
+        with self.assertRaisesRegex(ExperimentError,"分片或评分配置"):
+            await evidence.project_reproduction(self.ops, self.v, action)
+
+    async def test_retained_baseline_has_no_duplicate_comparison(self):
+        action = self.dataset()
+        j = self.v["judgment"]
+        self.v.update(text="base",sha=lab.digest("base"))
+        j.update(winner=0, nodes=[dict(index=0, sha=lab.digest("base"))])
+        src, meta = await evidence.project_reproduction(self.ops, self.v, action)
+        self.assertNotIn("replay.json",src)
+        self.assertEqual(meta["winner"],0)
