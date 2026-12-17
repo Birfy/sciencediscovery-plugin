@@ -1,3 +1,30 @@
+# ScienceDiscovery 0.9.167 科研入口、报告引用与跨会话恢复
+
+安装包 SHA-256 为 `0270e70f6548c1e3ab8302ff44ed7b8c5a8d145499a81bd000268f9e5ee40349`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 原版和插件的入口
+
+在 Linux Chromium 打开连接原版 API 的 [Desktop 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/views/Composer.tsx#L628-L664)。新建会话，点输入框的会话设置。原版有「程序演进实验」「研究思路树」，首页还有「文献调研」「实验设计」「数据分析」。没有叫「阶段」「接续」的常驻按钮。见 originalMenu.png。
+
+这两个旧称来自插件。普通会话不再显示这些按钮。WorkSwarm beta1 的公开插槽在输入框上下，框内沿用宿主斜杠技能。发送 `科研帮助` 可看例子，发送 `阶段和接续怎么用？` 可查旧入口。两条说明均在模型转发关闭时实测。帮助不会开启研究。宿主仍需有可选模型。详见 guide166.png、helpClear.png 和 start167.png。
+
+- 原来的「阶段」按任务选择。桌面右上「详情面板 → ＋ → 科研笔记 → 研究树 → 更多任务」，或直接在主对话发送 `数据分析：` 加上问题。点选「数据分析」后，点当前任务旁的 × 退出。见 tasks167.png、closed167.png。
+- 原来的「接续」用于跨会话恢复。在宿主记忆开启时，发送 `保存研究进度`。同一工作区新建任务，发送 `查看研究进度`，核对题名、时间和编号，发送 `恢复研究 1`，把 1 换为对应编号。也可在「科研笔记 → 研究树 → 已保存的研究」选「恢复研究」。恢复不会执行实验。已恢复的 v2 仍可查看，见 shelf167.png、viaShelf.png。
+
+## 实测链路
+
+1. 在 165 通过主对话发送 `查文献 doi：10.1038/nature14539`。sdliterature 返回 Crossref 题录 Deep learning。点「文献 → 记为证据」。用真实 deepseek-flash 写核对说明，工具记录为 get_report_sources。成果 v2 点「SD 阅读器」，点 evidence1 和「溯源」，再检查输入 v1。保存进度。见 saved165.png、report165.png、citation165.png、source165.png。
+2. 通过「扩展 → 我的扩展 → 创建 → 上传文件创建」升级至 166，新建任务恢复。发现标题过滤丢失 DOI 标点，恢复消息下未出现报告卡。通过成果面板仍可查看来源。见 list166.png、resume166.png、restored166.png。
+3. 同法升级 167，核对安装目录 240 个文件，包括宿主启用的两份成员清单。新建任务，从列表第 1 项恢复。DOI 标点完整，恢复消息明确指向「成果 → 报告与引用」。点开 v2，证据文本及输入版本 SHA-256 与升级前相同。见 list167.png、resume167.png、panel167.png、citation167.png、source167.png。另从面板恢复一次，核对保存内容。
+4. 在恢复后的会话中，要求按上一版和已保存题录写参考文献说明。真实 deepseek-flash 调用 get_report_sources，生成 v3。点主对话「报告与引用 v3」，由 artifact2 进入 v2，再点 evidence1 和「溯源」，核对 DOI、作者和摘要值。两次 Esc 关闭两层对话框。直接从 v3 再打开 evidence1，结果一致。见 card167.png、read167.png、parent167.png、nested167.png、ref3.png。聊天卡只在存在关联消息时显示，恢复消息仍可能没有卡片。
+5. 启动检查验证插件独立连接 sdresearch 167，宿主直连仍为 143，见 versions.txt。本轮没有重新运行搜索实验。360 项单测、归档检查和回放检查通过，这些检查不替代桌面实测。
+
+## 复核与边界
+
+解压验收包执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。before、after、final、shelf 是 165 保存、166 恢复、167 按编号和按面板恢复的版本字段摘录。third 包含追加的 v3。脚本独立复算正文、输入和证据摘要，核对两份报告和请求记录。first.jsonl 与 report-chat.jsonl 各有三次 HTTP 200，含宿主附加请求。转发仅记录请求摘要和状态，client_end、client_gone 是连接结束事件。
+
+题录来自 Crossref，没有取得论文全文或核对页码。报告与引用复核在插件桌面端完成。原版这次只复核了入口，未在原版生成同题报告。没有验证 macOS、不同真实账号或批量并发恢复。WorkSwarm 原生悬浮进度可能遮住长行，展开详情面板可查看完整内容。
+
 # ScienceDiscovery 0.9.165 运行中查看图谱与会话切换
 
 安装包 SHA-256 为 `491fb49b3ace314c0d50d4f03c1351def5dce32c5107668f36b590145481698c`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

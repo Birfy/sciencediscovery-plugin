@@ -68,6 +68,45 @@ class NativeEntry(unittest.TestCase):
             self.assertEqual(d["objective"], hypothesis + sep + "测量分组误差")
         self.assertIn("普通实验", str(ui.experiment_heading(dict(objective="普通实验"))))
 
+    def test_saved_titles_keep_identifiers_inside_one_code_span(self):
+        row = ui.continuity.list_row
+        for ident in ("10.1038/nature14539", "1706.03762v7", "10.1002/(SICI)1234"):
+            self.assertEqual(row(1, dict(title=ident, info="v2")), f"1. `{ident}` · v2")
+        title = row(1, dict(title="a`\n[link](https://example.org)\n2. b", info="v2"))
+        self.assertEqual(title.count("`"), 2)
+        self.assertEqual(len(title.splitlines()), 1)
+
+    def test_help_does_not_submit_or_resume_anything(self):
+        import copy
+        s = self.state
+        ui.experiment.create(s, "测试")
+        before = copy.deepcopy(s)
+        for q in ("阶段和接续怎么用？", "科研帮助", "科研功能怎么用"):
+            help_text = ui.entry_guide(s, q, [])
+            for word in ("保存研究进度", "查看研究进度", "同一工作区"):
+                self.assertIn(word, help_text)
+            self.assertEqual(s, before)
+        for q in ("阶段", "接续", "讨论项目阶段和接续是什么", "接续研究", "恢复研究 1"):
+            self.assertIsNone(ui.entry_guide(s, q, []))
+        self.assertIsNone(ui.entry_guide(s, "阶段和接续怎么用", ["other"]))
+
+    def test_report_link_pins_the_actual_revision(self):
+        s = self.state
+        v = dict(id=2, stage="report", branch=0, sha="a"*64, text="见 [evidence1]", sources=["论文"])
+        s.update(versions=[v], mode="report")
+        key = "report_refs_2_" + v["sha"]
+        card = ui.chat_card(s)
+        self.assertIn(key, str(card))
+        self.assertIn("报告与引用 v2", str(card))
+        self.assertIn("cv_trace_2", str(card))
+        self.assertFalse(ui.update(s, key+"x", None))
+        self.assertTrue(ui.update(s, key, None))
+        self.assertEqual((s["reader"], s["version"]), (2, 2))
+        for bad in (dict(branch=1), dict(sha="b"*64), dict(file="note.md"),
+                    dict(stage="analysis"), dict(sources=[])):
+            s["versions"] = [dict(v, **bad)]
+            self.assertFalse(ui.update(s, key, None))
+
     def test_saved_study_hint_matches_actions_on_upgrade(self):
         self.state.update(shelf=dict(items=[dict(title="A", token="a", info="v1")]),
                           carry_note="选择要接续的研究。")

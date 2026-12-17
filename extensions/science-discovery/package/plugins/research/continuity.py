@@ -220,6 +220,13 @@ def describe(item):
     )
 
 
+def list_row(index, item):
+    # Keep DOI and arXiv punctuation. A saved title is untrusted text, not
+    # Markdown, and must never turn into an outbound link or a new list row.
+    title = re.sub(r"[`\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069]", " ", item["title"])
+    return f"{index}. `{title.strip() or '研究笔记'}` · {item['info']}"
+
+
 def list_hint(s, rows):
     if not rows:
         return "还没有保存的研究。"
@@ -248,7 +255,7 @@ async def perform(ops, s, cmd):
             rows = [item] + [i for i in rows if i["session"] != item["session"]]
             if len(rows) > 10 or len(json.dumps(rows, ensure_ascii=False).encode()) > 18_000_000:
                 raise LookupError("进度已达到 10 份或 18 MB 的上限，请先忘记一份旧进度。")
-            msg = "已保存。可在新会话发送「继续上次研究」。"
+            msg = "已保存研究进度。在同一工作区新建任务，发送「查看研究进度」选择要恢复的研究。"
         else:
             action, ident = cmd.split(":", 1)
             item = next(
@@ -263,11 +270,11 @@ async def perform(ops, s, cmd):
                 raise LookupError("没有找到这份进度，请刷新列表。")
             if action == "load":
                 resume(s, item)
-                return "已接续「" + display_title(item) + "」，没有启动运行。"
+                return "已恢复「" + display_title(item) + "」，未启动实验。"
             if action != "drop":
                 raise ValueError("unknown action")
             rows = [x for x in rows if x["token"] != item["token"]]
-            msg = "已忘记这份进度。原会话和已接续的副本仍然保留。"
+            msg = "已忘记这份进度。原会话和已恢复的副本仍然保留。"
         result = await recovery.put(ops, ref, rows, expected_version=old.version)
         if not result.is_set:
             raise LookupError("进度已变化，请刷新后重试。")

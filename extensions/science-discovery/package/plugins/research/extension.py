@@ -238,8 +238,8 @@ def notebook_start():
         row(menu("stage", "更多科研任务",
                  [(k, MODES[k][0]) for k in ("literature", "design", "analysis", "review", "report")],
                  text("更多任务", size="small"), placement="bottomLeft"),
-            muted("直接发送「研究树」或「程序演进实验」开始。发送「科研帮助」查看用法。"), wrap=True),
-        muted("首次使用请在「设置 → 模型」配置或选择可用模型。本地实验也需通过会话检查。"),
+            muted("调研、设计、分析、复核或写报告，按需选择。"), wrap=True),
+        muted("在主对话发送「科研帮助」看示例。首次使用请到「设置 → 模型」选择模型。"),
     )
 
 
@@ -1352,7 +1352,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 details.append(
                     row(
                         action(
-                            "SD 阅读器",
+                            "报告与引用" if report_link(v) else "SD 阅读器",
                             "read_version",
                             icon="file-text",
                             openPanel="reader",
@@ -2073,6 +2073,11 @@ def cancel_review(state, key):
     return True
 
 
+def report_link(v):
+    return (v.get("stage") == "report" and not v.get("file")
+            and bool(v.get("sources") or v.get("inputs")))
+
+
 def chat_card(s, *, compact=False):
     b = conversation.current(s)
     r = b.get("research")
@@ -2282,7 +2287,12 @@ def chat_card(s, *, compact=False):
              and (mode != "tree" or not r or x["id"] == r.get("version"))),
             None,
         )
-        if v:
+        if v and report_link(v):
+            links.append(action(
+                f"报告与引用 v{v['id']}", f"report_refs_{v['id']}_{v['sha']}",
+                type="link", openPanel="reader",
+            ))
+        elif v:
             links.append(
                 action(
                     f"成果 v{v['id']}",
@@ -2291,6 +2301,7 @@ def chat_card(s, *, compact=False):
                     openPanel="notebook",
                 )
             )
+        if v:
             links.append(
                 action(
                     "溯源",
@@ -2372,13 +2383,27 @@ def bare_skill_help(state, name):
 def entry_guide(state, query, skills):
     """An empty, owned skill opens its mode. Never create a run or approve a step."""
     if not skills:
-        if query == "科研帮助":
+        if query in ("科研帮助", "科研功能怎么用", "科研功能怎么用？"):
             return (
-                "在输入框选择一项技能，再发送研究问题。\n\n"
-                "- 拆解问题、比较假设，选 `/idea-tree-team`。\n"
-                "- 设计实验、优化指标，选 `/evolve-design`。\n"
-                "- 核对论文，直接发送 `查文献 doi：10.1038/nature14539`。\n\n"
-                "在「科研笔记 → 已保存的研究」找回进度。"
+                "**想先做什么？** 在输入框直接发送下面任意一条。\n\n"
+                "- **拆解问题**　发送 `研究树`，写下课题，再点「启动研究」。也可选 `/idea-tree-team`。\n"
+                "- **优化方案**　发送 `程序演进实验`，说明目标、基线和评分方法，核对预算后再启动。也可选 `/evolve-design`。\n"
+                "- **查论文**　发送 `查文献 doi：10.1038/nature14539`，换成你的 DOI。点「文献 → 记为证据」后可写报告。\n"
+                "- **写报告**　发送 `研究报告：按已保存的证据写摘要，标明引用`。在报告中点引用核对来源。\n"
+                "- **换会话继续**　开启宿主记忆后，发送 `保存研究进度`。在同一工作区新建任务，发送 `查看研究进度` 再按编号恢复。\n\n"
+                "想回到普通聊天，点输入框下方当前任务旁的 ×。"
+            )
+        if query.rstrip("？?。") in (
+            "阶段和接续是什么", "阶段和接续是什么意思", "阶段和接续怎么用",
+            "科研阶段怎么用", "科研接续怎么用", "接续研究怎么用",
+        ):
+            return (
+                "「阶段」和「接续」是旧插件的按钮名。原版 SD 的会话设置里没有这两个按钮。\n\n"
+                "- **选择任务**　原来的「阶段」用来切换任务。可以直接发送 `数据分析：` 或 `研究报告：` 加上要求，"
+                "也可以在普通会话的「科研笔记 → 研究树 → 更多任务」里选。不用按顺序做。\n"
+                "- **恢复进度**　原来的「接续」用于换会话继续。开启宿主记忆后，在原会话发送 `保存研究进度`，"
+                "在同一工作区新建任务，发送 `查看研究进度`。核对编号后发送 `恢复研究 1`，把 1 换成对应编号。"
+                "恢复不会启动实验。"
             )
         mode = {"研究树": "tree", "研究思路树": "tree", "程序演进实验": "evolve"}.get(query)
     elif len(skills) == 1:
@@ -2724,6 +2749,14 @@ def update(state, key, value):
             return False
         state["study_nonce"] = state.get("study_nonce", 0) + 1
         key = key[3:]
+    if key.startswith("report_refs_"):
+        for v in state.get("versions", []):
+            if (v["branch"] == state["active"] and report_link(v)
+                    and key == f"report_refs_{v['id']}_{v['sha']}"):
+                state.pop("picker", None)
+                state.update(page="versions", version=v["id"], detail="read", reader=v["id"])
+                return True
+        return False
     if key.startswith(("cv_trace_", "cv_read_", "cv_diff_")):
         _, detail, identifier = key.split("_")
         if not any(str(v["id"]) == identifier for v in state.get("versions", [])):
@@ -4635,19 +4668,21 @@ class Research:
                 msg = await continuity.perform(ops, st, checkpoint)
                 items = st.pop("shelf", {}).get("items", [])
                 local_reply = msg
-                loaded = checkpoint.startswith("load:") and msg.startswith("已接续「")
+                loaded = checkpoint.startswith("load:") and msg.startswith("已恢复「")
                 if loaded:
                     total = len(conversation.accepted(st))
                     local_reply = f"已恢复 {len(st.get('versions', []))} 版成果，未启动新一轮。"
-                    if total:
+                    versions = st.get("versions") or []
+                    if st["mode"] == "report" and versions and report_link(versions[-1]):
+                        local_reply += "点「成果 → 报告与引用」，再点正文中的引用或文末的记录查看来源。"
+                    elif total:
                         local_reply += f"当前分支已保存 {total} 篇文献，可在「科研笔记 → 文献」查看。"
                 elif checkpoint == "list" and items:
                     if not continuity.occupied(st):
                         local_reply = "已保存的研究（按保存时间从新到旧）"
                     preview = []
                     for i, item in enumerate(items, 1):
-                        title = re.sub(r"[^\w\u4e00-\u9fff ，。、·-]", " ", item["title"])
-                        preview.append(f"{i}. {title} · {item['info']}")
+                        preview.append(continuity.list_row(i, item))
                     local_reply += "\n\n" + "\n".join(preview)
                     local_reply += "\n\n在空白会话发送「恢复研究 1」可恢复第一项。恢复进度不会启动实验。"
                 st["carry_note"] = msg
