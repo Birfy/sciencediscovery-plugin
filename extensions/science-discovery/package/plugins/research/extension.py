@@ -2824,21 +2824,22 @@ class Research:
                     )
                     if ref == "@project":
                         others = []
-                        for token, label, data in await continuity.saved_studies(ops):
+                        for token, label, data, own in await continuity.saved_studies(ops):
                             other = await runtime_client.one("memory_graph", {
                                 k: data[k] for k in ("branches", "versions") if k in data
                             })
+                            if own and memory.same_graph(graph, other):
+                                continue
                             others.append((token, label, other))
-                        graph = memory.merge(graph, others)
+                        graph = memory.merge(graph, others) if others else graph
                     file = dict(name="memory", content=memory.html(state, graph))
-                except Exception:
+                except Exception as exc:
                     body = Node(
                         "Panel",
                         {"title": "研究记忆图谱", "icon": "file-text"},
                         (
-                            muted(
-                                "无法获取图谱。请检查 WorkSwarm 的 sdresearch MCP 连接。"
-                            ),
+                            muted(str(exc) if type(exc) is LookupError else
+                                  "无法获取图谱。请检查 WorkSwarm 的 sdresearch MCP 连接。"),
                         ),
                     )
                     return await next_handler(

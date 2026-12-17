@@ -112,6 +112,31 @@ def forbidden(body):
     ) or contains_forbidden_memory_content(body)
 
 
+def study_title(data):
+    """Prefer a topic or a successful search to a final acknowledgement."""
+    b = data["branches"][data["active"]]
+    objective = (data.get("design") or {}).get("objective")
+    if data["mode"] == "evolve" and objective:
+        return objective
+    if b.get("objective") or b.get("name") not in (None, "", "主问题"):
+        return b.get("objective") or b["name"]
+    if objective:
+        return objective
+    versions = data.get("versions", [])
+    for version in versions:
+        search = version.get("literature") or {}
+        if (version.get("branch") == data["active"] and search.get("rows")
+                and search.get("query")):
+            return search["query"]
+    return next((v["text"][:50] for v in reversed(versions) if v.get("text")), "研究笔记")
+
+
+def display_title(item):
+    # Rebuild the old auto-generated label without changing the saved bytes.
+    title = study_title(item["data"]).strip() or "研究笔记"
+    return title.splitlines()[0][:64]
+
+
 def snapshot(s, sid):
     if not occupied(s):
         raise LookupError("还没有可保存的课题或成果。")
@@ -125,7 +150,7 @@ def snapshot(s, sid):
         b.pop("papers", None)
         b.pop("retrieved", None)
         b.pop("lookup_query", None)
-    b = data["branches"][data["active"]]
+        b.pop("paper_request", None)
     d = data.get("design", {})
     if d:
         for k in ("request", "launch", "migrated", "adjust", "new", "summary", "error"):
@@ -137,20 +162,7 @@ def snapshot(s, sid):
                 d.update(step=1, history=[])
                 d.pop("model", None)
                 d.pop("probe", None)
-    title = (
-        d.get("objective")
-        if data["mode"] == "evolve"
-        else b.get("objective") or b["name"]
-    )
-    if not title or title == "主问题":
-        title = d.get("objective") or next(
-            (
-                v["text"][:50]
-                for v in reversed(data.get("versions", []))
-                if v.get("text")
-            ),
-            "研究笔记",
-        )
+    title = study_title(data).strip() or "研究笔记"
     raw = json.dumps(data, ensure_ascii=False, sort_keys=True)
     if len(raw.encode()) > MAX_BYTES:
         raise LookupError("研究进度超过 4 MB，请使用成果页导出研究包。")
@@ -174,7 +186,7 @@ def resume(s, item):
     if lab.digest(raw) != item["sha"] or forbidden(raw):
         raise LookupError("快照校验或记忆保护检查未通过。")
     origin = dict(
-        title=item["title"],
+        title=display_title(item),
         time=item["time"],
         sha=item["sha"],
         session=item["session"][:12],
@@ -195,13 +207,16 @@ def describe(item):
     d = item["data"]
     r = d["branches"][d["active"]].get("research")
     info = f"v{d.get('seq', 0)}" if d.get("seq") else "草稿"
+    count = sum(len(b.get("notes", [])) for b in d["branches"])
+    if count:
+        info += f" · {count} 条证据"
     if r:
         info += " · 第 " + str(r["round"]) + " 轮"
     if d.get("design", {}).get("step"):
         info += " · Evolve " + str(d["design"]["step"]) + "/4"
     return dict(
         token=item["token"],
-        title=item["title"],
+        title=display_title(item),
         info=info + " · " + item["time"][:16].replace("T", " ") + " UTC",
     )
 
@@ -241,7 +256,7 @@ async def perform(ops, s, cmd):
                 raise LookupError("没有找到这份进度，请刷新列表。")
             if action == "load":
                 resume(s, item)
-                return "已接续「" + item["title"] + "」，没有启动运行。"
+                return "已接续「" + display_title(item) + "」，没有启动运行。"
             if action != "drop":
                 raise ValueError("unknown action")
             rows = [x for x in rows if x["token"] != item["token"]]
@@ -274,5 +289,6 @@ async def saved_studies(ops):
         raw = json.dumps(item["data"], ensure_ascii=False, sort_keys=True)
         if lab.digest(raw) != item["sha"] or forbidden(raw):
             raise LookupError("快照校验未通过。")
-        rows.append((item["token"], item["title"], item["data"]))
+        rows.append((item["token"], display_title(item), item["data"],
+                     item["session"] == lab.digest(ops.session_context.session_id)))
     return rows

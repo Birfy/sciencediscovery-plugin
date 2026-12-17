@@ -1,6 +1,7 @@
 """Rebuild SD's local property graph from the session's immutable snapshots."""
 
 import json
+from pathlib import Path
 from .sciencediscovery_memory_graph.local_graph import Graph
 from .lab import digest
 
@@ -16,8 +17,20 @@ def project(state):
             )
         return nodes[key]
 
+    relationships = set()
+
     def link(a, b, t):
-        g.create_rel(t, a, b, {})
+        triple = (a.props["key"], b.props["key"], t)
+        if triple not in relationships:
+            relationships.add(triple)
+            g.create_rel(t, a, b, {})
+
+    def publication(x):
+        # A bare numeric id is not unique across bibliographic databases.
+        identity = [x.get("source"), x["identifier"], x["url"]]
+        doi = x.get("doi") or ""
+        detail = " · ".join(filter(None, [x.get("source"), x["identifier"], doi, x["url"]]))
+        return add("p" + digest(json.dumps(identity)), "文献", x["title"], detail)
 
     def note(s):
         return add("e" + digest(s), "证据", s)
@@ -86,36 +99,13 @@ def project(state):
         for x in v.get("citations", []):
             src = (x["identifier"] + " · " + x["title"])[:280]
             if src in v["sources"]:
-                paper = add(
-                    "p" + x["identifier"],
-                    "文献",
-                    x["title"],
-                    x["identifier"] + " · " + x["url"],
-                )
+                paper = publication(x)
                 if src not in linked_sources:
                     linked_sources.add(src)
                     link(paper, note(src), "题录来源")
-            link(
-                n,
-                add(
-                    "p" + x["identifier"],
-                    "文献",
-                    x["title"],
-                    x["identifier"] + " · " + x["url"],
-                ),
-                "收录证据",
-            )
+            link(n, publication(x), "收录证据")
         for x in v.get("literature", {}).get("rows", []):
-            link(
-                n,
-                add(
-                    "p" + x["identifier"],
-                    "文献",
-                    x["title"],
-                    x["identifier"] + " · " + x["url"],
-                ),
-                "检索到",
-            )
+            link(n, publication(x), "检索到")
         for t in v.get("tools", []):
             link(n, add("t" + t["name"], "工具", t["name"]), "调用记录")
         if v.get("model"):
@@ -173,25 +163,27 @@ def html(state, graph=None):
     data = json.dumps(
         graph if graph is not None else project(state), ensure_ascii=False
     ).replace("<", r"\u003c")
+    assets = Path(__file__).with_name("assets")
     return (
-        """<!doctype html><html lang="zh"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<style>*{box-sizing:border-box}body{margin:0;padding:20px;font:14px/1.6 system-ui;color:#192f4a;background:#fafbfd}header{display:flex;align-items:center;justify-content:space-between}b{font-size:18px}small{color:#60748d}input,button,article{font:inherit;border:1px solid #dfe6f0;border-radius:10px;background:white;padding:10px;width:100%;text-align:left;color:inherit;overflow-wrap:anywhere}input{margin-top:16px}article{padding:16px;margin-bottom:12px;white-space:pre-wrap}button{margin:3px 0;cursor:pointer}button:hover{background:#edf5ff;border-color:#76a5fa}svg{display:block;max-height:390px;width:100%;font-size:12px}g{cursor:pointer}g:hover circle{stroke:#94b8f5;stroke-width:4}#matches{max-height:180px;overflow:auto}#edges{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:5px}</style>
-<header><b>研究记忆图谱</b><small id="stats"></small></header>
-<input type="search" placeholder="查找会话、主张、证据、成果或 DOI" id="query"><div id="matches"></div>
-<svg viewBox="0 0 460 338"></svg><article></article><div id="edges"></div>
-<script>
-const data="""
-        + data
-        + """,by=k=>document.querySelector(k),all=new Map(data.nodes.map(n=>[n.key,n])),svg=by('svg');
-by('#stats').textContent=all.size+' 个节点 · '+data.edges.length+' 条关系';
-function el(tag,props,parent,text=''){let e=document.createElementNS(svg.namespaceURI,tag);for(let k in props)e.setAttribute(k,props[k]);e.textContent=text;parent.append(e);return e}
-function btn(n,rel,box){let b=document.createElement('button');b.textContent=rel+'　'+n.title;b.onclick=()=>{show(n);window.scrollTo(0,0)};box.append(b)}
-function dot(n,x,y,root=false){let g=el('g',{},svg);g.onclick=()=>show(n);el('title',{},g,n.title);el('circle',{cx:x,cy:y,r:root?29:19,fill:root?'#184acb':({文献:'#028573',证据:'#028573',成果:'#7054b9',演化:'#a26511'}[n.kind]||'#467298')},g);el('text',{x,y:y+4,'text-anchor':'middle',fill:'white'},g,n.kind);el('text',{x,y:y+(root?47:36),'text-anchor':'middle',fill:'#253f61'},g,n.title.slice(0,10))}
-function show(n){svg.replaceChildren();let box=by('#edges');box.replaceChildren();by('#matches').replaceChildren();by('#query').value='';let nearby=[];
-for(let [a,b,t] of data.edges)if(a===n.key||b===n.key){let v=all.get(a===n.key?b:a);btn(v,(a===n.key?'→ ':'← ')+t,box);if(!nearby.includes(v))nearby.push(v)}
-let pts=nearby.slice(0,8).map((v,i)=>{let r=i*2*Math.PI/Math.min(8,nearby.length)-Math.PI/2,x=230+157*Math.cos(r),y=158+117*Math.sin(r);el('line',{x1:230,y1:158,x2:x,y2:y,stroke:'#b5c8e3','stroke-width':1.5},svg);return [v,x,y]});pts.forEach(p=>dot(...p));dot(n,230,158,true);by('article').textContent=n.kind+'　'+n.title+'\\n'+n.detail}
-by('#query').oninput=e=>{let q=e.target.value.toLowerCase(),m=by('#matches');m.replaceChildren();if(q)data.nodes.filter(n=>(n.title+n.detail).toLowerCase().includes(q)).slice(0,60).forEach(n=>btn(n,n.kind,m))};show(all.get(data.focus)||data.nodes[0]);</script></html>"""
+        """<!doctype html><html lang="zh"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>""" + (assets / "memory.css").read_text(encoding="utf-8") + """</style>
+<header><h1>研究记忆图谱</h1><small id="stats"></small></header>
+<nav><button id="back">返回</button><button id="home">起点</button>
+<select id="kind" aria-label="节点类型"><option value="">全部类型</option></select>
+<input type="search" placeholder="查找课题、文献、编号或 DOI" id="query" aria-label="查找节点"></nav>
+<div id="matches"></div><main>
+<section><div id="plot"><svg viewBox="0 0 460 328"></svg><footer></footer></div>
+<article aria-live="polite"></article></section>
+<aside><header><b>关联记录</b><small id="count"></small></header><div id="edges"></div></aside>
+</main><script>const data=""" + data + ";\n" +
+        (assets / "memory.js").read_text(encoding="utf-8") + "</script></html>"
     )
+
+
+def same_graph(left, right):
+    """Compare visible content, independent of navigation focus or backend version."""
+    return all(left[k] == right[k] for k in ("nodes", "edges"))
 
 
 def merge(graph, sessions):
@@ -209,8 +201,12 @@ def merge(graph, sessions):
             old = node["key"]
             key = old if node["kind"] in ("文献", "证据") else prefix + old
             keys[old] = key
-            nodes.setdefault(key, dict(node, key=key))
+            copy = dict(node, key=key)
+            if key != old:
+                copy["title"] = label + " · " + copy["title"]
+            nodes.setdefault(key, copy)
         nodes[prefix] = dict(key=prefix, kind="快照", title=label, detail="手动保存")
         edges.extend([[root, prefix, "接续记录"], [prefix, keys["b0"], "研究问题"]])
         edges.extend([keys[a], keys[b], rel] for a, b, rel in other["edges"] if a in keys and b in keys)
-    return dict(nodes=list(nodes.values()), edges=edges, focus=root)
+    unique = [list(edge) for edge in dict.fromkeys(map(tuple, edges))]
+    return dict(nodes=list(nodes.values()), edges=unique, focus=root)

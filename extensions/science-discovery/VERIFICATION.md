@@ -1,3 +1,23 @@
+# ScienceDiscovery 0.9.86 研究进度、证据图谱与项目隔离
+
+在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 开发环境个人模式中，使用「扩展 → 我的扩展 → 创建 → 上传文件创建」从 0.9.85 覆盖安装。安装包 SHA-256 为 `ca1de0708899098f5d4c924d5287c4055b9242d16d66bbaf97c04d8335a9bef0`。没有修改宿主。使用上一轮真实模型及文献服务生成的九版成果和两条手选题录。本轮接续指令直接由扩展执行，没有发起新模型请求。
+
+| 操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 0.9.85 在文献会话切换至「接续」，保存进度并打开项目图谱 | 标题误用最后一条「记录完毕」，同一会话被重复展示。图中 38 个节点、153 条关系 | saved.png、graph.png、hits.png、proof/old.json |
+| 匿名本机个人工作区新建任务，发送「继续上次研究」，再新建空白项目「隔离实验甲」重试 | 个人工作区恢复九版。新项目找不到进度 | resumed.png、history.png、other.png、proof/preswitch.json |
+| 上传 0.9.86，完全退出桌面应用再启动 | 核对 234 个文件，其中两个成员清单由宿主启用。热升级后注册已更新，宿主 stdio 仍连 0.9.85。重启后 PUCT、OpenEvolve、Idea Tree 均报 0.9.86 ready。未据此推断实验已运行 | upgrade.png、installed.txt、versions.txt、proof/boot.txt |
+| 回到原会话，打开接续和项目图谱，筛选文献并查 43184710，点入 v2，再用返回、起点 | 标题取自首个命中检索词 urban heat island。图中 23 个节点、70 条关系。唯一题录可回到 v2，哈希一致。旧快照正文与标题未被改写 | recovered.png、updated.png、filter.png、source.png、proof/interactions.json |
+| 再开个人任务接续，按类型找文献、证据和旧会话的成果 | 两个会话都关联同一篇文献。合并视图 39 个节点、150 条关系。副本单独查询为 24 个节点、79 条关系，比原件多 1 个会话节点、9 条接续成果关系 | loaded.png、crossupdated.png、crosssource.png、note.png、version.png、proof/crossinteractions.json、proof/mcp-graph.json |
+| 已有研究时再次接续，保存副本进度，发送「忘记研究进度 1」移除新存的副本快照 | 拒绝覆盖当前研究。仅移除新存的进度，原快照哈希不变，两个会话仍可读取九版和两条证据。没有带入未完成请求或本轮检索列表 | occupied.png、copied.png、retained.png、proof/copied.json、proof/retained.json |
+| 在隔离实验甲查询「研究进度列表」，再尝试接续 | 无可读进度。通过宿主管理的 sdresearch 调用 memory_graph，仅返回主问题，零条关系 | isolated.png、denied.png、proof/end.json、proof/enddata.json、proof/mcp-graph.json |
+
+通过宿主的 session.get_metadata、memory.status 判断范围和开关，显式快照保存在扩展状态与本机恢复副本中。当前范围以个人工作区或具体项目为界。更换安装包会影响宿主的扩展状态，本轮从恢复副本读出后才在再次保存时写回。升级前请另行导出重要研究，勿先卸载。宿主「设置 → 记忆」开关控制管理页入口。临时开启并进入后，此测试环境提示依赖不支持 Portal，已将入口恢复原状，见 portal.png。未验证宿主全局语义召回、关闭记忆或多用户隔离。
+
+解压验收包，执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。复核脚本对照采集时核过正文的版本哈希、接续记录、去重后的图边和实际界面跳转。proof/events.txt 只保留部分网关请求时间和方法名，包括核验脚本的查询。升级前、热升级后及重启后，技能 17 项、专家模板 9 个和四个服务的 52 个不同名工具清单一致。沿用 publicpapers 的 34 项，sdsources 只补 6 项。216 项单元测试通过，执行包回放仅作附加检查。
+
+仍待对齐[原版 Desktop 的报告内证据卡和上游文件交互](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/scientific-memory.spec.ts)，包括从报告直接打开指定版本与单条证据管理。自动化截取超出窗口高度的整页时阅读器曾关闭，改在原窗口截取可见区域后完成以上操作，窗口尺寸变化的稳定性仍待查。未复测 macOS、团队权限、全量原版流程和真实模型实验。
+
 # ScienceDiscovery 0.9.85 宿主文献检索、失败隔离与引用导出
 
 安装包 SHA-256 为 `c329a8e61dc5ca8f29c17d749c67b3e1cb61d0f250a63a7c994a322745c1b4e3`。在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式，从 0.9.83 覆盖安装中间构建 0.9.84，再安装 0.9.85，均使用「扩展 → 我的扩展 → 创建 → 上传文件创建」。使用前一轮在宿主配置的 publicpapers，实际调用[原版 SD 的 MCP 服务](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/gateway/src/sciencediscovery_gateway/public_biomed_mcp.py)。没有修改宿主，没有独立前端。

@@ -177,3 +177,33 @@ class Transfers(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(ValueError):
             await experiment.samples(ops, {"input": "../sample.txt"})
         session.read_file.assert_awaited_once()
+
+
+class StudyGraph(unittest.TestCase):
+    def test_title_preserves_custom_name_and_uses_first_real_search(self):
+        state=report()
+        v=state["versions"][0]
+        v["literature"]=dict(query="climate",rows=[dict(title="topic")])
+        self.assertEqual(c.study_title(state),"研究温度")
+        state["branches"][0].update(name="主问题",paper_request="old")
+        lab.save(state,"next","记录完毕")
+        item=c.snapshot(state,"test")
+        self.assertEqual(item["title"],"climate")
+        self.assertNotIn("paper_request",item["data"]["branches"][0])
+        item["title"]="记录完毕"
+        self.assertEqual(c.describe(item)["title"],"climate")
+        self.assertIn("1 条证据",c.describe(item)["info"])
+
+    def test_graph_avoids_duplicate_edges_and_preserves_distinct_sources(self):
+        state=report()
+        v=state["versions"][0]
+        paper=dict(identifier="1",title="title",source="a",url="https://a.org/1",doi="10.9876/test")
+        v["literature"]=dict(rows=[paper,dict(paper),dict(paper,source="b",url="https://b.org/1",doi="")])
+        g=memory.project(state)
+        self.assertEqual(len([e for e in g["edges"] if e[-1]=="检索到"]),2)
+        self.assertTrue(any("10.9876/test" in node["detail"] for node in g["nodes"]))
+        self.assertTrue(memory.same_graph(g,dict(g,focus="v1")))
+        self.assertFalse(memory.same_graph(g,dict(g,edges=[])))
+        merged=memory.merge(g,[("id","another",g)])
+        self.assertEqual(len(merged["edges"]),len(set(map(tuple,merged["edges"]))))
+        self.assertTrue(any(x["title"].startswith("another · v1") for x in merged["nodes"]))

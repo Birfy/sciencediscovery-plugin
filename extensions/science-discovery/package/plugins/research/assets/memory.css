@@ -1,0 +1,42 @@
+:root {
+  color-scheme: light dark;
+  --bg: #fff; --fg: #20232a; --muted: #656d79; --border: #e4e6eb;
+  --wash: #f6f7fa; --active: #eaf1ff; --accent: #2058c8;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #191b20; --fg: #f4f4f5; --muted: #b2b7c1; --border: #373b45;
+    --wash: #22252d; --active: #243659; --accent: #9dc2ff; }
+}
+* {box-sizing:border-box}
+body {font:14px/1.55 system-ui,sans-serif; margin:0 auto; max-width:1100px;
+  padding:16px clamp(12px,3vw,26px); color:var(--fg); background:var(--bg)}
+header,nav,footer,.row {display:flex;align-items:center;gap:8px}
+header {justify-content:space-between;margin-bottom:12px}
+h1 {font-size:17px;margin:0}
+small,footer,button:disabled {font-size:12px;color:var(--muted)}
+button,input,select {font:inherit;color:inherit;background:var(--bg);
+ border:1px solid var(--border);border-radius:8px;padding:7px 10px;min-width:0}
+button,select {cursor:pointer}
+button:disabled {opacity:.55;cursor:default}
+button:not(:disabled):hover,.row:hover {background:var(--wash);color:var(--accent)}
+:focus-visible {outline:2px solid var(--accent);outline-offset:1px}
+input {flex:1}
+nav {flex-wrap:wrap;margin-bottom:12px}
+nav button,select {font-size:13px}
+#matches {max-height:200px;overflow:auto}
+main {display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
+section,aside {min-width:0}
+#plot {border-radius:12px; background:radial-gradient(var(--border) .8px,transparent 1px) 0 0/14px 14px,var(--wash)}
+svg {display:block;width:100%;max-height:340px;font:13px system-ui}
+g {cursor:pointer}
+g:hover circle,g:focus circle {stroke:var(--accent);stroke-width:3}
+article {overflow-wrap:anywhere;max-height:190px;overflow:auto;padding:12px 0}
+article b {font-weight:600}
+article small {display:block;margin-top:6px;white-space:pre-wrap;line-height:1.75}
+.tag {display:inline-block;font-size:12px;color:var(--accent);background:var(--active);border-radius:5px;padding:2px 6px;margin-right:8px}
+aside>header {margin-bottom:6px}
+.row {border:0;border-bottom:1px solid var(--border);border-radius:0;text-align:left;width:100%;padding:10px 4px;font-size:13px}
+.row span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}
+.row small {min-width:65px}
+footer {justify-content:center;padding-bottom:8px;min-height:25px}
+@media(min-width:840px) {main {grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px}}
