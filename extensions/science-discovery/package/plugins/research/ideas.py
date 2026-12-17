@@ -400,13 +400,15 @@ async def execute(s, data, name, model, notify=None, stop=None, backend=None):
             source="unknown", query=r["objective"], inferred=True
         )
         v["literature"] = dict(lookup, rows=rows)
-        v["tools"].append(
-            dict(
-                name="mcp_sdliterature_search",
-                id="idea-source",
-                sha=lab.digest(json.dumps(rows, sort_keys=True)),
-            )
+        providers = dict.fromkeys(
+            item.get("provider") or "mcp_sdliterature_search"
+            for item in (lookup.get("searches") or [lookup])
         )
+        for index, provider in enumerate(providers):
+            v["tools"].append(dict(
+                name=provider, id=f"idea-source-{index}" if index else "idea-source",
+                sha=lab.digest(json.dumps(rows, sort_keys=True)),
+            ))
     if backend:
         v["tools"].append(
             dict(

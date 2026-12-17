@@ -26,10 +26,11 @@ SOURCES = (
     "openalex",
     "doi",
     "arxivid",
+    "host",
 )
 SPECS = {
     "search_literature": (
-        "Search public scholarly literature via WorkSwarm sdliterature MCP. 文献检索首选。Use public keywords only, or an exact DOI/arXiv ID. Returns verified identifiers, URLs, metadata and available abstracts, not full text. No paid search.",
+        "Search public scholarly literature via WorkSwarm. For an explicitly authorized host literature MCP use source=host with query=public identifier or keywords. Otherwise use sdliterature MCP. 文献检索首选。Use public keywords only, or an exact DOI/arXiv ID. Returns verified identifiers, URLs, metadata and available abstracts, not full text. No paid search.",
         {
             "query": string(250),
             "source": {"type": "string", "enum": list(SOURCES)},
@@ -327,12 +328,13 @@ async def literature(ops, turn, state, args):
         return dict(error="本轮已完成五次文献检索请求，请汇总已有证据并列出缺口。")
     turn["literature_calls"] = turn.get("literature_calls", 0) + 1
     ix = state["active"]
+    permission = state.get("mcp")
     try:
-        papers = await asyncio.wait_for(
-            setup_sd.search(query.strip(), source, limit), timeout=23
-        )
+        request = (setup_sd.host_papers(permission, query, limit) if source == "host"
+                   else setup_sd.search(query, source, limit))
+        papers = await asyncio.wait_for(request, timeout=23)
     except setup_sd.LiteratureUnavailable as exc:
-        return dict(error=str(exc), service="sdliterature")
+        return dict(error=str(exc), service="host" if source == "host" else "sdliterature")
     except (TimeoutError, ConnectionError, OSError):
         return dict(
             error="文献服务超时或网关不可达。可缩小检索范围或稍后重试。", source=source
@@ -346,13 +348,12 @@ async def literature(ops, turn, state, args):
     # if a concurrent panel action advances the state version.
     prepared = turn.get("prepared_tree")
     branch = state["branches"][ix]
-    if (prepared == (ix, branch.get("objective")) and not branch.get("research")
-            and not branch.get("skip_lookup") and papers["rows"]):
-        turn.setdefault("tree_searches", []).append(papers)
     saved = False
     try:
         snap = await recovery.get(ops, STATE)
         latest = unpack(snap)
+        if source == "host" and latest.get("mcp") != permission:
+            return dict(error="授权已经变更，本次未采用返回的题录。")
         if (
             latest["active"] == ix
             and latest["branches"][ix]["name"] == state["branches"][ix]["name"]
@@ -365,9 +366,14 @@ async def literature(ops, turn, state, args):
         logging.getLogger(__name__).warning(
             "SD paper snapshot not saved: %s", type(exc).__name__
         )
+        if source == "host":
+            return dict(error="未能确认会话授权，本次未采用返回的题录。")
+    if (prepared == (ix, branch.get("objective")) and not branch.get("research")
+            and not branch.get("skip_lookup") and papers["rows"]):
+        turn.setdefault("tree_searches", []).append(papers)
     return dict(
         **papers,
-        service="sdliterature.search",
+        service=papers.get("provider", "sdliterature.search"),
         saved=saved,
         evidence="题录和可用摘要，非全文。只引用返回的标识与链接。",
     )

@@ -128,6 +128,10 @@ REVIEW_UNAVAILABLE = (
 
 
 async def prepare_review(ops, state):
+    # Old results remain in the notebook and in version history, not on this request.
+    review = state["branches"][state["active"]].get("review")
+    if review:
+        review.pop("request", None)
     if not inputs(state, "review"):
         return "请先提供证据或成果。"
     try:
@@ -293,7 +297,8 @@ async def execute(state, kind, name, *, expected=None):
             {k: v for k, v in r.items() if k != "content"} for r in results
         ]
         branch["review"] = dict(
-            id=entry["id"], results=results, signature=signature(state, kind)
+            id=entry["id"], results=results, signature=signature(state, kind),
+            request=state.get("chat_request"),
         )
         return "两份审阅意见已保存到成果。"
     run = branch["run"]

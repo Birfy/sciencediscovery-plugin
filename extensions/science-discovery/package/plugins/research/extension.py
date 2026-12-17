@@ -617,6 +617,14 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 )
             )
             rows.append(muted(server + (" · " + note if note else "")))
+        providers = {}
+        for record in status.get("hostSources", {}).get("used", {}).values():
+            name = record["server"]
+            providers[name] = providers.get(name, 0) + 1
+        if providers:
+            rows.append(muted("沿用 " + "、".join(
+                f"{name}（{count}）" for name, count in providers.items()
+            ) + "。授权仍按宿主完整工具名生效。"))
         if status.get("checked"):
             source += " · " + time.strftime(
                 "%m-%d %H:%M:%S", time.localtime(status["checked"])
@@ -654,6 +662,10 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 [text(state["mcp"]), row(action("撤销授权", "revoke", icon="x"))]
             )
         else:
+            choices = [(name, name) for name in setup_sd.paper_providers(status)]
+            if choices:
+                mcp.append(menu("allow_mcp", "选择授权来源", choices,
+                                text("授权宿主文献工具"), placement="bottomLeft"))
             mcp.append(entry("allow_mcp", "粘贴 mcp_ 开头的完整工具名，回车确认"))
             if state.get("invalid"):
                 mcp.append(text("请检查工具全名，不能使用通配符。", type="danger"))
@@ -1736,6 +1748,15 @@ def tree_launch(s):
     return column(*lines, gap="sm")
 
 
+def cancel_review(state, key):
+    job = state.get("pending") or {}
+    if job.get("kind") != "review" or key != "cancel_review_" + job["id"]:
+        return False
+    state.pop("pending")
+    state["chat_note"] = "已取消本次复核，原成果保留。"
+    return True
+
+
 def chat_card(s, *, compact=False):
     b = conversation.current(s)
     r = b.get("research")
@@ -1889,7 +1910,9 @@ def chat_card(s, *, compact=False):
     if s.get("chat_note"):
         cards.append(muted(s["chat_note"]))
     review = b.get("review")
-    if review and review["id"] == s.get("seq") and job.get("kind") != "review":
+    if (review and review["id"] == s.get("seq")
+            and review.get("request") and review["request"] == s.get("chat_request")
+            and job.get("kind") != "review"):
         for result in review["results"]:
             cards.append(
                 column(
@@ -1923,7 +1946,7 @@ def chat_card(s, *, compact=False):
         ))
         links = [
             action("确认复核", "execute_" + job["id"], color="blue", variant="solid"),
-            action("取消", "cancel", type="text"),
+            action("取消", "cancel_review_" + job["id"], type="text"),
         ]
     elif not live and mode != "off":
         if (
@@ -3500,6 +3523,12 @@ class Research:
                 await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                 await self.repaint(ops, d)
                 await self.launch(ops, d)
+                return receipt
+            if key.startswith("cancel_review_"):
+                if not cancel_review(state, key) or sid in self.jobs:
+                    return receipt
+                await recovery.put(ops, STATE, state, expected_version=snapshot.version)
+                await self.chat_refresh(ops, state)
                 return receipt
             job = state.pop("pending", None)
             state.pop("notice", None)

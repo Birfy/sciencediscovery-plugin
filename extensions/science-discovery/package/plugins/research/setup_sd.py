@@ -170,6 +170,64 @@ async def import_experts(rpc, directory, results):
             results["failed"].append(item.name)
 
 
+def source_fingerprint(tool):
+    """Match the complete public contract, never infer compatibility from a label."""
+    schema = {k: tool.get(k) for k in ("description", "inputSchema", "outputSchema")}
+    return hashlib.sha256(json.dumps(schema, sort_keys=True).encode()).hexdigest()
+
+
+def source_contracts():
+    return json.loads((PACKAGE / "source-tools.json").read_text(encoding="utf-8"))
+
+
+def source_args(names):
+    return ["--host=" + ",".join(sorted(names))] if names else []
+
+
+def filtered_sources(args):
+    """Recognize only canonical exclusions produced for our source connector."""
+    if len(args) == 2:
+        return set()
+    if len(args) != 3 or not isinstance(args[2], str):
+        return None
+    names = set(args[2].removeprefix("--host=").split(","))
+    if source_args(names) != args[2:] or not names <= source_contracts().keys():
+        return None
+    return names
+
+
+async def host_sources(rpc):
+    """Inspect connected servers only. Never invoke, reconnect or authorize their tools."""
+    contracts = source_contracts()
+    used, retained = {}, set()
+    items = (await rpc("mcp.list", dict(filter="local")))["items"]
+    for entry in items:
+        server = entry.get("name")
+        if server == "sdsources":
+            detail = (await rpc("mcp.show", dict(name=server)))["item"]
+            retained = filtered_sources(detail.get("args") or []) or set()
+            continue
+        if (not server or server in {*SERVERS, SERVER} or entry.get("installed") is False
+                or entry.get("connection_state") != "connected"):
+            continue
+        try:
+            async with asyncio.timeout(4):
+                detail = (await rpc("mcp.show", dict(name=server)))["item"]
+                if (detail.get("enabled") is False or detail.get("connection_state") != "connected"
+                        or not any(t["name"].replace("-", "_") in contracts
+                                   for t in detail.get("tools", []))):
+                    continue
+                rows = (await rpc("mcp_app.list_tools", dict(server=server)))["tools"]
+                for tool in rows:
+                    name = tool["name"].replace("-", "_")
+                    if name in contracts and source_fingerprint(tool) == contracts[name]:
+                        used.setdefault(name, dict(server=server, tool=tool["name"]))
+        except (ValueError, KeyError, TypeError, TimeoutError):
+            continue
+    # A connector going offline must not silently turn on a second implementation.
+    return dict(used=used, unavailable=sorted(retained - used.keys()))
+
+
 async def import_resources():
     base = PACKAGE / "resources"
     async with local_gateway() as rpc:
@@ -185,9 +243,14 @@ async def import_resources():
         for name in (*SERVERS, SERVER):
             key = "literature" if name == SERVER else name
             try:
-                status = await connect_service(rpc, name, provision=True)
+                plan = None
+                if name == "sdsources":
+                    plan = results["hostSources"] = await host_sources(rpc)
+                status = await connect_service(rpc, name, provision=True, plan=plan)
                 results[key] = status
-                if status == "connected":
+                if status == "connected" and plan:
+                    results["checks"][name] = await source_health(rpc, plan)
+                elif status == "connected":
                     results["checks"][name] = await health(rpc, name)
                 elif status != "disabled":
                     results["failed"].append(name)
@@ -252,10 +315,11 @@ def matches(d):
     return d.get("args") == ["-I", str(SCRIPT)] and d.get("command") == python_command()
 
 
-def owned_prior(details, script=None):
+def owned_prior(details, script=None, *, update_filter=False):
     args = details.get("args") or []
+    sources = script is not None and script.name == "sources_server.py"
     if (
-        len(args) != 2
+        (filtered_sources(args) is None if sources else len(args) != 2)
         or args[0] != "-I"
         or details.get("command") not in (sys.executable, python_command())
         or details.get("transport") != "stdio"
@@ -275,7 +339,8 @@ def owned_prior(details, script=None):
         and len(old) > 1
         and old[1:] == new[1:]
         and all(re.fullmatch(r"0\.9\.(?:0|[1-9][0-9]{0,4})", v) for v in (old[0], new[0]))
-        and int(old[0].split(".")[-1]) < int(new[0].split(".")[-1])
+        and (int(old[0].split(".")[-1]) < int(new[0].split(".")[-1])
+             or (sources and update_filter and old == new))
         and details.get("enabled") is not False
         and not (
             set(details.get("env") or {})
@@ -406,13 +471,31 @@ async def check_tools(rpc, name):
     return f"{len(names)} 个工具可用"
 
 
-async def connect_service(rpc, name, *, provision):
+async def source_health(rpc, plan):
+    used = plan["used"]
+    expected = source_contracts().keys() - used.keys() - set(plan["unavailable"])
+    if plan.get("covered"):
+        return f"全部 {len(used)} 个工具沿用宿主"
+    tools = (await rpc("mcp_app.list_tools", dict(server="sdsources")))["tools"]
+    names = {t["name"] for t in tools}
+    if names != expected:
+        raise CheckFailed("工具清单未刷新，请完全退出并重启 WorkSwarm 后再自检。")
+    if plan["unavailable"]:
+        raise CheckFailed(f"原宿主的 {len(plan['unavailable'])} 个工具不可用，请检查对应连接。")
+    if used:
+        return f"补充 {len(names)} 个工具，沿用宿主 {len(used)} 个"
+    return f"{len(names)} 个工具可用"
+
+
+async def connect_service(rpc, name, *, provision, plan=None):
     path = SCRIPT if name == SERVER else PACKAGE / SERVERS[name]
     if not path.is_file():
         raise FileNotFoundError(name)
     config = dict(spec(), name=name, args=["-I", str(path)])
     if name == "sdresearch":
         config["env"] = {}
+    if name == "sdsources" and plan:
+        config["args"] += source_args(set(plan["used"]) | set(plan["unavailable"]))
     exists = next(
         (
             x
@@ -422,6 +505,9 @@ async def connect_service(rpc, name, *, provision):
         None,
     )
     if not exists:
+        if name == "sdsources" and plan and plan["used"].keys() == source_contracts().keys():
+            plan["covered"] = True
+            return "connected"
         # Never race first-run installation by registering the unchecked host interpreter.
         if not provision and report().get("stage"):
             raise CheckFailed("请查看科研笔记中的后端自检，等待运行环境就绪。")
@@ -453,7 +539,7 @@ async def connect_service(rpc, name, *, provision):
             and current.get("transport") == "stdio"
             and not current.get("env")
         )
-        if not switch and not owned_prior(current, path):
+        if not switch and not owned_prior(current, path, update_filter=bool(plan)):
             raise CheckFailed("同名 MCP 配置冲突，已保留原配置")
         if name == "sdresearch" and current.get("env"):
             return "disabled"
@@ -559,35 +645,81 @@ async def search(query, source="all", limit=5):
             reply = await fresh_call(arguments)
         else:
             raise RuntimeError("Unexpected MCP tool list")
-        data = reply.get("structuredContent") or {}
-        if reply.get("isError") or not isinstance(data.get("records"), list):
-            raise ValueError("No verifiable response")
-        rows = []
-        for r in data["records"][:limit]:
-            url = str(r.get("url") or "")
-            if not url.startswith(("https://", "http://")):
-                continue
-            rows.append(
-                dict(
-                    title=str(r["title"])[:240],
-                    url=url[:400],
-                    identifier=str(r["identifier"])[:160],
-                    year=str(r.get("year") or "")[:6],
-                    source=str(r.get("source") or source)[:30],
-                    doi=str(r.get("doi") or "")[:180],
-                    authors=[str(n)[:90] for n in (r.get("authors") or [])[:5]],
-                    scope="abstract" if r.get("abstract") else "metadata",
-                    abstract=str(r.get("abstract") or "")[:520],
-                )
+        return paper_records(reply, query, source, limit)
+
+
+# Only the read-only, pinned bibliographic contracts can use this path.
+PAPER_SOURCES = {
+    "arxiv_get_paper": "arxivid", "arxiv_search": "arxiv",
+    "pubmed_search": "pubmed", "europe_pmc_search": "europepmc",
+}
+
+
+def paper_providers(status):
+    providers = {}
+    for key, entry in status.get("hostSources", {}).get("used", {}).items():
+        if key in PAPER_SOURCES:
+            name = f"mcp_{entry['server']}_{entry['tool']}"
+            if re.fullmatch(r"mcp_[A-Za-z0-9._-]{1,120}", name):
+                providers[name] = (key, entry)
+    return providers
+
+
+async def host_papers(permission, query, limit):
+    """The model cannot choose the server, method or arbitrary arguments."""
+    provider = paper_providers(report()).get(permission)
+    if not provider:
+        raise LiteratureUnavailable("请在科研笔记的 MCP 例外中授权一个已匹配的宿主文献工具。")
+    key, entry = provider
+    source = PAPER_SOURCES[key]
+    if not public_terms(query) or type(limit) is not int or not 1 <= limit <= 10:
+        raise ValueError("Invalid public query")
+    if source == "arxivid":
+        if not re.fullmatch(r"(?:[0-9]{4}[.][0-9]{4,5}|[a-zA-Z.-]+/[0-9]{7})(?:v[1-9][0-9]*)?", query):
+            raise LiteratureUnavailable("已授权按 arXiv 编号查询，请只传论文编号。")
+        args = {"identifier": query}
+    else:
+        args = {"query": query, "limit": limit}
+    async with local_gateway() as rpc:
+        plan = await host_sources(rpc)
+        if plan["used"].get(key) != entry:
+            raise LiteratureUnavailable("已授权的宿主文献工具离线或已变更，请自检后重新核对。")
+        reply = await rpc("mcp_app.call_tool", dict(**entry, arguments=args))
+    papers = paper_records(reply, query, source, limit)
+    papers["provider"] = permission
+    return papers
+
+
+def paper_records(reply, query, source, limit):
+    data = reply.get("structuredContent") or {}
+    if reply.get("isError") or not isinstance(data.get("records"), list):
+        raise ValueError("No verifiable response")
+    rows = []
+    for r in data["records"][:limit]:
+        url = str(r.get("url") or "")
+        if not url.startswith(("https://", "http://")):
+            continue
+        rows.append(
+            dict(
+                title=str(r["title"])[:240],
+                url=url[:400],
+                identifier=str(r["identifier"])[:160],
+                year=str(r.get("year") or "")[:6],
+                source=str(r.get("source") or source)[:30],
+                doi=str(r.get("doi") or "")[:180],
+                authors=[str(n)[:90] for n in (r.get("authors") or [])[:5]],
+                scope="abstract" if r.get("abstract") else "metadata",
+                abstract=str(r.get("abstract") or "")[:520],
             )
-        return dict(
-            query=query,
-            source=source,
-            rows=rows,
-            failed=(data.get("data") or {}).get("failed", []),
-            counts=(data.get("data") or {}).get("counts", {}),
-            at=data.get("retrievedAt"),
         )
+    return dict(
+        query=query,
+        source=source,
+        rows=rows,
+        failed=(data.get("data") or {}).get("failed", []),
+        counts=(data.get("data") or {}).get("counts", {}),
+        at=data.get("retrievedAt"),
+    )
 
 
 def report():

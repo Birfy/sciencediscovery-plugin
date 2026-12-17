@@ -1,3 +1,25 @@
+# ScienceDiscovery 0.9.83 宿主 MCP 复用和复核取消
+
+在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式，从 0.9.81 依次升级至中间构建 0.9.82 和 0.9.83。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」导入 ZIP，未改动宿主。使用[原版 SD 的 MCP 服务](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/gateway/src/sciencediscovery_gateway/public_biomed_mcp.py) 构造真实的宿主已有工具情形。在本次隔离配置中，事先通过宿主的 mcp.register_custom、mcp.connect 注册为 publicpapers。模块文件 SHA-256 为 `46b048e160b2a183edf657f160eba13fab43896a696bdc6e496dc6d54d191f38`。此服务用于验收，不要求用户另装。
+
+安装包 SHA-256 为 `e00dbd540304fa4530df7672e2a08c07dd3a9d0aa7bc012990e26146dd5813e9`。
+
+| 操作 | 实际结果 | 证据 |
+|---|---|---|
+| 0.9.81 从宿主读取 publicpapers 与 sdsources 的实际工具描述 | 34 项与 40 项重叠，其中 32 项名称相同，2 项只差连字符与下划线。逐项比较说明、输入和输出结构 | proof/original.json、prior.json、before.json |
+| 覆盖安装 0.9.82，退出前检查服务 | 新配置已写入，旧进程仍列出 40 项。自检未通过并提示重启 | upload.png、proof/upgrade.json、hot.json、versions82.txt |
+| 完全退出、重开，进入原会话，在「科研笔记 → 工具与资源」点「重新自检并修复」再刷新 | 宿主提供 34 项，插件补充 6 项，另有文献聚合 5 项和科研引擎 7 项。52 个名称无重复。17 个技能和 9 个专家模板的内容摘要及启用状态均保持。重复自检清单一致 | resources.png、checked.png、proof/remaining.json、current.json、reopened.json、checked.json、ready.json、rechecked.json |
+| 0.9.82 在研究报告会话发送「专家复核」，点击卡片的「专家复核 → 取消」，再导出研究包 | 旧复核内容不再出现在取消提示下。v1–v3 文档摘要、元数据与 0.9.81 导出一致。未新增专家请求。主模型仍能自行撰写审阅意见，须看卡片确认是否执行双角色复核 | prior-cancel.png、confirm.png、cancel.png、cancelled.png、proof 下的版本和导出摘要 |
+| 0.9.82 经 WorkSwarm 的 mcp_app.call_tool 查 arXiv，再给主会话手工添加只读授权 | 宿主返回 1706.03762v7 和 Attention Is All You Need，主模型两次 tool_search 却没找到。保留失败记录，随后撤销授权 | proof/record.json、failed-lookup.jsonl、allow.png、first-call.png |
+| 0.9.83 再次覆盖安装，重启后进入原会话 | 两次覆盖各核对 232 个文件。宿主仅为两个子插件清单添加启用标记。科研服务版本由 0.9.82 切到 0.9.83 | upgrade.png、installed.txt、versions.txt、proof/boot83.txt |
+| 0.9.83 原会话授权，另建会话执行三次相同的查号操作 | 新会话未继承授权。点「科研笔记 → 工具与资源 → MCP 例外 → 授权宿主文献工具」，选择 mcp_publicpapers_arxiv_get_paper。授权前被拒，授权后查到 1706.03762v7，撤销后再次被拒。三次 search_literature 只有中间一次进入 mcp_app.call_tool。旧题录仍可在「文献」查看 | choose.png、denied.png、authorized.png、real.png、revoked.png、paper.png、proof/events.txt、requests.jsonl、papers.json、chat1–3 |
+| 主对话点击「专家复核 → 取消」，前后分别导出研究包 | 取消前后 5 个工作区条目校验值全部一致。三个已归档回复的工具返回值 SHA-256 均可独立复算 | confirm83.png、cancel83.png、chat83.png、after83.png、proof/chat83-export.json、after83-export.json、check.py |
+| 回到最初查不到工具的长会话，直接要求用已授权的宿主文献工具重试，未指定函数名 | 此前一次长会话请求在本地测试转发器被拒（HTTP 403）。将转发器请求体限制从 165000 调至 260000 字节，重试实测 172104–175608 字节，三次模型请求均成功。主模型选择 source=host，实查同一条目，检索时间与新会话不同。v4 失败、v5 成功，旧记录保留。结束后也撤销此会话授权 | retry.png、retry83.png、proof/retry-events.txt、retry.jsonl、retry-papers.json、version4–5 |
+
+验收包解压后运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本根据原始工具结构计算重叠，用真实题录及错误内容重建四次工具返回值，并对照两个会话导出的文档哈希和工具调用摘要。离线复核不会发起新网络请求。测试期间实际模型为 deepseek-flash，转发器只留请求时间、哈希和状态等元数据。主会话报告导出的 model 字段为空，模型名由独立请求日志核对。自动化 210 项通过，压缩和程序复算是附加检查，未计作本版桌面实验验收。
+
+尚未完成的部分包括其余三个文献入口的本版本主对话实调、其余宿主工具的模型发现与权限、整套团队委派、macOS 安装和全流程桌面回归。复用 34 项是这组真实目录的匹配结果，不代表每台机器都预装了它们。只核对 40 项科研数据源的契约，聚合及实验等服务不按名称自动替换。升级时若看到旧进程或工具列表未刷新，请完全退出 WorkSwarm，再启动和自检。工作区锚点、模型与证据来源等其他差距见 PARITY.md。
+
 # ScienceDiscovery 0.9.81 宿主专家优先与双角色复核
 
 在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式使用全新配置。未修改宿主代码。[原版研究基线](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407) 只用作角色和功能对照。本次验证 WorkSwarm 内的专家复核和资源管理，不覆盖原版的团队调度。
