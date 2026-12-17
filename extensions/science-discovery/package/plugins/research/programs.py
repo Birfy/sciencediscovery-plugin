@@ -9,6 +9,29 @@ class ExperimentError(ValueError):
     pass
 
 
+# See SD packages/schema/src/evolve-budget.ts. The larger ceiling is
+# opt-in and does not change reasoning options on the host's provider.
+EXTENDED = {"puct": 96_000, "openevolve": 128_000}
+RUN_TOKENS = 600_000
+
+
+def budget(d):
+    extended = (d.get("kind") == "program" and not d.get("local")
+                and d.get("extended") is True)
+    return dict(
+        maxTokensPerCall=EXTENDED[d["algorithm"]] if extended else 16_000,
+        modelTimeoutSeconds=900 if extended else 120,
+        timeoutSeconds=7200 if extended else 1200,
+        maxTokens=RUN_TOKENS,
+    )
+
+
+def model_options(d):
+    if d.get("kind") == "program" and d.get("extended") and not d.get("local"):
+        return dict(program=True, limits=budget(d))
+    return dict(program=d.get("kind") == "program")
+
+
 def path(name, suffix):
     if (
         not isinstance(name, str)
@@ -293,12 +316,19 @@ def describe(d):
         )
     if d["step"] == 2:
         return f"{d['probe']['backend']} · 两次基线复评 {metric}，实测 {d['probe']['value']:.6g}。无效候选已拒绝。探索、复评、测试各分配 4、4、2 个分片，具体划分由评估器实现。"
+    limits = budget(d)
     return (
         f"{d['algorithm']} · 最多 {d['rounds']} 次扩展。"
         + (
             "使用项目候选，不调用额外模型。"
             if d["local"]
-            else f"将任务、代码和评估反馈交给 {d['model']}，最多 {d['rounds']} 次额外生成请求，每次输出上限 16,000 token（含推理）。"
+            else (
+                f"将任务、代码和评估反馈交给 {d['model']}，最多 {d['rounds']} 次额外生成请求。"
+                f"每次输出上限 {limits['maxTokensPerCall']:,} token（含推理），"
+                f"最长 {limits['modelTimeoutSeconds']} 秒。总预算 {RUN_TOKENS:,} token，"
+                f"{limits['timeoutSeconds']//60} 分钟。"
+                + ("使用流式接口，可能增加费用。" if d.get("extended") else "回复「提高预算」可减少推理截断。")
+            )
         )
         + "确认后在隔离环境运行。"
     )

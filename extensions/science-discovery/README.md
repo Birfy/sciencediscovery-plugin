@@ -16,6 +16,8 @@
 
 看板显示实际服务版本。模型生成候选时，等待回复和等待评估分别显示。请求次数与已评估数量单独计算。截断的代码不会用于评分。未完成的任务不生成成果，点击「重新验证」回到第一步，确认后重新运行。升级后若宿主连接仍指向旧版，插件在确认宿主授权和服务路径后为该任务启动本版 stdio MCP。不会自动重放已提交的任务。待其他任务结束后完全退出并重开 WorkSwarm，可释放宿主仍保留的旧连接。
 
+模型生成程序候选时，第 3 步可点「提高预算」或在主对话发送同名指令。默认每次最多输出 16,000 token、等待 120 秒。提高后通过宿主流式接口接收候选，需服务支持流式响应并返回正常结束标记。PUCT 每次最多 96,000，OpenEvolve 最多 128,000，单次等待 900 秒，整次搜索最多 120 分钟。仍需确认启动，费用可能增加。每次调用前从 600,000 token 中扣除已报告用量，余量不足一次完整输出就停止。服务不报告用量时按输出上限预留，不显示估算为实测。输入也可能计费，最后一次请求可能超出规划总量。提高预算不改变服务端限制或推理设置，重试默认恢复标准预算。
+
 ## 导出研究包和复算材料
 
 打开「科研笔记 → 成果」。点击「导出研究包」保存会话研究树、证据及成果版本。完整版本会登记到原版 Desktop 的产物列表，内容被截断的版本只保留工作区片段和历史摘要。未包含完整对话、执行轨迹或外部项目目录。包中可能有研究资料及代码，请在分享前检查。
@@ -28,7 +30,7 @@
 
 在回复里，插件按宿主当前任务的目录清单核对文件名。同名文件显示相对路径，只有文件名且有歧义时不加按钮。单独提到 PDB 不会再切换到数据分析。插件在点击时再次核对目录并按宿主权限读取当前文件，不能从按钮回看文件被覆盖前的版本。大目录被截断、路径过深或绑定未就绪时可能没有按钮，请手动指定相对路径。个人会话从 0.9.63 开始在恢复副本里保留最近 32 条含文件的回复，每条最多 6 个相对路径。更早已丢失的按钮不会自动补回。
 
-主会话发送 `预览文件：outputs/1UBQ.pdb`（换成工作区里的实际路径），点击「用 SD 预览」。悬停查看原子坐标，拖动旋转，单击在阅读器内放大，Esc 返回。若要占满窗口，使用 WorkSwarm 面板右上角「放大」。有 WebGL 时点击「Mol*」按需加载离线结构分析组件。选中序列栏的两个残基后，用 Measurements → Add → Distance 测量两个选择区域的包围球中心距离。无 WebGL 时自动使用兼容画布，无法显示丝带或使用 Mol*。可用 `python tests/check_reader.py ScienceDiscovery-0.9.70.zip /path/to/1UBQ.pdb` 在安装 Chromium 和 Python Playwright 的环境中复测兼容路径。
+主会话发送 `预览文件：outputs/1UBQ.pdb`（换成工作区里的实际路径），点击「用 SD 预览」。悬停查看原子坐标，拖动旋转，单击在阅读器内放大，Esc 返回。若要占满窗口，使用 WorkSwarm 面板右上角「放大」。有 WebGL 时点击「Mol*」按需加载离线结构分析组件。选中序列栏的两个残基后，用 Measurements → Add → Distance 测量两个选择区域的包围球中心距离。无 WebGL 时自动使用兼容画布，无法显示丝带或使用 Mol*。可用 `python tests/check_reader.py ScienceDiscovery-0.9.72.zip /path/to/1UBQ.pdb` 在安装 Chromium 和 Python Playwright 的环境中复测兼容路径。
 
 ## 计算实验、画布与恢复
 
@@ -47,7 +49,7 @@ WorkSwarm 0.2.11.beta1 停用插件或上传新版时可能清除旧会话的扩
 
 macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh`。请用同一系统账户，确认没有实验正在执行，并在两次运行脚本前都彻底退出 WorkSwarm。
 
-1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.70`，可能包含本机研究资料，请妥善保管。
+1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.72`，可能包含本机研究资料，请妥善保管。
 2. 打开 WorkSwarm，直接安装新版 ZIP，先别在原会话发消息。彻底退出 WorkSwarm。
 3. 运行 `bash sd-state.sh restore`，再重启 WorkSwarm，回到原会话查询实验状态。脚本只补回缺失的文件，已有同名记录会跳过，不合并或覆盖。
 
@@ -67,10 +69,10 @@ macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh
 python3 build.py
 ```
 
-生成的 `ScienceDiscovery-0.9.70.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
+生成的 `ScienceDiscovery-0.9.72.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
 
 ```text
-/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.70.zip"
+/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.72.zip"
 /extension query science.discovery.native
 ```
 
@@ -92,7 +94,7 @@ python3 build.py
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install mcp==1.30.0 fastapi==0.168.1 websockets==15.0.1
-.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.70.zip
+.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.72.zip
 ```
 
 完整测试还需 WorkSwarm 0.2.11.beta1 开发环境，确保当前 Python 可以导入该版本的 `jiuwenswarm`、`openjiuwen` 等依赖。测试使用模拟模型响应。项目程序运行需可用的隔离后端。

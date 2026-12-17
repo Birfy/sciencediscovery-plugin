@@ -50,7 +50,7 @@ def connection(selected=None):
     return name, client
 
 
-def configured_model(name, *, program=False, tree=False):
+def configured_model(name, *, program=False, tree=False, limits=None):
     # Use the same JiuwenSwarm model factory pattern as the installed duplex extension.
     from jiuwenswarm.common.reasoning_injector import (
         build_reasoning_model_request_kwargs,
@@ -68,11 +68,14 @@ def configured_model(name, *, program=False, tree=False):
         client_id="sd-text-review", max_retries=0, use_shared_llm_http_client=True
     )
     client.setdefault("client_provider", "OpenAI")
+    if limits:
+        client["timeout"] = limits["modelTimeoutSeconds"]
+    output = limits["maxTokensPerCall"] if limits else 16_000 if program else 4096
     request = build_reasoning_model_request_kwargs(
         model_client_config=client,
         # Upstream Idea Tree leaves the output size to the session model.
         # Keep the request count and time limits in the worker.
-        model_config_obj={} if tree else {"max_tokens": 16_000 if program else 4096},
+        model_config_obj={} if tree else {"max_tokens": output},
         model_name=name,
     )
     # Structured worker calls have a short deadline. Use the same capability

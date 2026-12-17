@@ -30,6 +30,7 @@ def consume(ticket, kind):
 
 class Run:
     def __init__(self):
+        self.model_timeout = 120
         self.stop = threading.Event()
         self.pending = {}
         self.progress = []
@@ -44,7 +45,7 @@ class Run:
         self.pending[ref] = (future, messages)
         self.pulse.set()
         try:
-            ans = await asyncio.wait_for(future, 138)
+            ans = await asyncio.wait_for(future, self.model_timeout + 18)
             return SimpleNamespace(
                 content=ans["content"],
                 usage_metadata=dict(total_tokens=ans.get("tokens")),
@@ -54,7 +55,9 @@ class Run:
 
     async def work(self, kind, data):
         try:
-            async with asyncio.timeout(1220):
+            limits = programs.budget(data.get("plan", {}))
+            self.model_timeout = limits["modelTimeoutSeconds"]
+            async with asyncio.timeout(limits["timeoutSeconds"] + 20):
                 if kind == "idea_tree_run":
                     state = data["record"]
 
@@ -89,7 +92,7 @@ class Run:
     async def expire(self, key):
         while key in jobs:
             await asyncio.sleep(10)
-            if time.monotonic() - self.last > 155:
+            if time.monotonic() - self.last > self.model_timeout + 35:
                 self.stop.set()
                 self.task.cancel()
                 jobs.pop(key, None)

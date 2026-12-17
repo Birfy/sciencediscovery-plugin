@@ -97,6 +97,9 @@ def summary(d):
         draftHash=d["hashes"][0] if d.get("draft") else None,
         local=d.get("local", False),
     )
+    if d.get("kind") == "program" and not d.get("local"):
+        result["budget"] = programs.budget(d)
+        result["modelTokens"] = job.get("modelTokens", d.get("modelTokens"))
     if d["status"] == "running" and d.get("pendingModel"):
         result["pendingModel"] = d["pendingModel"]
     if d.get("kind") == "program" and d["status"] == "done" and job.get("test"):
@@ -286,7 +289,7 @@ def design_edit(q, kind):
         return True
     budget = r"(?:改为|改成|调整为|扩展|预算|最多|运行|跑)?\s*\d{1,3}\s*(?:次(?:扩展)?|轮|个候选)"
     if kind == "program":
-        return bool(re.fullmatch(budget, q))
+        return q in ("提高预算", "恢复标准预算") or bool(re.fullmatch(budget, q))
     if q.startswith(("任务：", "目标：", "新实验：", "基线：", "标准：", "量表：", "样本：", "样本:")):
         return True
     if q in ("自动继续", "自动运行"):
@@ -470,7 +473,9 @@ async def message(s, q, skills, ops):
             return True
         if d["kind"] == "program":
             budget = re.fullmatch(r"(?:改为|改成|调整为)?([1-9]|1[0-2])次扩展", q.replace(" ", ""))
-            if budget and not d.get("local"):
+            if q in ("提高预算", "恢复标准预算") and not d.get("local"):
+                d["extended"] = q == "提高预算"
+            elif budget and not d.get("local"):
                 d["rounds"] = int(budget[1])
             elif re.fullmatch(r"(改用|使用)?\s*(openevolve|puct)", q, re.I):
                 d["algorithm"] = "puct" if "puct" in q.lower() else "openevolve"
@@ -530,6 +535,8 @@ def record_progress(d, record):
     # A model response can be truncated, invalid or rejected by the evaluator.
     # Never count the request as an evaluated node or persist its prompt.
     if record.get("requestPhase") in ("model", "returned"):
+        if "modelTokens" in record:
+            d["modelTokens"] = record["modelTokens"]
         d["pendingModel"] = {
             "phase": record["requestPhase"], "number": record["requestNumber"]
         }
@@ -595,7 +602,7 @@ def describe(d):
     if pending and d["status"] == "running":
         number = pending["number"]
         if pending["phase"] == "model":
-            return f"等待模型返回第 {number} 次请求的代码（单次上限 120 秒）。{progress}"
+            return f"等待模型返回第 {number} 次请求的代码（单次上限 {programs.budget(d)['modelTimeoutSeconds']} 秒）。{progress}"
         return f"已收到第 {number} 次模型回复，等待评估。{progress}"
     return f"{algorithm(d)} 已启动，{progress}"
 
@@ -653,6 +660,8 @@ def save(s, d, job):
         "local": "本地参数搜索",
     }.get(job.get("provider"), "模型生成")
     result += f" {provider} · 已评测 {len(job['nodes']) - 1} 个新候选 · 模型调用 {job['calls']} 次。"
+    if job.get("modelTokens") is not None:
+        result += f" 服务报告用量 {job['modelTokens']:,} token。"
     previous = s["active"], s["mode"]
     s.update(active=d["ix"], mode="evolve")
     try:
@@ -722,7 +731,7 @@ async def execute(d, blocks, notify, cancel, model=None):
     if d.get("local"):
         model = None
     elif model is None:
-        model = assist.configured_model(d["model"], program=d["kind"] == "program")
+        model = assist.configured_model(d["model"], **programs.model_options(d))
 
     async def request(prompt, system):
         result = await model.invoke(
@@ -742,7 +751,7 @@ async def execute(d, blocks, notify, cancel, model=None):
         f = asyncio.run_coroutine_threadsafe(request(prompt, system), loop)
         try:
             # Wait longer than the model deadline, but never leave a hung bridge.
-            return f.result(145)
+            return f.result(programs.budget(d)["modelTimeoutSeconds"] + 25)
         except BaseException:
             f.cancel()
             raise

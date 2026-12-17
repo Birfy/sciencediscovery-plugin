@@ -132,7 +132,7 @@ async def one(kind, payload):
         return await submit(rpc, kind, payload)
 
 
-def model_failure(exc):
+def model_failure(exc, timeout=120):
     # Raw provider errors may contain the API key, prompt or server response.
     seen = set()
     while exc is not None and id(exc) not in seen:
@@ -144,25 +144,62 @@ def model_failure(exc):
             return "模型鉴权失败，请核对 WorkSwarm 中的密钥和模型访问权限。"
         if code == 402:
             return "模型服务返回 HTTP 402，请核对账户余额或计费权限，也可切换模型后重新验证。"
+        if code == 524:
+            return "模型网关等待上游超时（HTTP 524）。本次没有自动重发，请检查服务状态或换用更快的模型。"
         if code == 429:
             return "模型服务返回 429，请检查限流或额度，稍后再试。"
         if isinstance(code, int) and 400 <= code <= 599:
             return f"模型服务返回 HTTP {code}，请核对模型配置与服务状态。"
         if isinstance(exc, TimeoutError) or "Timeout" in type(exc).__name__:
-            return "等待模型回复超时（单次上限 120 秒）。请检查模型延迟，或换用响应更快的模型。"
+            return f"等待模型回复超时（单次上限 {timeout} 秒）。请检查模型延迟，或换用响应更快的模型。"
         if isinstance(exc, ConnectionError) or "Connect" in type(exc).__name__:
             return "无法连接模型服务，请检查模型地址和网络。"
         exc = exc.__cause__ or exc.__context__
     return "会话模型请求失败，请在 WorkSwarm 中验证该模型的连接和配置。"
 
 
-async def model_answer(model, msgs):
+async def stream_answer(model, msgs):
+    """Keep long requests streaming across idle gateways. Only accept final code."""
+    from contextlib import aclosing
+    from types import SimpleNamespace
+
+    pieces = []
+    size = 0
+    finish = usage = None
+    async with aclosing(model.stream(msgs)) as stream:
+        async for part in stream:
+            meta = getattr(part, "usage_metadata", None)
+            if meta is not None:
+                usage = meta
+            # The SDK emits "null" on intermediate and trailing usage frames.
+            reason = getattr(part, "finish_reason", None)
+            if reason not in (None, "", "null"):
+                if reason in ("length", "max_tokens"):
+                    raise programs.ExperimentError("模型达到输出上限，未采用截断的回复。请简化任务或切换模型。")
+                if reason not in ("stop", "end_turn"):
+                    raise programs.ExperimentError("模型未正常结束，已丢弃不完整的候选。")
+                finish = reason
+            text = getattr(part, "content", None)
+            if isinstance(text, str) and text:
+                size += len(text.encode())
+                if size > 12000:
+                    raise programs.ExperimentError("候选过长。")
+                pieces.append(text)
+    if not finish:
+        raise programs.ExperimentError("未收到模型结束标记，未采用流式回复。请检查连接或恢复标准预算。")
+    return SimpleNamespace(content="".join(pieces), usage_metadata=usage, finish_reason=finish)
+
+
+async def model_answer(model, msgs, timeout=120, *, streaming=False):
     if model is None:
         raise programs.ExperimentError("本次任务没有获得模型调用授权。")
     try:
-        result = await asyncio.wait_for(model.invoke(msgs), 120)
+        reply = stream_answer(model, msgs) if streaming else model.invoke(msgs)
+        result = await asyncio.wait_for(reply, timeout)
+    except programs.ExperimentError:
+        raise
     except Exception as exc:
-        raise programs.ExperimentError(model_failure(exc)) from None
+        raise programs.ExperimentError(model_failure(exc, timeout)) from None
     if getattr(result, "finish_reason", None) in ("length", "max_tokens"):
         raise programs.ExperimentError(
             "模型达到输出上限，未采用截断的回复。请降低推理强度、简化任务或切换模型后重试。"
@@ -202,8 +239,17 @@ async def run_job(kind, payload, model, emit, stop):
         finished = False
         calls = 0
 
+        plan = payload.get("plan", {})
+        track = kind == "evolve_run" and plan.get("kind") == "program" and not plan.get("local")
+        limits = programs.budget(plan)
+        accounted = 0
+        reported = 0
+
         async def answer(ref, msgs):
-            return ref, await model_answer(model, msgs)
+            return ref, await model_answer(
+                model, msgs, limits["modelTimeoutSeconds"],
+                streaming=track and plan.get("extended") is True,
+            )
 
         try:
             while True:
@@ -214,6 +260,8 @@ async def run_job(kind, payload, model, emit, stop):
                     await emit(record)
                 if out["status"] == "done":
                     finished = True
+                    if track:
+                        out["result"].update(modelTokens=reported, budget=limits)
                     return out["result"]
                 asks = out.get("requests", {})
                 calls += len(asks)
@@ -228,8 +276,11 @@ async def run_job(kind, payload, model, emit, stop):
                     raise programs.ExperimentError(f"本轮已达 {cap} 次模型请求上限，未提交额外请求。")
                 replies = {}
                 if asks and not stop.is_set():
-                    track = kind == "evolve_run" and payload["plan"]["kind"] == "program"
                     if track:
+                        # Reserve a full output before another request. Unknown usage
+                        # consumes the reservation but must never become a measurement.
+                        if accounted + len(asks) * limits["maxTokensPerCall"] > limits["maxTokens"]:
+                            raise programs.ExperimentError("剩余预算不足一次完整生成，已停止追加请求。请减少扩展次数。")
                         await emit(dict(requestPhase="model", requestNumber=calls))
                         if stop.is_set():
                             continue
@@ -242,7 +293,12 @@ async def run_job(kind, payload, model, emit, stop):
                         if not stop.is_set():
                             replies = dict(await asyncio.gather(*tasks))
                             if track and not stop.is_set():
-                                await emit(dict(requestPhase="returned", requestNumber=calls))
+                                for reply in replies.values():
+                                    used = reply.get("tokens")
+                                    accounted += used or limits["maxTokensPerCall"]
+                                    reported = reported + used if reported is not None and used else None
+                                await emit(dict(requestPhase="returned", requestNumber=calls,
+                                                modelTokens=reported))
                     finally:
                         for task in tasks:
                             if not task.done():
@@ -261,7 +317,7 @@ async def evolve(plan, blocks, notify, cancel):
         blocks = [base64.b64encode(b).decode() for b in blocks]
     model = None
     if not plan.get("local"):
-        model = assist.configured_model(plan["model"], program=plan["kind"] == "program")
+        model = assist.configured_model(plan["model"], **programs.model_options(plan))
     job = await run("evolve_run", dict(plan=plan, blocks=blocks), model, notify, cancel)
     job["service"] = "sdresearch.evolve_run"
     return job

@@ -398,6 +398,9 @@ async def session_lookup(ops, name, args):
                 ideaTreePerRound=48,
             ),
             timeoutSeconds=1200, modelTimeoutSeconds=120,
+            extendedProgram={a: experiment.programs.budget(dict(
+                kind="program", algorithm=a, extended=True
+            )) for a in experiment.programs.EXTENDED},
             active=experiment.summary(d),
             note="Local ceilings only. Provider balance is unknown.",
         )

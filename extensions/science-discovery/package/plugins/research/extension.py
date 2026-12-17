@@ -293,7 +293,7 @@ def composer_controls(state):
             return line
         if not d.get("request") or d.get("migrated") or d.get("draft") and d["status"] == "design":
             if d.get("draft") and d["status"] == "design":
-                token = d["id"] + "_" + str(d["step"])
+                token = checkpoint_token(d)
                 return column(
                     line,
                     row(muted(f"{d['step']}/4 · {experiment.TITLES[d['step']]}"),
@@ -1808,11 +1808,19 @@ def chat_card(s):
     return Node("Card", {"size": "small"}, (column(*cards, gap="sm"),))
 
 
+def checkpoint_token(d):
+    token = d["id"] + "_" + str(d["step"])
+    if d["step"] == 3 and d.get("kind") == "program" and not d.get("local"):
+        # A stale button must never approve changed spending limits.
+        token += f"_{d['algorithm']}_{d['rounds']}_{int(bool(d.get('extended')))}"
+    return token
+
+
 def checkpoint(d):
     step = d["step"]
     if not step:
         return muted(experiment.describe(d))
-    token = d["id"] + "_" + str(step)
+    token = checkpoint_token(d)
     blocks = [
         row(
             Node(
@@ -1858,6 +1866,9 @@ def checkpoint(d):
                 action("取消", "ed_stop_" + token, type="text"),
             ]
         )
+        if step == 3 and d["kind"] == "program" and not d.get("local"):
+            actions[1] = action("恢复标准预算" if d.get("extended") else "提高预算",
+                                "ed_budget_" + token, type="text")
         if d.get("adjust"):
             blocks.append(
                 muted(
@@ -2845,7 +2856,7 @@ class Research:
                 raise RuntimeError("Concurrent state update")
 
             try:
-                async with asyncio.timeout(1200):
+                async with asyncio.timeout(experiment.programs.budget(d)["timeoutSeconds"]):
                     blocks = (
                         await experiment.samples(ops, d)
                         if d["kind"] == "codec"
@@ -3277,12 +3288,12 @@ class Research:
                     running["manual_study"] = True
                 await self.run_study(ops, state, key.split("_")[1])
                 return receipt
-            if key.startswith(("ed_yes_", "ed_stop_", "ed_edit_", "ed_retry_")):
+            if key.startswith(("ed_yes_", "ed_stop_", "ed_edit_", "ed_retry_", "ed_budget_")):
                 d = state.get("design")
                 if (
                     not d
                     or state["mode"] != "evolve"
-                    or key.split("_", 2)[-1] != d["id"] + "_" + str(d["step"])
+                    or key.split("_", 2)[-1] != checkpoint_token(d)
                 ):
                     return receipt
                 if key.startswith("ed_retry_"):
@@ -3298,6 +3309,10 @@ class Research:
                     d.update(status="cancelled")
                 elif d["status"] != "design":
                     return receipt
+                elif key.startswith("ed_budget_"):
+                    if d["step"] != 3 or d["kind"] != "program" or d.get("local"):
+                        return receipt
+                    d["extended"] = not d.get("extended")
                 elif key.startswith("ed_edit_"):
                     d["adjust"] = True
                 else:
