@@ -1,3 +1,73 @@
+# ScienceDiscovery 0.9.132 原生文献检索和证据图谱
+
+安装包 SHA-256 为 `bc1077be9e1b0e85c109d1a007b9481dc41598a7043fd819ef16180f7c53bc54`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 从输入框查一篇论文
+
+直接发送「查文献 doi：10.1038/nature14539」。也可输入 `/literature-searcher` 选择「文献检索」技能，再输入「：查文献 doi：10.1038/nature14539」。在回复下方点「查看文献」，检查作者、年份、DOI 和证据等级。点击「记为证据」后，图谱通过「题录来源」关联这篇论文和分支证据。先前生成的成果不会自动引用后来保存的证据。
+
+## 真实桌面记录
+
+1. 原版 Desktop 在「文献调研」中有可编辑的选题，见 130 的原版对照。插件以宿主技能选择器进入，尚无同款预填。130 选择文献检索技能，发送上述 DOI 请求。模型先查 DOI，随后改用五库模糊搜索。结果卡混入 4 条无关题录，v1 也收录了这几条。见 selector.png、beforeCard.png 和 proof/before.json。
+2. 在扩展管理中从 130 升级 131，同一技能与 DOI 实查只保留一条。另测直连 131 的 Crossref 关键词接口，精确筛选后没有返回这条题录。132 对完整 DOI 改用 Crossref 单篇接口。两个版本的已安装文件均与 ZIP 比对，两个成员清单由宿主开启。见 installed.txt 和 proof/installed131.txt。
+3. 在 132 重新打开 131 的原会话。之前保存的证据直接连到论文，旧图谱 6 节点 6 关系，升级后 6 节点 7 关系，保留原有关系。见 upgrade.png、proof/graph131.json 和 proof/graph.json。
+4. 新建任务，选择文献检索技能并输入「：查文献 crossref：10.1038/nature14539」。真实调用 deepseek-flash 和 sdliterature。只返回 LeCun、Bengio、Hinton 于 2015 年的《Deep learning》，证据等级为题录。见 afterDraft.png、result.png 和 records.png。保持图谱打开，在会话中点「记为证据」，5 节点 5 关系自动更新为 6 节点 7 关系。点论文再点关联记录跳到证据。见 prior.png、updated.png、paper.png 和 evidence.png。点「溯源」检查 v1 保留了检索记录，生成后增加的笔记没有写回旧成果。见 trace.png 和 proof/latest.json。
+5. 单独从已安装 132 启动本地文献 MCP 实查。无效编号返回错误，doi、all、crossref 各返回一条正确记录。五库联合查询中 Europe PMC 未响应，未将其计作命中。见 proof/stdio.json。310 项回归通过。解压后运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py` 可核对记录、正文摘要和图谱关系。
+
+## 范围
+
+模型请求经本机临时转发，仅保留请求摘要、模型、时间和响应状态。验收脚本核对保存的记录，不会重新发起付费调用。此次只核对一个 DOI，未取得全文。热升级后宿主直连科研引擎仍为 130，插件走 132 进程，详见 versions.txt。未在 132 冷启动或重跑 PUCT 和研究树，未验证 macOS 发行版。
+
+# ScienceDiscovery 0.9.130 原版入口和科学记忆检查
+
+安装包 SHA-256 为 `27129ec2fd36542927724c96795a1ba0c3ec86240d419ad0848a151d283dcb1d`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 原版 Desktop 实测
+
+使用 [ScienceDiscovery 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407) 的 Desktop 源码，在 Chromium 中运行桌面视图，连接本地 API、演进与记忆服务。使用隔离的测试数据。
+
+| 操作 | 观察到的行为 | 截图 |
+|---|---|---|
+| 打开输入框的会话设置 | 两项研究入口和专家。没有「阶段」或「接续」按钮 | originalSettings.png |
+| 选研究思路树 | 可以设模板、强度、方向、深度和节点数。空白会话尚不能单独保存参数 | originalIdea.png |
+| 选程序演进实验 | 可选 PUCT 和 OpenEvolve，有检查点确认及「填入输入框」 | originalEvolve.png |
+| 首页选文献调研，再点研究现状综述 | 出现四个选题，点选后将问题填入输入框，未发送 | originalQuick.png、originalPrompt.png |
+| 设置中关闭科学记忆，再打开并重新检查 | 关闭时不显示检查状态，开启后显示运行正常 | originalOff.png、originalOn.png |
+
+## 插件桌面验收
+
+1. 从「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖安装。对照 ZIP 的 239 个文件，两个成员清单由宿主写入启用标记。见 install.png 和 installed.txt。
+2. 进入之前的日影研究，在科研笔记的「工具与资源」点击「检查图谱」。通过 sdresearch 调用 memory_graph，检查结果为 6 个节点、5 条关系，点「查看图谱」看见研究问题、证据、实验设计和报告。见 checked.png 和 beforeOff.png。
+3. 保留阅读器标签，回到工具与资源关闭图谱，原图从阅读器消失，重新点击图谱仍提示已关闭。切换到日晷展板会话仍为关闭，返回后重新启用、检查和查看，数量和内容恢复。见 disabled.png、paused.png、other.png、enabled.png 和 restored.png。
+4. 再次关闭后完整重启 Electron。通过「详情面板 → ＋ → 科研笔记」重新打开工具与资源，开关仍为关闭。启用、检查并查看，恢复到同一分支，6 个节点和 5 条边与原数据相同。见 beforeRestart.png、afterRestart.png、probeCold.png 和 coldView.png。
+5. 热升级后宿主登记 130，直连仍返回 125。插件在确认宿主服务已启用后使用当前版本的 stdio 进程。重启后直连的 PUCT、OpenEvolve 和研究树均为 130 并报告就绪。见 versions.txt、proof/reopened.json 和 proof/after-restart.txt。单独核对数据时直接调用了 MCP，界面开关不控制工具权限。
+6. 解压验收包，运行 `sha256sum -c SHA256SUMS` 以及 `python3 proof/check.py`。对比 129、热升级、冷启动后的图谱，复算 v1 报告正文 SHA-256。305 项回归测试和控件结构校验通过。
+
+## 仍有差距
+
+开关控制本机账号下的会话和项目图谱视图，不会删除记录、关闭 WorkSwarm 记忆或关闭 MCP 服务。图谱来自科研记录，普通聊天不自动抽取。没有验证多端同步、多个账号并发操作、服务主动断开和完整引用追踪。宿主没有同款输入框设置菜单扩展位置，原版快捷选题自动填入输入框尚未对齐。本轮没有请求新模型回复或启动搜索，图中实验设计仍待确认。Linux 开发环境的结果不代表 macOS 发行版。
+
+# ScienceDiscovery 0.9.129 原生输入和图谱更新
+
+安装包 SHA-256 为 `b90860a4fe9d01102abfce8880056fb684840f4dc8fcbbae2af308303243631c`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 入口对照
+
+[原版 Composer 设置菜单](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/views/Composer.tsx#L628-L664) 有「程序演进实验」「研究思路树」，没有单独的「阶段」「接续」按钮。WorkSwarm 的 [ChatPanel](https://github.com/openJiuwen-ai/jiuwenswarm/blob/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753/jiuwenswarm/channels/web/frontend/src/components/ChatPanel/index.tsx#L2729-L2770) 在输入框外提供上下插槽。普通聊天已去除整排按钮。框内用宿主技能选择器，或打开「详情面板 → ＋ → 科研笔记」。已有页签时直接选择。更多任务中可选调研、分析、复核等。保存和恢复进度放入科研笔记。研究期间保留当前任务的退出、确认或暂停等必要操作。
+
+## 桌面验收与证据
+
+1. 桌面扩展上传 ZIP 连续升级 125、126、127、128 和 129。125 进入普通会话会显示四个按钮，图谱只显示主问题。登记课题后名称已变化，仍无关系。见 before.png、blank125.png、tree125.png。126 中间版本的菜单触发器未通过宿主校验，空状态插图还会占用绘图位置，均在 127 修正。旧技能显示名沿用宿主，未强制覆盖。
+2. 127 在本次个人模式会话选择两种技能，观察到正文前出现技能名，但最终没有创建任务。128 添加受限兼容处理，检查宿主已启用、来源和正文匹配的插件技能，只识别两类起始意图。建议在选择技能后输入中文冒号再输入任务。普通文字若恰好以同名技能和相同意图开头也可能被识别。不会将该兼容路径用作实验确认。
+3. 128 保持阅读器打开，从初始课题和一条已添加的证据出发，选择 /idea-tree-team，登记日影问题。图谱从 2 节点 1 关系变成 3 节点 2 关系。选择 /evolve-design，输入改写目标及原稿。主对话出现 PUCT 确认第 1 步，图谱自动变为 4 节点 3 关系。筛选实验节点可见「设计中」。见 evidence.png、tree.png、treeGraph.png、evolve.png、evolveGraph.png、checkpoint.png 和 draft.png。以上操作只登记课题和实验，不消耗实验预算。
+4. 选择「科研笔记 → 更多任务 → 研究报告」。首次请求遇到测试转发器限额和断连，未生成版本，见 failedReport.png。恢复测试连接后再次请求短报告。真实 deepseek-flash 流式返回正文，图谱自动变为 5 节点 4 关系，点击成果核对原文。见 more.png、report.png、trace.png 和 proof/shadow-chat.jsonl。测试转发器只在本机转发本题请求，已停止。计数包含宿主附带的非流式请求，不把它算作第二份成果。
+5. 129 同步安装说明，重新上传安装，逐文件核验 239 项。进入原会话，普通聊天无科研工具条，原始图谱内容与升级前一致。见 install.png、installed.txt、chat129.png、notebook129.png、reopened.png。点「研究思路树」，打开图谱，在对话发送「添加证据」记录 45° 等长推论，保持图谱打开，不点击刷新。图谱从 5 节点 4 关系增至 6 节点 5 关系。见 beforeNote.png 和 afterNote.png。退出后原实验仍是待确认草案，无运行结果。
+6. 两版通过本机 sdresearch 的 memory_graph 实际读取状态。解压验收包，运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py` 核对报告正文、记录关系、升级一致性及新增证据。303 项回归测试通过。32 组控件由宿主 schema 校验通过。
+
+## 未覆盖
+
+仅核对了原版本次涉及的菜单源码，未在原版 Desktop 重跑同题。本轮未启动新的 PUCT 搜索，未对多会话同时打开图谱、跨设备同步及发行版做验收。图谱基于科研记录，普通聊天不自动抽取。当前课题中的研究树拓扑和未入选文献映射已做代码测试，尚缺同场桌面实测。项目图谱只合并明确保存的研究。升级后宿主直连 MCP 仍指向 125，插件调用使用 129 的 stdio 进程，见 versions.txt 和 proof/updated.json。系统插件不能向宿主原生设置菜单注入两个同款按钮。
+
 # ScienceDiscovery 0.9.125 独立评审模型
 
 安装包 SHA-256 为 `d094ddc8ebbde2dadf060697b156cfe11b509f254efb9ec582825299d0fdc6ee`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14，未修改宿主。对照 [原版 Evolve 技能](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/skills/evolve-design/SKILL.md)、proposal.ts、preflight.ts、probe.py。实际运行原版评分与导入函数，本轮未在原版 Desktop 再做同题生成。

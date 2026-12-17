@@ -1,6 +1,6 @@
 """Check an actual SD research branch in the packaged interactive viewer.
 
-python tests/check_tree_canvas.py ScienceDiscovery-0.9.125.zip tree.json
+python tests/check_tree_canvas.py ScienceDiscovery-0.9.132.zip tree.json
 Pass the exported research/tree.json containing one or more live research branches.
 """
 import json

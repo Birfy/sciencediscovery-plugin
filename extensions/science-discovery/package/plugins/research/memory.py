@@ -6,6 +6,16 @@ from .sciencediscovery_memory_graph.local_graph import Graph
 from .lab import digest
 
 
+def snapshot(state):
+    """Expose graph inputs to the local MCP without draft code or model credentials."""
+    data = {k: state[k] for k in ("branches", "versions", "memory_center") if k in state}
+    d = state.get("design") or {}
+    if d.get("step") and d.get("objective") and d.get("status") != "done":
+        data["design"] = {k: d[k] for k in ("id", "ix", "status", "algorithm", "objective")
+                          if k in d}
+    return data
+
+
 def project(state):
     g = Graph()
     nodes = {}
@@ -29,7 +39,7 @@ def project(state):
         # A bare numeric id is not unique across bibliographic databases.
         identity = [x.get("source"), x["identifier"], x["url"]]
         doi = x.get("doi") or ""
-        detail = " · ".join(filter(None, [x.get("source"), x["identifier"], doi, x["url"]]))
+        detail = " · ".join(dict.fromkeys(filter(None, [x.get("source"), x["identifier"], doi, x["url"]])))
         return add("p" + digest(json.dumps(identity)), "文献", x["title"], detail)
 
     def note(s):
@@ -149,6 +159,39 @@ def project(state):
                     link(n, c, "优选")
                 if x.get("parent") is not None and prefix + str(x["parent"]) in nodes:
                     link(nodes[prefix + str(x["parent"])], c, "变异")
+    # Current working material can exist before a result has been published.
+    # Link by actual IDs, preserving the historical scores and source snapshots.
+    for i, branch in enumerate(state["branches"]):
+        root = nodes[f"b{i}"]
+        # A citation saved after publication belongs to the live note. Do not
+        # retroactively attach it to an earlier report's frozen source list.
+        for entry in branch["notes"]:
+            citation = branch.get("citations", {}).get(entry)
+            if (citation and all(citation.get(k) for k in ("identifier", "url", "title"))
+                    and entry == (citation["identifier"] + " · " + citation["title"])[:280]):
+                link(publication(citation), note(entry), "题录来源")
+        for item in (branch.get("papers") or {}).get("rows", []):
+            if all(item.get(k) for k in ("identifier", "url", "title")):
+                link(root, publication(item), "检索到")
+        study = branch.get("research") or {}
+        if study.get("id"):
+            prefix = "h" + study["id"] + "-"
+            items = [x for x in study.get("nodes", []) if x.get("id") and x.get("hypothesis")]
+            for x in items:
+                kind = "方向" if x.get("kind") == "direction" else "假设"
+                detail = x.get("insight") or x.get("rationale") or ""
+                add(prefix + x["id"], kind, x["hypothesis"], str(detail)[:450])
+            for x in items:
+                parent = nodes.get(prefix + (x.get("parentId") or ""))
+                link(parent or root, nodes[prefix + x["id"]], "展开" if parent else "研究树")
+    d = state.get("design") or {}
+    labels = {"design": "设计中", "checking": "验证中", "running": "运行中",
+              "failed": "未完成", "cancelled": "已取消"}
+    owner = nodes.get("b" + str(d.get("ix", 0)))
+    if owner and d.get("objective") and d.get("id") and d.get("status") in labels:
+        method = "OpenEvolve" if d.get("algorithm") == "openevolve" else "PUCT"
+        link(owner, add("draft-" + d["id"], "实验", d["objective"][:240],
+                        method + " · " + labels[d["status"]]), "实验设计")
     return dict(
         nodes=[n.props for n in nodes.values()],
         edges=[
@@ -169,6 +212,14 @@ def html(state, graph=None):
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
 <style>""" + (assets / "memory.css").read_text(encoding="utf-8") + """</style>
 <header><h1>研究记忆图谱</h1><small id="stats"></small></header>
+<div id="empty" hidden>
+  <div class="seed" aria-hidden="true"><svg viewBox="0 0 96 64">
+    <path d="M17 17L46 32L75 13M46 32L77 50M46 32L22 51" fill="none" stroke="currentColor" stroke-width="2"/>
+    <g fill="currentColor"><circle cx="17" cy="17" r="5"/><circle cx="75" cy="13" r="6"/>
+    <circle cx="22" cy="51" r="4"/><circle cx="77" cy="50" r="5"/><circle cx="46" cy="32" r="10"/></g>
+  </svg></div>
+  <h2></h2><p></p>
+</div>
 <nav><button id="back">返回</button><button id="home">起点</button>
 <select id="kind" aria-label="节点类型"><option value="">全部类型</option></select>
 <input type="search" placeholder="查找课题、文献、编号或 DOI" id="query" aria-label="查找节点"></nav>

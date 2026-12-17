@@ -1,6 +1,6 @@
 const by = selector => document.querySelector(selector);
 const graph = new Map(data.nodes.map(n => [n.key,n]));
-const svg = by("svg"), historyStack = [];
+const svg = by("#plot svg"), historyStack = [];
 let focused = graph.get(data.focus) || data.nodes[0];
 function append(parent,tag,value,cls) {
   const node = document.createElement(tag);
@@ -76,7 +76,7 @@ function show(n) {
   }
   by("#count").textContent=box.childElementCount+" 条";
   if(!nearby.size) append(box,"small","该节点暂时没有关联记录");
-  const visible=Array.from(nearby).slice(0,8);
+  const visible=Array.from(nearby).slice(-8);
   const points=visible.map((v,i) => {
     const angle=i*2*Math.PI/visible.length-Math.PI/2;
     const x=230+158*Math.cos(angle),y=153+119*Math.sin(angle);
@@ -85,9 +85,19 @@ function show(n) {
   });
   points.forEach(point => dot(...point));
   dot(n,230,153,true);
-  by("footer").textContent=nearby.size>8?"图中显示 8 个相邻节点，全部关系见列表":"";
+  by("footer").textContent=nearby.size>8?"图中显示后 8 个相邻节点，全部关系见列表":"";
 }
-by("#stats").textContent=graph.size+" 个节点 · "+data.edges.length+" 条关系";
+const empty = graph.size === 1 && data.edges.length === 0;
+by("#stats").textContent = empty ? "当前会话" : graph.size+" 个节点 · "+data.edges.length+" 条关系";
+if (empty) {
+  const initial = focused.title === "01 · 主问题";
+  by("nav").hidden = by("main").hidden = true;
+  by("#empty").hidden = false;
+  by("#empty h2").textContent = initial ? "从一个研究问题开始" : focused.title.replace(/^01 · /,"");
+  by("#empty p").textContent = initial
+    ? "在对话中发送「研究树：你的问题」，也可从科研笔记选择任务。普通聊天不会自动写入图谱。"
+    : "课题已登记，还没有关联记录。启动研究或发送「添加证据：内容」，图谱会随研究进展更新。";
+}
 for(const kind of new Set(data.nodes.map(n=>n.kind))) append(by("#kind"),"option",kind).value=kind;
 by("#kind").onchange=search;
 by("#query").oninput=search;

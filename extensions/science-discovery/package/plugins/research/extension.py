@@ -174,107 +174,126 @@ def clip(value):
     return value
 
 
-PHASES = {
-    "literature": "调研",
-    "design": "设计",
-    "analysis": "分析",
-    "review": "复核",
-    "report": "报告",
-}
+def graph_setting(ops):
+    # Same personal profile across sessions. Keep this outside saved studies
+    # so restoring a checkpoint never changes the current user's preference.
+    meta = ops.session_context.metadata
+    identity = [meta.get("user_id", ""), meta.get("team_name") or ""]
+    key = "study_graph_" + lab.digest(json.dumps(identity))[:40]
+    return StateRef(PKG, key, scope="application")
 
 
-def composer_controls(state):
-    mode = state["mode"]
-    tray = state.get("picker")
+def graph_card(state):
+    off = state.get("_graph_off")
+    controls = [action("启用图谱", "graph_enable")] if off else [
+        action("检查图谱", "graph_probe"),
+        action("查看图谱", "memory", type="link", openPanel="reader"),
+        action("关闭图谱", "graph_disable", type="text"),
+    ]
+    return card(
+        section("科研记忆图谱", tag("已关闭" if off else "已启用", "default" if off else "success")),
+        muted("已暂停此账号的会话和项目图谱。笔记和成果仍保留。" if off else
+              "关联课题、证据、实验与成果。普通聊天不会自动加入图谱。"),
+        *([state["_graph_result"]] if not off and state.get("_graph_result") else []),
+        row(*controls, wrap=True),
+    )
 
+
+def notebook_start():
+    return column(
+        section("开始研究", action("已保存的研究", "carry_list", type="text", icon="clock")),
+        row(
+            column(action("研究思路树", "pick_tree", icon="git-branch", shape="round",
+                          color="blue", variant="filled"),
+                   muted("拆解问题，比较假设"), gap="sm"),
+            column(action("程序演进实验", "pick_evolve", icon="chart-column", shape="round",
+                          color="purple", variant="filled"),
+                   muted("迭代优化，验证效果"), gap="sm"),
+            wrap=True, gap="lg",
+        ),
+        row(menu("stage", "更多科研任务",
+                 [(k, MODES[k][0]) for k in ("literature", "design", "analysis", "review", "report")],
+                 text("更多任务", size="small"), placement="bottomLeft"),
+            muted("输入 /idea-tree-team 或 /evolve-design，选中技能后输入「：」和任务。"), wrap=True),
+    )
+
+
+def saved_studies(state):
     def simple(label, key, **props):
         return action(label, key, type="text", **props)
 
     back = simple("", "picker_back", icon="arrow-left", **{"aria-label": "返回"})
-    if tray == "carry":
-        shelf = state.get("shelf", {})
-        head = [
-            back,
-            text("接续研究", strong=True),
-            muted("个人工作区" if shelf.get("personal") else "当前项目"),
-        ]
-        if continuity.occupied(state) and shelf:
-            head.append(action("保存进度", "carry_save", color="blue", variant="solid"))
-        if shelf.get("items"):
-            head.append(action("项目图谱", "project_graph", openPanel="reader", type="text"))
-        rows = [row(*head, wrap=True)]
-        if state.get("carry_note"):
-            rows.append(muted(state["carry_note"]))
-        entries = shelf.get("items", [])
-        start = min(state.get("shelf_offset", 0), max(0, (len(entries) - 1) // 3 * 3))
-        if len(entries) > 3:
-            rows.append(row(simple("上一页", "shelf_previous", disabled=start == 0),
-                            muted(f"{start // 3 + 1} / {(len(entries) + 2) // 3}"),
-                            simple("下一页", "shelf_next", disabled=start + 3 >= len(entries)),
-                            justify="between"))
-        for index, item in enumerate(entries[start:start + 3], start + 1):
-            key = item["token"]
-            actions = []
-            if not continuity.occupied(state):
-                actions.append(action("接续", "carry_load_" + key, type="link"))
-            actions.append(
-                simple(
-                    "确认忘记" if state.get("drop_token") == key else "忘记",
-                    "carry_drop_" + key,
-                )
+    shelf = state.get("shelf", {})
+    head = [
+        back,
+        text("已保存的研究", strong=True),
+        muted("个人工作区" if shelf.get("personal") else "当前项目"),
+    ]
+    if continuity.occupied(state) and shelf:
+        head.append(action("保存进度", "carry_save", color="blue", variant="solid"))
+    if shelf.get("items"):
+        head.append(action("项目图谱", "project_graph", openPanel="reader", type="text"))
+    rows = [row(*head, wrap=True)]
+    if state.get("carry_note"):
+        rows.append(muted(state["carry_note"]))
+    entries = shelf.get("items", [])
+    start = min(state.get("shelf_offset", 0), max(0, (len(entries) - 1) // 3 * 3))
+    if len(entries) > 3:
+        rows.append(row(simple("上一页", "shelf_previous", disabled=start == 0),
+                        muted(f"{start // 3 + 1} / {(len(entries) + 2) // 3}"),
+                        simple("下一页", "shelf_next", disabled=start + 3 >= len(entries)),
+                        justify="between"))
+    for index, item in enumerate(entries[start:start + 3], start + 1):
+        key = item["token"]
+        actions = []
+        if not continuity.occupied(state):
+            actions.append(action("恢复研究", "carry_load_" + key, type="link"))
+        actions.append(
+            simple(
+                "确认忘记" if state.get("drop_token") == key else "忘记",
+                "carry_drop_" + key,
             )
-            rows.append(
-                row(
-                    column(
-                        text(f"{index:02}　" + item["title"][:27], strong=True),
-                        muted(item["info"]),
-                        gap="none",
-                        flex=1,
-                    ),
-                    *actions,
-                    wrap=True,
-                )
-            )
-        if shelf and continuity.occupied(state):
-            rows.append(
-                muted(
-                    "保存本次研究的笔记、版本和实验进度。每个会话保留一份，在新会话接续。"
-                )
-            )
-        return column(*rows, gap="sm")
-    if tray == "phases":
-        return row(
-            back,
-            simple("普通会话", "pick_off"),
-            *(
-                simple(label, "pick_" + k, **{"aria-label": MODES[k][0]})
-                for k, label in PHASES.items()
-            ),
-            wrap=True,
-            gap="none",
         )
+        rows.append(
+            row(
+                column(
+                    text(f"{index:02}　" + item["title"][:27], strong=True),
+                    muted(item["info"]),
+                    gap="none",
+                    flex=1,
+                ),
+                *actions,
+                wrap=True,
+            )
+        )
+    if shelf and continuity.occupied(state):
+        rows.append(
+            muted(
+                "保存本次研究的笔记、版本和实验进度。每个会话保留一份，在新会话恢复。"
+            )
+        )
+    return column(*rows, gap="sm")
+
+
+def composer_controls(state):
+    mode = state["mode"]
+
+    def simple(label, key, **props):
+        return action(label, key, type="text", **props)
+
+    if mode == "off":
+        # The host owns the slash palette and the panel tab picker. Leave
+        # ordinary conversations free of a second, competing toolbar.
+        return row()
     notebook = simple(
         "", "open", icon="file-text", openPanel="notebook", **{"aria-label": "科研笔记"}
     )
-    if mode == "off" or tray == "choose":
-        picks = [
-            simple("研究树", "pick_tree", icon="git-branch"),
-            simple("Evolve", "pick_evolve", icon="chart-column"),
-            simple("阶段", "picker_phases", icon="sliders-horizontal"),
-            simple("接续", "carry_list"),
-        ]
-        return row(
-            row(*picks, gap="none", wrap=True),
-            back if mode != "off" else notebook,
-            justify="between",
-            gap="none",
-        )
     indicator = action(
         MODES[mode][0],
         "pick_off",
         color="blue",
         variant="filled",
-        icon="x",
+        icon="x", shape="round",
         iconPlacement="end",
         **{"aria-label": "退出" + MODES[mode][0] + "，恢复普通会话"},
     )
@@ -286,7 +305,7 @@ def composer_controls(state):
         )
     picks = [indicator]
     if mode == "evolve":
-        d = state.get("design")
+        d = state.get("design") or {}
         sources = design.history(state)
         partial = design.interrupted(state)
         previous = design.previous_interruptions(state)
@@ -349,12 +368,12 @@ def composer_controls(state):
             picks.append(simple("看板", "ed_board", openPanel="notebook"))
         else:
             picks.append(simple("看板", "ed_board", icon="chart-column", openPanel="notebook"))
-        line = row(*picks, simple("切换", "picker_choose"), gap="none", wrap=True)
+        line = row(*picks, gap="none", wrap=True)
         if not d or not d["step"]:
             return column(
                 line,
                 muted(
-                    d.get("fork_error") or "发送「自动设计实验：计算目标与指标」，或「实验清单：项目相对路径」。"
+                    d.get("fork_error") or "在上方描述优化目标和衡量标准。确认预算后才会启动实验。"
                 ),
                 gap="sm",
             )
@@ -422,7 +441,6 @@ def composer_controls(state):
         picks.append(simple("文献", "it_papers", openPanel="notebook"))
     else:
         picks.append(simple("成果", "page_versions", openPanel="notebook"))
-    picks.append(simple("切换", "picker_choose"))
     if mode != "tree":
         picks.append(notebook)
     line = row(*picks, gap="none", wrap=True)
@@ -461,7 +479,7 @@ def composer_controls(state):
     if mode == "tree" and state.get("it_edit"):
         return column(line, tree_settings(state), gap="sm")
     help = {
-        "tree": "在上方输入研究问题，或发送 /idea-tree 加课题。",
+        "tree": "在上方输入研究问题，确认后再展开假设。",
         "literature": "发送「查文献：公开检索词」开始检索。",
         "analysis": "输入分析问题，或发送「分析文件：data.csv」。",
         "report": "输入报告要求，使用当前分支的证据和成果。",
@@ -584,6 +602,10 @@ def view(slot, state, image_url=None, files=None, preview=None):
     )
 
     def panel(*items):
+        if state.get("picker") == "carry":
+            items = (saved_studies(state),)
+        elif not active and page in ("tree", "evolve"):
+            items = (notebook_start(), *items)
         return Node(
             "Panel",
             {"title": "科研笔记", "icon": "git-branch"},
@@ -634,10 +656,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 *([muted(data["at"])] if data.get("at") else []),
                 *([muted("查文献 host：公开关键词或编号")]
                   if state.get("mcp") and state["mcp"] in setup_sd.paper_providers(setup_sd.report()) else []),
-                muted("查文献：urban heat island　·　五库联合检索"),
-                muted(
-                    "可指定来源，例如「查文献 arxiv：urban heat island」。仅发送公开检索词。"
-                ),
+                *([muted("查文献：urban heat island　·　五库联合检索"),
+                   muted("查文献 doi：10.1038/nature14539　·　精确匹配"),
+                   muted("只输入可公开的检索词或编号。")] if not cards else []),
             ),
             *(
                 cards
@@ -736,7 +757,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
             if state.get("invalid"):
                 mcp.append(text("请检查工具全名，不能使用通配符。", type="danger"))
         return panel(
-            section("工具与资源"),
+            section("工具与资源", action("保存与恢复研究", "carry_list", icon="clock")),
+            graph_card(state),
             card(
                 text("后端自检", strong=True),
                 muted(source),
@@ -1703,7 +1725,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
     if notes:
         head.append(card(*[text(str(i + 1) + "　" + n) for i, n in enumerate(notes)]))
     if not research:
-        head.append(msg("在主对话中选择研究树并发送课题，确认后在这里查看研究进度。"))
+        head.append(msg("在对话框输入 /idea-tree 选择技能并发送课题，确认后在这里查看研究进度。"))
     review = branch.get("review")
     if review:
         head.append(
@@ -2063,7 +2085,8 @@ def chat_card(s, *, compact=False):
         cards.append(
             row(
                 text("文献调研", strong=True),
-                muted(papers["source"] + "　·　" + str(len(papers["rows"])) + " 条"),
+                muted(("DOI 精确检索" if papers["source"] == "doi" else papers["source"])
+                      + "　·　" + str(len(papers["rows"])) + " 条"),
                 wrap=True,
             )
         )
@@ -2433,6 +2456,8 @@ def update(state, key, value):
     branches = state["branches"]
     current = branches[state["active"]]
     state.pop("editing", None)
+    if key.startswith("page_") or key in ("tools", "it_board", "ed_board"):
+        state.pop("picker", None)
     if key.startswith("source_"):
         from . import report_refs
         return report_refs.change(state, key)
@@ -2871,6 +2896,7 @@ def permitted(call, state, extra=frozenset()):
 class Research:
     def __init__(self):
         self.drawings = {}
+        self.graph_checks = {}
         self.inflight = {}
         self.jobs = set()
         self.calculations = set()
@@ -2942,6 +2968,45 @@ class Research:
             await ops.ui.render(UiRenderInput(target))
         return await next_handler(event)
 
+    async def graph_control(self, ops, key):
+        from . import memory
+
+        ref = graph_setting(ops)
+        pref = await recovery.get(ops, ref)
+        off = pref.exists and pref.value.get("disabled")
+        sid = self.sid(ops)
+        if key == "graph_probe":
+            if off:
+                return
+            data = memory.snapshot(unpack(await recovery.get(ops, STATE)))
+            try:
+                async with asyncio.timeout(20):
+                    graph = await runtime_client.one("memory_graph", data)
+                nodes, edges = graph["nodes"], graph["edges"]
+                if not isinstance(nodes, list) or not nodes or not isinstance(edges, list):
+                    raise ValueError("invalid graph")
+                msg = f"本会话 · {len(nodes)} 个节点 · {len(edges)} 条关系"
+                if not edges:
+                    msg += "。添加证据或生成成果后会显示关联。"
+                ok = True
+            except Exception:
+                msg = "图谱检查失败。请在 MCP 管理中检查 sdresearch 连接后重试。"
+                ok = False
+            # Keep only the verdict, bound to this snapshot, never the payload.
+            if len(self.graph_checks) >= 64:
+                self.graph_checks.pop(next(iter(self.graph_checks)))
+            self.graph_checks[sid] = (
+                pref.version, lab.digest(json.dumps(data, sort_keys=True)),
+                text(time.strftime("%H:%M:%S · ") + msg, type="success" if ok else "danger", size="small"),
+            )
+        else:
+            result = await recovery.put(ops, ref, {"disabled": key == "graph_disable"},
+                                        expected_version=pref.version)
+            if not getattr(result, "is_set", True):
+                raise RuntimeError("图谱设置已变化，请刷新后重试。")
+            self.graph_checks.pop(sid, None)
+        await self.render_targets(ops, [(PANEL, "notebook")])
+
     async def render(self, event, ops, next_handler):
         req = event.event_input
         if req.target.slot_id not in SLOTS:
@@ -2955,7 +3020,8 @@ class Research:
                 controls = composer_controls(dict(mode="tree", idea_live=dict(token=token)))
                 return await next_handler(Event(event.event_type, replace(req, root=controls)))
         state = unpack(await recovery.get(ops, STATE))
-        if req.target.slot_id == BAR and state.get("picker") == "carry":
+        if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
+                and state.get("picker") == "carry"):
             msg = await continuity.perform(ops, state, "list")
             if not state.get("carry_note") or not state.get("shelf"):
                 state["carry_note"] = msg
@@ -2969,6 +3035,15 @@ class Research:
                     replace(req, root=reply_view(state, req.target.instance_key, entries)),
                 )
             )
+        if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
+                and state.get("page") == "tools"):
+            from . import memory
+            pref = await recovery.get(ops, graph_setting(ops))
+            state["_graph_off"] = pref.exists and pref.value.get("disabled")
+            check = self.graph_checks.get(self.sid(ops))
+            if (check and check[0] == pref.version and
+                    check[1] == lab.digest(json.dumps(memory.snapshot(state), sort_keys=True))):
+                state["_graph_result"] = check[2]
         url = files = preview = fresh = None
         if req.target.instance_key == "reader":
             key = (ops.session_context.metadata.get("user_id", ""), req.target.key)
@@ -3029,21 +3104,27 @@ class Research:
             elif ref in ("@memory", "@project"):
                 from . import memory
 
+                pref = await recovery.get(ops, graph_setting(ops))
+                if pref.exists and pref.value.get("disabled"):
+                    body = Node("Panel", {"title": "研究记忆图谱", "icon": "file-text"}, (
+                        column(text("图谱已关闭", strong=True),
+                               muted("在科研笔记的「工具与资源」中重新启用。已有记录不会被删除。"),
+                               padding="md"),
+                    ))
+                    result = await next_handler(Event(event.event_type, replace(req, root=body)))
+                    if old and result.status == "delivered" and self.drawings.get(key) is old:
+                        self.drawings.pop(key)
+                        await ops.ui.release_resources(old[2])
+                    return result
                 try:
                     graph = await runtime_client.one(
                         "memory_graph",
-                        {
-                            k: state[k]
-                            for k in ("branches", "versions", "memory_center")
-                            if k in state
-                        },
+                        memory.snapshot(state),
                     )
                     if ref == "@project":
                         others = []
                         for token, label, data, own in await continuity.saved_studies(ops):
-                            other = await runtime_client.one("memory_graph", {
-                                k: data[k] for k in ("branches", "versions") if k in data
-                            })
+                            other = await runtime_client.one("memory_graph", memory.snapshot(data))
                             if own and memory.same_graph(graph, other):
                                 continue
                             others.append((token, label, other))
@@ -3626,6 +3707,11 @@ class Research:
             or event.event_input.target.instance_key not in ("", "notebook")
         ):
             return receipt
+        if key in ("graph_probe", "graph_enable", "graph_disable"):
+            target = event.event_input.target
+            if target.slot_id == PANEL and target.instance_key == "notebook":
+                await self.graph_control(ops, key)
+            return receipt
         if key in ("import_sd", "sd_refresh"):
             if key == "import_sd":
                 setup_sd.activate(force=True)
@@ -4167,6 +4253,9 @@ class Research:
             snap = await recovery.get(ops, STATE)
             st = unpack(snap)
             q, skills = composer.message(event.event_input.text)
+            inferred = composer.flattened_entry(q, st) if not skills else None
+            if inferred:
+                skills = [inferred]
             selected = [name for name in skills if name in composer.SKILLS]
             if selected and await setup_sd.host_selection(selected):
                 # The host still receives its original user message. Do not
@@ -4373,17 +4462,7 @@ class Research:
                     control = composer.apply(st, event.event_input.text)
                     if isinstance(control, composer.LocalEdit):
                         job_kind = "local"
-            lookup = composer.bibliography(q)
-            if (
-                not lookup
-                and stage == "literature"
-                and (
-                    q.startswith("/literature-searcher ")
-                    or q.startswith("/sd-literature-searcher ")
-                )
-                and body
-            ):
-                lookup = ("all", body)
+            lookup = composer.lookup_command(q, stage, body)
             if not ed and st["mode"] != "off" and (q or skills):
                 st.pop("chat_note", None)
                 if st.get("idea_live") and sid not in self.jobs:
@@ -4731,7 +4810,7 @@ class Research:
                         )
                     elif data.get("native_search"):
                         state["chat_note"] = (
-                            "本轮未检测到宿主记忆工具调用，回答不能作为检索命中。已保存的课题可从「接续」打开。"
+                            "本轮未检测到宿主记忆工具调用，回答不能作为检索命中。已保存的课题可从「科研笔记 → 已保存的研究」打开。"
                         )
                     else:
                         state["chat_note"] = (

@@ -28,10 +28,12 @@ from mcp.server.fastmcp import FastMCP
 
 if __package__:
     from . import public_biomed_mcp as providers
+    from .identifiers import doi_matches, exact_doi
 else:
     # WorkSwarm starts this file with python -I and no package search path.
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from research.literature import public_biomed_mcp as providers
+    from research.literature.identifiers import doi_matches, exact_doi
 
 
 SERVER = FastMCP("sd-literature")
@@ -178,7 +180,9 @@ async def search_all(query: str, limit: int = 5) -> dict[str, Any]:
 
     async def get(provider):
         async with asyncio.timeout(13):
-            return compact(await provider(query, limit))["records"]
+            if provider is crossref and exact_doi(query):
+                return (await doi_lookup(query))["records"]
+            return doi_matches(compact(await provider(query, limit))["records"], query)
 
     results = await asyncio.gather(
         *(get(p) for p in PROVIDERS.values()), return_exceptions=True
@@ -228,8 +232,8 @@ async def search_all(query: str, limit: int = 5) -> dict[str, Any]:
 @SERVER.tool()
 async def doi_lookup(identifier: str) -> dict[str, Any]:
     """Look up one exact DOI via Crossref."""
-    doi = validate(identifier, 1).removeprefix("https://doi.org/")
-    if not re.fullmatch(r"10\.\d{4,9}/[^\s?#]+", doi):
+    doi = exact_doi(validate(identifier, 1))
+    if not doi:
         raise ValueError("Invalid DOI")
     async with asyncio.timeout(13):
         payload = await providers._get_json("https://api.crossref.org/works/" + quote(doi, safe="/"))
@@ -250,14 +254,17 @@ async def search(
     query = validate(query, limit)
     if source == "all":
         return await search_all(query, limit)
-    if source == "doi":
+    if source == "doi" or (source == "crossref" and exact_doi(query)):
         return await doi_lookup(query)
     if source == "arxivid":
         async with asyncio.timeout(13):
             return compact(await providers._arxiv_get_paper(query))
     try:
         async with asyncio.timeout(13):
-            return compact(await PROVIDERS[source](query, limit))
+            result = compact(await PROVIDERS[source](query, limit))
+            if exact_doi(query):
+                return _result(source, "search", doi_matches(result["records"], query))
+            return result
     except Exception as exc:
         raise ValueError(f"{source} unavailable ({type(exc).__name__})") from None
 
