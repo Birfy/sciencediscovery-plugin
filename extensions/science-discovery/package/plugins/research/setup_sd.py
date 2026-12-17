@@ -129,6 +129,47 @@ async def import_skills(rpc, directory, catalog, results):
             results["failed"].append(item.name)
 
 
+def expert_entry(templates, name):
+    """Match stable host IDs, including uninstalled local drafts. Never match labels."""
+    short = name.removeprefix("sd-")
+    for candidate in (short, "sd-" + short):
+        for row in templates:
+            if row.get("id") == candidate:
+                return row
+    return None
+
+
+async def import_experts(rpc, directory, results):
+    templates = (await rpc("agent_templates.list", {"filter": "local"}))["templates"]
+    reused = results["reusedExperts"] = {}
+    drafts = results["expertDrafts"] = []
+    for item in sorted(directory.glob("sd-*")):
+        existing = expert_entry(templates, item.name)
+        if existing:
+            reused[item.name] = existing["id"]
+            if existing.get("installed") is not True:
+                drafts.append(existing["id"])
+            results["skipped"].append(item.name)
+            continue
+        try:
+            reply = await rpc(
+                "agent_templates.import_local", {"path": str(item.resolve())}
+            )
+            if reply.get("id") != item.name:
+                raise ValueError("id")
+            if item.name in (
+                "sd-assessment-screener",
+                "sd-creative-material-design",
+                "sd-insight-aggregator",
+            ):
+                results["inactive"].append(item.name)
+                continue
+            await rpc("agent_templates.install", {"id": item.name})
+            results["experts"].append(item.name)
+        except ValueError:
+            results["failed"].append(item.name)
+
+
 async def import_resources():
     base = PACKAGE / "resources"
     async with local_gateway() as rpc:
@@ -159,31 +200,7 @@ async def import_resources():
                     else "连接失败，请检查 MCP 管理中的启动命令"
                 )
         await import_skills(rpc, base / "skills", catalog, results)
-        templates = (await rpc("agent_templates.list", {"filter": "local"}))[
-            "templates"
-        ]
-        ids = {x.get("id") or x.get("name") for x in templates}
-        for item in sorted((base / "experts").glob("sd-*")):
-            if item.name in ids:
-                results["skipped"].append(item.name)
-                continue
-            try:
-                reply = await rpc(
-                    "agent_templates.import_local", {"path": str(item.resolve())}
-                )
-                if reply.get("id") != item.name:
-                    raise ValueError("id")
-                if item.name in (
-                    "sd-assessment-screener",
-                    "sd-creative-material-design",
-                    "sd-insight-aggregator",
-                ):
-                    results["inactive"].append(item.name)
-                    continue
-                await rpc("agent_templates.install", {"id": item.name})
-                results["experts"].append(item.name)
-            except ValueError:
-                results["failed"].append(item.name)
+        await import_experts(rpc, base / "experts", results)
         return results
 
 

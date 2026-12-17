@@ -1,4 +1,8 @@
-# ScienceDiscovery 0.9.79 · WorkSwarm 科研系统扩展
+# ScienceDiscovery 0.9.81 · WorkSwarm 科研系统扩展
+
+0.9.81 在 WorkSwarm 本地专家目录中优先匹配短标识，再找旧版 sd- 标识。已有草稿保持未安装，两份都存在时不删除任何一份。只匹配名称相同的显示标签不会触发复用。主会话品牌不会自动选中同名自定义专家。
+
+「专家复核」按当时已安装的 evidence-extractor、result-evaluator 专家读取角色说明，使用完整说明，单份超过 24,000 字符会提示调整，由当前会话模型分别审阅，记录实际模板标识和所用文本的 SHA-256。确认卡列出实际专家标识和模型。确认时重新读取，模型、标识或角色说明变更后须重新确认。请仅在信任这些说明时确认复核。不会自动启用草稿或调用专家所带工具。如需使用短名模板，请先在「专家」中安装并启用它。
 
 0.9.78 合并了四个重复的文献工具。按名称调用 `arxiv_search`、`arxiv_get_paper`、`pubmed_search` 和 `europe_pmc_search` 时，请使用 WorkSwarm 管理的 `sdsources`。原有 `sdliterature.search` 仍支持五库联查、按库查询、DOI 和 arXiv 编号。若之前手动授权了这四个旧入口之一，请在宿主中核对新工具再重新授权。插件不会转移旧授权。升级后请完全退出并重启 WorkSwarm，让旧连接退出。
 
@@ -28,16 +32,16 @@
 
 ## 安装
 
-0.9.79 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
+0.9.81 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
 
 在扩展页上传整个 ZIP，或在 WorkSwarm 会话发送安装命令。按本机实际位置修改绝对路径。
 
 ```text
-/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.79.zip"
+/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.81.zip"
 /extension query science.discovery.native
 ```
 
-macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.79.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.79.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
+macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.81.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.81.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
 
 ## 后端环境与自检
 
@@ -47,7 +51,7 @@ macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.79.z
 
 ## 首次加载
 
-外观初始化时通过本机回环网关向 WorkSwarm 检查 17 个技能名称，优先使用本地已安装项、内置目录和旧版技能，只导入缺少的短名技能。另注册 9 个专家模板以及 sdliterature、sdsources 和 sdresearch 三个 MCP。其中 6 个专家默认启用，3 个模板按需启用。跳过重名项，不改已有资源。科研笔记右上角的设置按钮可查看结果和重新自检并修复。手工停用的同名 MCP 不会自动重启。如升级后仍指向历史版本，请核实 sdliterature 的命令路径，仅在确认属于旧版 SD 后再通过宿主移除该旧连接并重新自检并修复。需要宿主允许本机 WebSocket 访问，使用宿主 WEB_PORT 和 WEB_PATH。文献连接器也可使用自动安装的专用环境，检索需要能访问相应文献库。模型使用宿主已有配置，包内无密钥。
+外观初始化时通过本机回环网关向 WorkSwarm 检查 17 个技能名称，优先使用本地已安装项、内置目录和旧版技能，只导入缺少的短名技能。另检查 9 个专家模板并注册 sdliterature、sdsources 和 sdresearch 三个 MCP。全新配置默认启用 6 个专家，另 3 个模板按需启用。跳过重名项，不改已有资源。科研笔记右上角的设置按钮可查看结果和重新自检并修复。手工停用的同名 MCP 不会自动重启。如升级后仍指向历史版本，请核实 sdliterature 的命令路径，仅在确认属于旧版 SD 后再通过宿主移除该旧连接并重新自检并修复。需要宿主允许本机 WebSocket 访问，使用宿主 WEB_PORT 和 WEB_PATH。文献连接器也可使用自动安装的专用环境，检索需要能访问相应文献库。模型使用宿主已有配置，包内无密钥。
 
 ## 系统提示词
 

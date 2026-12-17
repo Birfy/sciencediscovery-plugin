@@ -1,3 +1,28 @@
+# ScienceDiscovery 0.9.81 宿主专家优先与双角色复核
+
+在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式使用全新配置。未修改宿主代码。[原版研究基线](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407) 只用作角色和功能对照。本次验证 WorkSwarm 内的专家复核和资源管理，不覆盖原版的团队调度。
+
+0.9.81 安装包 SHA-256 为 `4092730e2d44518deb97aac5eaf03583be72a0b2bc64386f33c927635bdaaae9`。
+
+| 操作 | 结果 | 证据 |
+|---|---|---|
+| 通过宿主本地接口准备测试配置，在「专家 → 我的专家」核对 | 已安装 evidence-extractor，report-writer 仅为草稿。已有报告技能、停用的 citation-reviewer 和内置技能目录，无本地 MCP | v80-before.png、proof/v80-before.json |
+| 「扩展 → 我的扩展 → 创建 → 上传文件创建」，首次安装中间构建 0.9.80 | 安装内容核对 231 个文件。自动准备 Python 环境。沿用 2 个专家模板和 3 项技能，补 7 个模板和 14 项技能。原有模板与技能的正文摘要、安装和启停状态一致，无长短名双装 | v80-upload、v80-installed、v80-resources 截图，proof/v80-installed.txt、v80-installed.json、v80-provision.json |
+| 在主对话提出假设问题「如果一支温度计仅在冰水混合物中校验一次，能否说明它在整个量程都准确？」要求不虚构读数，生成研究报告 v1。点「专家复核 → 确认复核」 | 模型按两个角色分别审阅，保存 v2。第一位为宿主自定义角色，第二位为补充的结果评估角色。此时长说明只用了前 4,000 字符，卡片上有多余的 Markdown 标记 | v80-confirm、v80-results、v80-trace 截图，proof/version1.md、version2.md、v80-calls.jsonl |
+| 在「科研笔记 → 工具与资源」点「重新自检并修复 → 刷新状态」，从成果页下载研究包，桌面覆盖安装 0.9.81 | 自检新增 0 个模板、0 个技能。升级后原始配置不变，v1、v2 正文和版本记录与升级前导出逐字节一致。旧 MCP 进程仍回报 80，自检能识别版本差异 | v80-recheck、upload、recovered 截图，installed.txt、versions.txt、proof/upgrade.json、upgraded.json |
+| 在同会话发送「专家复核」，取消确认，再点「专家复核 → 确认复核」。打开「溯源」并导出研究包 | 取消后仍为 v2。新版确认卡列出实际模板和模型，读取 35 字符和 14,808 字符的完整角色说明。v3 和 v2 都审阅 v1。四次复核请求的资料哈希相同，模型输出与导出正文对应。正文保留 Markdown，界面去掉常见加粗和行内代码标记 | confirm、cancel、retry、results、trace、review81 截图，proof/confirmed.json、calls.jsonl、version3.json |
+| 再发起复核，确认前通过宿主接口改变本次测试配置中自建专家的角色说明，再点击确认 | 提示说明已变化，需要重新发起。没有保存 v4。随后还原测试专家，核对角色说明哈希与状态恢复 | changed.png、proof/changed.json、restored.json |
+| 完全退出再启动，打开原任务，点「成果 → 导出研究包」再次下载 | PUCT、OpenEvolve、研究树在宿主中均回报 81 就绪。专家、技能与工具清单和首次安装后相同。三份正文、树和版本历史共 5 个对象 SHA-256 不变 | reopened、restart 截图，proof/reopened.json、ready.txt、restart-export.json |
+
+解压后运行 `python3 proof/check.py`（Python 3.10+），再用 `sha256sum -c SHA256SUMS` 核对文件。脚本比对宿主清单、角色说明摘要、实际参与复核的文本和模型响应哈希。四次复核请求都由宿主使用 deepseek-flash，经过仅用于本次测试的转发器发往用户指定的模型接口，均返回 HTTP 200、正常结束。v2 两次复核合计报告 2,074 token，v3 为 4,892 token，另有主会话请求。日志只含摘要和元数据。验收报告中的温度计问题是假设情境，未进行实体测量。
+
+范围与未解决项
+
+- 专家复核由同一会话模型按两份专家说明分别审阅，未启动两个自治代理。调用专家附带的工具、团队协作、全量技能和跨项目权限仍待验证。专家说明超过 24,000 字符会停止并提示处理。
+- 以真实模板标识查重，显示名相同但标识不同的模板保留。不会删除已有的双份模板，也不会自动按同名把授权转交给其他 MCP 服务。本环境仅有插件注册的三个本地 MCP 服务。未验证与第三方同名服务混装。
+- 直接输入「专家复核」时主会话模型也可能先自行回复，确认卡出现较晚。取消后原复核内容仍可能在卡片上显示。用已有成果的「专家复核」按钮可以直接确认。测试机配置模型时转发器尚未启动，保存后才启动并实调。模拟变更的负例修改的是自建测试专家，测试转发器当时已关闭。
+- 首次安装测试使用 80，81 为覆盖升级与重启。203 项自动化测试通过。安装包检查包含固定响应的回归用例，不计为本轮桌面实跑。未在 macOS 或 Windows 验收，也未复跑 PUCT、OpenEvolve 实验。完整差距见 PARITY.md。
+
 # ScienceDiscovery 0.9.79 研究树公开检索词与连续运行
 
 WorkSwarm 0.2.11.beta1，Debian 13 x86_64，Electron 43.7.6 个人模式，从 0.9.78 覆盖安装。未修改宿主。[原版研究树文档](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/idea-tree.md) 规定启动前整理材料，探索时不再联网补资料，后续轮次保留已有结果。本次复测插件桌面，未在原版 Desktop 同步复跑该模型任务。

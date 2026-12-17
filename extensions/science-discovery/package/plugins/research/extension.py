@@ -112,6 +112,15 @@ def muted(s):
     return text(s, type="secondary", size="small")
 
 
+def review_text(value, limit=None):
+    """Render common inline emphasis in native text slots. Keep archives verbatim."""
+    value = re.sub(r"(?<![A-Za-z0-9_`])\*\*([^*\n]+)\*\*(?![A-Za-z0-9_`])", r"\1", value)
+    value = re.sub(r"(?<!`)`([^`\n]+)`(?!`)", r"\1", value)
+    if limit is not None and len(value) > limit:
+        return value[:limit].rstrip() + "…"
+    return value
+
+
 def icon(name):
     return Node("Icon", {"name": name})
 
@@ -631,6 +640,14 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 resources.append(muted(f"沿用 {legacy} 个旧版技能，保留原名与设置。"))
             if status.get("disabledSkills"):
                 resources.append(muted("保持停用 · " + "、".join(status["disabledSkills"])))
+        if "reusedExperts" in status:
+            existing = status["reusedExperts"]
+            resources.append(text(
+                f"专家模板 · 沿用 {len(existing)} 项，新增 "
+                f"{len(status.get('experts', [])) + len(status.get('inactive', []))} 项"
+            ))
+            if status.get("expertDrafts"):
+                resources.append(muted("保留未安装状态 · " + "、".join(status["expertDrafts"])))
         mcp = [muted("只授权一个可信的只读工具。外部工具的实际副作用由连接器决定。")]
         if state.get("mcp"):
             mcp.extend(
@@ -669,7 +686,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 text("WorkSwarm 资源", strong=True),
                 *resources,
                 muted(
-                    "优先使用宿主已有技能和内置能力。仅补充缺少的技能。专家、技能与 MCP 均由 WorkSwarm 管理，卸载扩展后保留。"
+                    "优先使用宿主已有技能和专家。专家、技能与 MCP 均由 WorkSwarm 管理，卸载扩展后保留。"
                 ),
             ),
         )
@@ -1128,6 +1145,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
             if mode == "read" and (
                 v.get("reviewers") or not v.get("file") or v["file"].endswith(".md")
             ):
+                if v.get("reviewers"):
+                    content = review_text(content)
                 lines = clip(content).splitlines()
                 display = []
                 for line in lines[:24]:
@@ -1500,7 +1519,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             card(
                 section("专家复核 · v" + str(review["id"])),
                 *[
-                    column(text(x["role"], strong=True), text(x["content"]), gap="sm")
+                    column(text(x["role"], strong=True), text(review_text(x["content"])), gap="sm")
                     for x in review["results"]
                 ],
             )
@@ -1870,13 +1889,13 @@ def chat_card(s, *, compact=False):
     if s.get("chat_note"):
         cards.append(muted(s["chat_note"]))
     review = b.get("review")
-    if review and review["id"] == s.get("seq"):
+    if review and review["id"] == s.get("seq") and job.get("kind") != "review":
         for result in review["results"]:
             cards.append(
                 column(
                     text(result["role"], strong=True),
-                    text(result["content"][:360]),
-                    gap="none",
+                    text(review_text(result["content"], 360)),
+                    gap="sm",
                 )
             )
     target = s.get("chat_target")
@@ -1895,13 +1914,13 @@ def chat_card(s, *, compact=False):
             ),
         )
     if job.get("kind") == "review":
-        cards.append(
-            text(
-                "将当前分支证据与最近成果交给证据提取、结果评估专家。使用 "
-                + job["model"]
-                + "，共 2 次模型请求。"
-            )
-        )
+        cards.append(column(
+            text("专家复核", strong=True),
+            text("将当前分支证据与最近成果交给会话模型，分别按以下专家的角色说明审阅。"),
+            muted(" · ".join(job.get("reviewers", {})) or "配置已过期，请重新发起复核。"),
+            muted(job["model"] + " · 2 次模型请求"),
+            gap="sm",
+        ))
         links = [
             action("确认复核", "execute_" + job["id"], color="blue", variant="solid"),
             action("取消", "cancel", type="text"),
@@ -3505,20 +3524,26 @@ class Research:
                 kind = key[8:]
                 if not assist.inputs(state, kind):
                     return receipt
-                try:
-                    model, _ = assist.connection()
-                    state["pending"] = dict(
-                        kind=kind,
-                        id=uuid.uuid4().hex,
-                        model=model,
-                        signature=assist.signature(state, kind),
-                        expires=int(time.time() + 300),
-                    )
-                except Exception:
-                    state["notice"] = (
-                        "未找到唯一的宿主默认文本模型，请在设置中确认，或继续使用会话。"
-                    )
-                    state["notice_page"] = state.get("page")
+                if kind == "review":
+                    error = await assist.prepare_review(ops, state)
+                    if error:
+                        state["notice"] = error
+                        state["notice_page"] = state.get("page")
+                else:
+                    try:
+                        model, _ = assist.connection()
+                        state["pending"] = dict(
+                            kind=kind,
+                            id=uuid.uuid4().hex,
+                            model=model,
+                            signature=assist.signature(state, kind),
+                            expires=int(time.time() + 300),
+                        )
+                    except Exception:
+                        state["notice"] = (
+                            "未找到唯一的宿主默认文本模型，请在设置中确认，或继续使用会话。"
+                        )
+                        state["notice_page"] = state.get("page")
             if job and key == "execute_" + job["id"]:
                 sid = self.sid(ops)
                 kind = job["kind"]
@@ -3543,9 +3568,14 @@ class Research:
                         async with asyncio.timeout(
                             180 if kind in ("judge", "ideas") else 40
                         ):
-                            notice = await assist.execute(state, kind, job["model"])
+                            if kind == "review":
+                                notice = await assist.confirm_review(ops, state, job)
+                            else:
+                                notice = await assist.execute(state, kind, job["model"])
                     except Exception:
-                        notice = "本轮未完成，未保存本次搜索。请检查宿主默认模型、连接和用量限制。"
+                        notice = ("复核未完成，未保存新版本。请检查会话模型、输出限制和连接。"
+                                  if kind == "review" else
+                                  "本轮未完成，未保存本次搜索。请检查宿主默认模型、连接和用量限制。")
                     state["chat_note"] = notice
                     state["notice_kind"] = kind
                     state["notice"] = notice
@@ -4247,19 +4277,10 @@ class Research:
                             "宿主记忆已关闭或无法读取状态，本次未检索。"
                         )
                 if data.get("job_kind") == "review":
-                    try:
-                        name, _ = assist.connection()
-                        if not assist.inputs(state, "review"):
-                            raise ValueError()
-                        state["pending"] = dict(
-                            kind="review",
-                            id=uuid.uuid4().hex,
-                            model=name,
-                            signature=assist.signature(state, "review"),
-                            expires=int(time.time() + 300),
-                        )
-                    except Exception:
-                        state["chat_note"] = "请先提供证据或成果，并配置默认模型。"
+                    state.pop("pending", None)
+                    error = await assist.prepare_review(ops, state)
+                    if error:
+                        state["chat_note"] = error
                 if (
                     data.get("mode") == "tree"
                     or data.get("job_kind")

@@ -117,10 +117,10 @@ class Brand:
                 catalog = (await rpc("agent_templates.list", dict(filter="local")))[
                     "templates"
                 ]
-                sd = next(
-                    (x for x in catalog if x.get("id") == name and x.get("installed")),
-                    None,
-                )
+                sd = setup_sd.expert_entry(catalog, name)
+                # An existing custom host role is for manual selection only.
+                if not sd or sd["id"] != name or not sd.get("installed"):
+                    return reply
                 expected = (
                     "data:image/png;base64,"
                     + base64.b64encode(
@@ -134,8 +134,7 @@ class Brand:
                     ).decode()
                 )
                 if (
-                    not sd
-                    or sd.get("avatar") != expected
+                    sd.get("avatar") != expected
                     or sd.get("displayName", {}).get("zh") != "ScienceDiscovery"
                 ):
                     return reply

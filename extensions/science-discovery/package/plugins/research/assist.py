@@ -1,6 +1,6 @@
 """Bounded, explicit, tool-free runs with the local host model and installed roles."""
 
-import asyncio, json, re, uuid
+import asyncio, json, re, time, uuid
 from . import setup_sd, lab
 
 ROLES = {"sd-evidence-extractor": "证据提取", "sd-result-evaluator": "结果评估"}
@@ -95,22 +95,61 @@ def configured_model(name, *, program=False, tree=False, limits=None):
 
 
 async def roles():
+    """Use the host's effective persona, without invoking the template's tools."""
     prompts = {}
     async with setup_sd.local_gateway() as rpc:
-        for name in ROLES:
-            info = (await rpc("agent_templates.show", dict(id=name)))["template"]
-            if (
-                info["id"] != name
-                or info.get("installed") is not True
-                or info.get("source") != "local"
-            ):
+        catalog = (await rpc("agent_templates.list", {"filter": "local"}))["templates"]
+        for key in ROLES:
+            selected = setup_sd.expert_entry(catalog, key)
+            if not selected or selected.get("installed") is not True:
                 raise ValueError("Install required")
-            path = f"persona/{name}.md"
-            data = await rpc("agent_templates.file.read", dict(id=name, path=path))
-            if data.get("path") != path or not data.get("content"):
-                raise ValueError("Missing persona")
-            prompts[name] = data["content"][:4000]
+            name = selected["id"]
+            info = (await rpc("agent_templates.show", dict(id=name)))["template"]
+            persona = info.get("persona")
+            if (
+                info.get("id") != name
+                or info.get("installed") is not True
+                or info.get("source") not in {"local", "builtin", "hub"}
+                or info.get("connection_state") in {"disabled", "failed", "disconnected"}
+                or not isinstance(persona, str)
+                or not persona.strip()
+            ):
+                raise ValueError("Unavailable persona")
+            if len(persona) > 24_000:
+                raise ValueError("Persona too long")
+            prompts[name] = persona
     return prompts
+
+
+REVIEW_UNAVAILABLE = (
+    "未开始复核。请检查证据提取和结果评估专家是否已安装、已连接，"
+    "且角色说明为 1–24,000 个字符。"
+)
+
+
+async def prepare_review(ops, state):
+    if not inputs(state, "review"):
+        return "请先提供证据或成果。"
+    try:
+        model = await session_model(ops)
+    except Exception:
+        return "请在当前会话选择可用的文本模型。"
+    try:
+        prompts = await roles()
+    except Exception:
+        return REVIEW_UNAVAILABLE
+    state["pending"] = dict(
+        kind="review", id=uuid.uuid4().hex, model=model,
+        signature=signature(state, "review"), expires=int(time.time() + 300),
+        reviewers={key: lab.digest(prompt) for key, prompt in prompts.items()},
+    )
+    return None
+
+
+async def confirm_review(ops, state, job):
+    if not job.get("reviewers") or await session_model(ops) != job["model"]:
+        return "会话模型或复核配置已变化，请重新发起专家复核。"
+    return await execute(state, "review", job["model"], expected=job["reviewers"])
 
 
 async def invoke(model, system, data):
@@ -124,6 +163,8 @@ async def invoke(model, system, data):
             {"role": "user", "content": json.dumps(data, ensure_ascii=False)},
         ]
     )
+    if getattr(reply, "finish_reason", None) in ("length", "max_tokens", "content_filter"):
+        raise ValueError("Incomplete response")
     value = reply.content
     if not isinstance(value, str) or not 0 < len(value.strip()) <= 1800:
         raise ValueError("Invalid response")
@@ -200,7 +241,7 @@ def signature(state, kind):
     )
 
 
-async def execute(state, kind, name):
+async def execute(state, kind, name, *, expected=None):
     data = inputs(state, kind)
     if not data:
         return "会话状态已变化，请重新选择。"
@@ -215,23 +256,26 @@ async def execute(state, kind, name):
         try:
             prompts = await roles()
         except Exception:
-            return "请在宿主中导入并启用「证据提取」和「结果评估」两个 SD 专家。"
+            return REVIEW_UNAVAILABLE
+        if expected is not None and expected != {k: lab.digest(v) for k, v in prompts.items()}:
+            return "复核专家或角色说明已变化，本次未调用模型。请重新发起专家复核。"
         model = configured_model(name)
         results = []
-        for key, role in ROLES.items():
+        for key, prompt in prompts.items():
+            role = ROLES["sd-" + key.removeprefix("sd-")]
             content = await invoke(
                 model,
                 "SD_REVIEW "
                 + key
                 + "。按下列专家职责审阅研究路径和证据，用中文给出两条审阅意见，区分待验证内容，不调用工具，不超过 220 字。\n"
-                + prompts[key],
+                + prompt,
                 data,
             )
             results.append(
                 {
                     "role": role,
                     "template": key,
-                    "role_sha": lab.digest(prompts[key]),
+                    "role_sha": lab.digest(prompt),
                     "content": content,
                 }
             )
