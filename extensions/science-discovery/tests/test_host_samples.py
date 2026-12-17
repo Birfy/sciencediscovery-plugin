@@ -91,6 +91,11 @@ class WorkspaceSamples(unittest.IsolatedAsyncioTestCase):
 
     def bind_task(self):
         self.ops.session.root = AsyncMock(return_value=None)
+        self.ops.session.files = AsyncMock(
+            side_effect=lambda *, expanded_paths: SessionWorkspaceFiles()._files(
+                self.root, set(expanded_paths)
+            )
+        )
 
         async def read_file(*, path):
             try:
@@ -135,7 +140,7 @@ class WorkspaceSamples(unittest.IsolatedAsyncioTestCase):
             click, ops, AsyncMock(return_value=SimpleNamespace(accepted=True))
         )
         snapshot.value = ops.state.set.await_args.args[1]
-        self.assertEqual(snapshot.value["reader"], {"output": "sample_zh_wiki.txt"})
+        self.assertEqual(snapshot.value["reader"], {"output": self.filename})
         self.assertEqual(snapshot.value["mode"], "evolve")
         event = SimpleNamespace(
             event_type="ui.render", event_input=ops.ui.render.await_args.args[0]
@@ -188,6 +193,8 @@ class WorkspaceSamples(unittest.IsolatedAsyncioTestCase):
             self.assertIn("1 个分支　·　3 个研究树节点", publish.await_args.args[1])
 
     async def test_normalize_command_references(self):
+        self.bind_task()
+        self.bind(b"sample")
         refs = output_files.references(f"`样本：{self.filename}` 或 `{self.filename}`")
         self.assertEqual(
             await output_files.remember(self.ops, {}, "msg", refs), [self.filename]

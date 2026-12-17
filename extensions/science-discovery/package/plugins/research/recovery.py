@@ -55,6 +55,10 @@ def location(ops, ref):
 
 def clean(state):
     data = {k: state[k] for k in FIELDS if k in state}
+    from . import output_files
+    paths = output_files.checkpoint(state.get("outputs"))
+    if paths:
+        data["preview_paths"] = paths
     d = data.get("design")
     if d:
         d = data["design"] = dict(d, auto=False)

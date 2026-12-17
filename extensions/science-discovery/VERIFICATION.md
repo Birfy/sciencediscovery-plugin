@@ -1,3 +1,26 @@
+# ScienceDiscovery 0.9.64 文件预览与覆盖升级验收
+
+环境为 Debian 13 x86_64，个人会话，WorkSwarm 0.2.11.beta1 Electron 开发版，未修改宿主。原版 ScienceDiscovery 取自 44ce40808d3b6f1c2fe0cfec55db646154b2e407，运行 Desktop 前端和本地 API，在 Chromium 中操作工作区。原版模型设置连通，未部署完整 Hyperbot 对话链路。0.9.64 安装包 SHA-256 为 `4d203b56a9f79dd58eaa87f9c1bcce8df2af710d5e9f73e1bf9b6e4e43263f1d`。
+
+| 入口与操作 | 结果 | 验收包中的证据 |
+|---|---|---|
+| WorkSwarm 0.9.61 新任务，用 deepseek-flash 调用 bash 下载 RCSB 的 1UBQ.pdb、写入两个目录的 check.csv、调用 send_file_to_user 交付，并在答复中写「未生成 missing.txt」 | 出现多余的 missing.txt 按钮，两个 CSV 难以区分，并误入数据分析。主机文件实际有三份 | files-before.png、model.txt 第 2–8 次请求 |
+| 原版 Desktop 将上述 outputs 的 CSV 与 PDB 加入工作区并逐个打开 | 表格为一行，n=2、value=29。PDB 显示三维结构和 660 个原子 | orig-csv.png、orig-pdb.png |
+| 0.9.62 在旧任务重新列出文件并逐个点击回复下的预览 | 宿主跳过了重复交付。插件只给三份文件按钮，分别显示 work/check.csv 的 1,17、outputs/check.csv 的 2,29 和 660 个原子。旧会话已有的分析状态保持 | files-after.png、work.png、outputs.png、pdb.png |
+| 0.9.62 两个新任务，一次仅讨论技能说明书文件名，一次重新下载 1UBQ 并用不同数据生成两份同名 CSV | 前者无预览和研究卡。后者真实调用 bash 和 send_file_to_user，三条路径可辨，没有 missing.txt 按钮或数据分析卡 | ordinary.png、fresh62.png、model.txt 第 13–19 次请求 |
+| 升级 0.9.63，要求模型列出第二组文件，再通过「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖导入 0.9.64，回到原任务，逐个点击此前消息的「用 SD 预览」 | 安装目录 231 个文件与 ZIP 相符，两个子插件清单额外带有宿主启用标记。三条入口恢复。两个表格各自显示 1,23 和 2,31，PDB 三维图仍显示 660 个原子 | installed63.txt、installed64.txt、upload64.png、before-upgrade63.png、recovered64.png、work64.png、outputs64.png、pdb64.png |
+| 0.9.64 在另一个全新任务手动输入「预览文件：outputs/1UBQ.pdb」，点击预览，随后点击输入框下的 × | 该任务未绑定工作区，阅读器明确报错，未跨任务读取已下载文件。× 移除的是输入框下的文件入口，右侧面板仍由宿主管理 | isolated64.png、closed64.png |
+| 0.9.64 回到生成文件的任务，输入「预览文件：outputs/check.csv」，点击输入框下的新入口 | 读取 2,31。关闭该入口后旧回复的三个按钮仍在 | manual64.png |
+| 0.9.64 读取已安装扩展的自检记录，调用本地宿主技能列表和 MCP 详情，与同配置的 0.9.61 快照比较 | 17 个顶层条目的名字、来源、安装状态、启停和 SKILL.md 哈希完全一致。新增 0，沿用 17，保留自定义 report-writer 与停用的 citation-reviewer，skill-creator 使用 workswarm-builtin。三个 MCP 均显示 connected 且配置指向 0.9.64。自检提示 sdresearch 仍缓存旧进程，按任务启动新版，不能把连接状态算成新版实验通过 | skills61.json、skills64.json、reuse64.json、checks.txt |
+| 0.9.64 在另一新任务只要求说明三条完全相同的路径和 SKILL.md，不创建文件 | 真实模型前三次 HTTP 524，宿主自动重试后第 4 次 HTTP 200，耗时 8 分 38 秒。答复包含全部路径，预览按钮计数为 0，未进入数据分析 | ordinary64.png、model.txt 第 22–26 次请求 |
+
+## 复核方法和范围
+
+- 在两个独立的无项目任务中让模型用宿主 bash 下载 https://files.rcsb.org/download/1UBQ.pdb 至 outputs/1UBQ.pdb，创建 work/check.csv 和 outputs/check.csv。首行都用 n,value，两轮的第二行分别用上表的两组数值。用 send_file_to_user 交付，并在回复中用反引号列出三条相对路径和未生成的 missing.txt。两个任务的目录作为参数传给 `python verify.py 任务目录一 任务目录二`，对照 checks.txt。实测两份结构文件都是 78,570 字节，按 ATOM 和 HETATM 记录独立计数均为 660。
+- 验收包内可运行 `sha256sum -c SHA256SUMS`。model.txt 只保留模型、请求序号、大小、工具数、响应状态和工具名。阅读器截图遮去宿主生成的资源地址。测试机内存接近上限时遇到一次截图超时和任务切换卡顿，清理此前遗留的测试进程后再次预览并切换成功，未做长时间压力测试。
+- 173 项自动测试通过。archive64.log、replay64.log 是离线打包和回放回归，含测试模型，不计为本版 Evolve、研究树或 MCP 的桌面实跑。未覆盖 macOS、团队租户和全量专用格式。
+- 恢复副本只保存个人会话的相对路径提示，打开的是当前文件。0.9.62 及更老版本已丢失的按钮不会恢复。普通消息受宿主目录清单上限约束。超过遍历上限、无绑定、同名有歧义时请在原任务手动发送「预览文件：完整相对路径」。原生产物卡片仍使用 WorkSwarm 通用预览，见 openJiuwen-ai/jiuwenswarm#16109。
+
 # ScienceDiscovery 0.9.61 宿主技能复用验收
 
 环境为 Debian 13 x86_64，WorkSwarm 0.2.11.beta1 Electron 开发版，个人模式。原版 ScienceDiscovery 基线为 44ce40808d3b6f1c2fe0cfec55db646154b2e407，技能目录使用这版的短名。宿主源码未改动。安装包 SHA-256 为 `893261a83d9de384617230ae910f3426e1932c5c960c62b192101bd1f459967e`。

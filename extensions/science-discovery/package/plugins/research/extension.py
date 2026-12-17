@@ -1870,8 +1870,8 @@ def checkpoint(d):
     return Node("Card", {"size": "small"}, (column(*blocks, gap="sm"),))
 
 
-def reply_view(state, request_id):
-    entries = output_files.display_entries(state.get("outputs", {}).get(request_id, {}))
+def reply_view(state, request_id, entries=None):
+    entries = entries or {}
     body = reply_main(state, request_id)
     if not entries:
         return body
@@ -2412,6 +2412,14 @@ def unpack(snapshot):
     if snapshot.exists:
         state = json.loads(json.dumps(snapshot.value, ensure_ascii=False))
         experiment.migrate(state)
+        paths = state.pop("preview_paths", {})
+        if isinstance(paths, dict) and paths and not state.get("outputs"):
+            state["outputs"] = {
+                request: output_files.path_index(request, items)
+                for request, items in paths.items()
+                if isinstance(request, str) and isinstance(items, list)
+                and all(isinstance(item, str) for item in items)
+            }
         return state
     return {
         "mode": "off",
@@ -2537,10 +2545,13 @@ class Research:
             if not state.get("carry_note") or not state.get("shelf"):
                 state["carry_note"] = msg
         if req.target.slot_id == AFTER:
+            entries = await output_files.listed_entries(
+                ops, state.get("outputs", {}).get(req.target.instance_key, {})
+            )
             return await next_handler(
                 Event(
                     event.event_type,
-                    replace(req, root=reply_view(state, req.target.instance_key)),
+                    replace(req, root=reply_view(state, req.target.instance_key, entries)),
                 )
             )
         url = files = preview = fresh = None
@@ -2558,6 +2569,15 @@ class Research:
                     ref = {"structure": ref}
                 elif Path(ref).suffix.lower() in output_files.DOCS:
                     ref = {"output": ref}
+            if ref == {"unavailable": True}:
+                return await next_handler(
+                    Event(event.event_type, replace(req, root=Node(
+                        "Panel", {"title": "SD 阅读器", "icon": "file-text"},
+                        (text("当前工作区无法确认这份文件。"),
+                         muted("请检查文件是否已移动，或使用完整的相对路径重新预览。"),
+                         action("选择本地文件", "open_local", openPanel="reader")),
+                    )))
+                )
             if isinstance(ref, dict) and (ref.get("output") or ref.get("structure")):
                 if ref.get("structure"):
                     file = await structures.read(ops, state)
@@ -3108,12 +3128,12 @@ class Research:
                 return receipt
             if key.startswith("out_"):
                 target = event.event_input.target
-                path = (
-                    state.get("outputs", {}).get(target.instance_key, {}).get(key[4:])
-                )
-                if target.slot_id != AFTER or not path:
+                entries = state.get("outputs", {}).get(target.instance_key, {})
+                if target.slot_id != AFTER or key[4:] not in entries:
                     return receipt
-                state["reader"] = {"output": output_files.reference_name(path)}
+                current = await output_files.listed_entries(ops, entries)
+                path = current.get(key[4:])
+                state["reader"] = {"output": path} if path else {"unavailable": True}
                 await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                 await ops.ui.render(
                     UiRenderInput(RenderTarget(sid[1], PANEL, PKG, "reader"))
@@ -3652,7 +3672,7 @@ class Research:
                 and st["mode"] == "off"
                 and not st.get("plain_chat")
                 and re.search(
-                    r"(?i)(?:\bpdb\b|pdb文件|生成pdb|运行代码|用python|执行代码|实际运行|实测分数)",
+                    r"(?i)(?:运行代码|用python|执行代码|实际运行|实测分数)",
                     q,
                 )
             ):

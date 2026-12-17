@@ -111,10 +111,96 @@ def references(text):
     ][:8]
 
 
+async def listed_entries(ops, entries):
+    """Match hints to host-listed regular files, never read their contents here.
+
+    Runs on render so previous releases' reply cards are checked too. A missing
+    binding or partial directory listing must not turn a guess into a link.
+    """
+    hints = display_entries(entries)
+    if not hints:
+        return {}
+    sid = getattr(getattr(ops, "session_context", None), "session_id", None)
+    if not sid:
+        return {}
+    try:
+        async with asyncio.timeout(2):
+            root = await ops.session.root()
+            task = None
+            if not root and any(Path(v).is_absolute() for v in hints.values()):
+                task = await structures.task_root(ops)
+            base = root or task
+            candidates = {}
+            parents = set()
+            for key, raw in hints.items():
+                absolute = Path(raw).is_absolute()
+                if absolute and not base:
+                    continue
+                path = relative(raw, str(base or "/"))
+                if not path or len(Path(path).parts) > 8:
+                    continue
+                options = [path]
+                if not root:
+                    if not absolute and "/" not in path:
+                        options = ["work/" + path, "outputs/" + path]
+                    elif not path.startswith(("work/", "outputs/")):
+                        continue
+                candidates[key] = options
+                for item in options:
+                    parents.update(str(d) for d in PurePosixPath(item).parents if str(d) != ".")
+            if not candidates:
+                return {}
+            tree = await ops.session.files(expanded_paths=sorted(parents))
+            if tree.get("status") != "ready" or ops.session_context.session_id != sid:
+                return {}
+            files = set()
+            pending = list(tree.get("treeData") or [])
+            while pending:
+                node = pending.pop()
+                if node.get("kind") == "file":
+                    files.add(node["path"])
+                else:
+                    pending.extend(node.get("children") or ())
+            unique = {}
+            for key, options in candidates.items():
+                if len(options) > 1 and (tree.get("truncated") or tree.get("readFailed")):
+                    continue
+                found = [path for path in options if path in files]
+                if len(found) == 1:
+                    unique.setdefault(found[0], key)
+            return {key: path for path, key in unique.items()}
+    except (TimeoutError, OSError, ValueError, TypeError, RuntimeError, AttributeError, KeyError):
+        return {}
+
+
+def path_index(request, paths):
+    return {lab.digest(request + "\n" + path)[:20]: path for path in paths}
+
+
+def checkpoint(entries):
+    """Keep local paths, never absolute host paths, action IDs or file grants."""
+    saved = {}
+    if not isinstance(entries, dict):
+        return saved
+    for request, items in list(entries.items())[-32:]:
+        if not isinstance(request, str) or not re.fullmatch(r"[a-zA-Z0-9._:-]{1,160}", request):
+            continue
+        if not isinstance(items, dict):
+            continue
+        paths = []
+        for raw in items.values():
+            if (isinstance(raw, str) and not Path(raw).is_absolute()
+                    and relative(raw, "/") == raw and not command_reference(raw)):
+                paths.append(raw)
+        if paths:
+            saved[request] = paths[:6]
+    return saved
+
+
 async def remember(ops, s, req, candidates):
-    # turn.complete may not have a bound cwd. Keep a file reference only;
-    # all path resolution and access happen via the clicked WebUI session.
-    entries = {}
+    # The host may not have a bound cwd at turn completion. Retain the
+    # candidates for a later UI check only if that binding isn't available.
+    raw_paths = []
     for raw in candidates:
         raw = reference_name(raw)
         if not supported(raw) or len(raw) > 512 or any(ord(x) < 32 for x in raw):
@@ -124,14 +210,19 @@ async def remember(ops, s, req, candidates):
             continue
         if not p.is_absolute() and not relative(raw, "/"):
             continue
-        path = str(p)
-        if len(entries) < 6 and not any(
-            Path(other).is_absolute() and str(other).endswith("/" + path)
-            for other in entries.values()
-        ):
-            entries[lab.digest(req + "\n" + path)[:20]] = path
-    if not entries:
+        raw_paths.append(str(p))
+    if not raw_paths:
         return []
+    hints = path_index(req, raw_paths[:12])
+    matched = await listed_entries(ops, hints)
+    paths = list(matched.values())
+    if not paths:
+        # Absolute delivery receipts can arrive before a cwd is bound. Keep
+        # them only in host state for rechecking, never in the upgrade copy.
+        paths = [name for name in hints.values() if Path(name).is_absolute()]
+    if not paths:
+        return []
+    entries = path_index(req, paths[:6])
     s["outputs"] = dict(list({**s.get("outputs", {}), req: entries}.items())[-32:])
     return list(entries.values())
 
