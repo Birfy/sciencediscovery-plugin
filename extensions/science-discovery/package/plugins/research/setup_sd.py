@@ -331,7 +331,7 @@ async def health(rpc, name):
             raise
         async with fresh_research() as client:
             info = await check_tools(client, name)
-        return "宿主缓存旧版，按任务启动新版 · " + info
+        return "宿主连接仍指向旧版，任务由当前版本独立处理 · " + info
 
 
 class StaleWorker(CheckFailed):
@@ -380,7 +380,7 @@ async def check_tools(rpc, name):
                 or info.get("algorithm") != algorithm
             ):
                 raise CheckFailed(algorithm + " 自检未通过")
-        return "PUCT、OpenEvolve、研究树就绪"
+        return f"sdresearch {version} · PUCT、OpenEvolve、研究树就绪"
     return f"{len(names)} 个工具可用"
 
 

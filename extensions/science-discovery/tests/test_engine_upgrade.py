@@ -143,3 +143,55 @@ class Upgrade(unittest.IsolatedAsyncioTestCase):
                 ):
                     self.fail("disabled server")
             fresh.assert_not_called()
+
+    async def test_stale_worker_never_receives_one_shot_payloads(self):
+        for kind in ("python_run", "memory_graph", "evolve_probe"):
+            with self.subTest(kind=kind):
+                old = AsyncMock(side_effect=[
+                    dict(tools=[dict(name=n) for n in (kind, "engine_status")]),
+                    dict(structuredContent=dict(version="0.9.61", ready=True, algorithm="puct")),
+                ])
+                fresh = AsyncMock(return_value=dict(structuredContent=dict(
+                    version=engines.VERSION, algorithm="runtime", ready=True
+                )))
+
+                @asynccontextmanager
+                async def channel(rpc):
+                    yield rpc
+
+                with (
+                    patch.object(client.setup_sd, "local_gateway", lambda: channel(old)),
+                    patch.object(client, "current_session", lambda: channel(fresh)),
+                    patch.object(client.setup_sd, "ready_server", AsyncMock(return_value=True)),
+                    patch.object(client, "submit", AsyncMock()) as send,
+                ):
+                    await client.one(kind, {"private": True})
+                    send.assert_awaited_once_with(fresh, kind, {"private": True})
+                    self.assertNotIn("private", str(old.await_args_list))
+
+    async def test_disable_while_waiting_for_new_worker(self):
+        old = AsyncMock(return_value=dict(tools=[dict(name="memory_graph")]))
+        fresh = AsyncMock(return_value=dict(structuredContent=dict(
+            version=engines.VERSION, algorithm="runtime", ready=True
+        )))
+
+        @asynccontextmanager
+        async def channel():
+            yield fresh
+
+        with (
+            patch.object(client.setup_sd, "ready_server", AsyncMock(side_effect=[True, True, False])),
+            patch.object(client, "current_session", channel),
+        ):
+            with self.assertRaises(programs.ExperimentError):
+                async with client.verified_channel(old, "memory_graph", {}):
+                    self.fail("service disabled during startup")
+
+    async def test_refuse_version_change_without_replay(self):
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as work, patch.object(client.setup_sd, "STATE_DIR", Path(work)):
+            worker = AsyncMock(return_value=dict(structuredContent=dict(runtimeVersion="0.9.61")))
+            with self.assertRaisesRegex(programs.ExperimentError, "版本"):
+                await client.submit(worker, "memory_graph", {})
+            self.assertEqual(worker.await_count, 1)
+            self.assertFalse(any(f.is_file() for f in Path(work).rglob("*")))

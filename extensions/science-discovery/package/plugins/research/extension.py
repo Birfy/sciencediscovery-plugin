@@ -1273,10 +1273,13 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     *rows, gap="sm",
                 )))
             if job:
-                blocks.append(muted(
+                source = (
                     f"{job.get('model', '未知模型')} · {job['calls']} 次模型调用"
                     if job.get("calls") else "本地执行 · 未调用模型"
-                ))
+                )
+                if job.get("runtimeVersion"):
+                    source += " · sdresearch " + job["runtimeVersion"]
+                blocks.append(muted(source))
         history = state.get("experiments", [])
         if history:
             blocks.append(
@@ -1354,6 +1357,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     row(action("交互画布", "tree_canvas", openPanel="reader", icon="git-branch"),
                         toggle, wrap=True), wrap=True, justify="between"),
             ]
+            if r.get("runtimeVersion"):
+                result.append(muted("上轮运行服务 · sdresearch " + r["runtimeVersion"]))
             if failure:
                 result.append(msg(failure))
             if image_url:
@@ -3796,7 +3801,18 @@ class Research:
                 # A reviewed design has a single source of truth. Do not have a
                 # second chat completion invent different files or test cases.
                 reply = None
-                if ed and q.startswith(("自动设计实验", "自动验证节点")):
+                if ed and d["kind"] == "program" and d.get("input") and not d.get("draft"):
+                    # The manifest and the host-approved evaluator own the design.
+                    # Never ask an agent to inspect or execute it before approval.
+                    reply = d.get("error") or (
+                        f"已读取 {experiment.algorithm(d)} 实验清单，尚未运行。\n\n"
+                        + d["objective"]
+                        if d.get("step") == 1 and d["status"] == "design"
+                        else experiment.describe(d)
+                    )
+                elif ed and d.get("status") == "unsupported" and d.get("error"):
+                    reply = d["error"]
+                elif ed and q.startswith(("自动设计实验", "自动验证节点")):
                     draft = d.get("draft")
                     if d.get("error"):
                         reply = d["error"]

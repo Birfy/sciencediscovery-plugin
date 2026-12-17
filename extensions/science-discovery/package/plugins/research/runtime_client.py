@@ -36,44 +36,66 @@ async def compatible(rpc, algorithm):
     )
 
 
+SINGLE_CALLS = frozenset({"memory_graph", "python_run", "evolve_probe"})
+
+
 @asynccontextmanager
 async def transport(kind, payload):
-    async with setup_sd.local_gateway() as rpc:
-        await require_service(rpc)
-        if kind not in ("evolve_run", "idea_tree_run"):
-            yield rpc
+    async with setup_sd.local_gateway() as host:
+        async with verified_channel(host, kind, payload) as channel:
+            yield channel
+
+
+@asynccontextmanager
+async def verified_channel(host, kind, payload):
+    """Select the worker before writing any data. Never replay a submission."""
+    if kind not in SINGLE_CALLS and kind not in ("evolve_run", "idea_tree_run"):
+        raise programs.ExperimentError("不支持的科研任务。")
+    await require_service(host)
+    tools = (await host("mcp_app.list_tools", dict(server="sdresearch")))["tools"]
+    names = {tool["name"] for tool in tools}
+    required = {kind}
+    if kind not in SINGLE_CALLS:
+        required.add("task_step")
+    if not required.issubset(names):
+        raise programs.ExperimentError("请重新连接 sdresearch 并重启 WorkSwarm。")
+    algorithm = (
+        payload["plan"]["algorithm"] if kind == "evolve_run"
+        else "idea-tree" if kind == "idea_tree_run"
+        else "runtime"
+    )
+    # Older workers know only PUCT and OpenEvolve. Check identity before
+    # sending any probe they may not implement.
+    probe = "puct" if algorithm in ("idea-tree", "runtime") else algorithm
+    if "engine_status" in names:
+        status = await host("mcp_app.call_tool", dict(
+            server="sdresearch", tool="engine_status", arguments={"algorithm": probe},
+        ))
+        info = status.get("structuredContent") or {}
+        if info.get("version") == engines.VERSION:
+            if probe != algorithm:
+                if not await compatible(host, algorithm):
+                    raise programs.ExperimentError("当前科研服务未就绪，请重新自检。")
+            elif status.get("isError") or info.get("error") or not (
+                info.get("ready") is True and info.get("algorithm") == algorithm
+            ):
+                raise programs.ExperimentError(info.get("error") or "科研引擎自检失败。")
+            yield host
             return
-        algorithm = (
-            "idea-tree" if kind == "idea_tree_run" else payload["plan"]["algorithm"]
-        )
-        tools = (await rpc("mcp_app.list_tools", dict(server="sdresearch")))["tools"]
-        names = {tool["name"] for tool in tools}
-        # Old workers can list engine_status without supporting Idea Tree probes.
-        probe = "puct" if kind == "idea_tree_run" else algorithm
-        if "engine_status" in names and await compatible(rpc, probe):
-            if probe == algorithm or await compatible(rpc, algorithm):
-                yield rpc
-                return
-        # Older gateway workers may still own the previous version's stdio process.
-        # Switch only before the single-use ticket is issued. Never resubmit a job.
-        if not {kind, "task_step"}.issubset(names):
-            raise programs.ExperimentError("请重新连接 sdresearch 并重启 WorkSwarm。")
-        await require_service(rpc)
-        async with current_session() as fresh:
-            if not await compatible(fresh, algorithm):
-                raise programs.ExperimentError(
-                    "SD 引擎版本不匹配，请重新安装插件并重启 WorkSwarm。"
-                )
-            yield fresh
-
-
-async def start(rpc, kind, payload):
-    await require_service(rpc)
-    return await submit(rpc, kind, payload)
+    # Host updates can leave an older same-name stdio worker connected.
+    # Do not disconnect unrelated sessions or override a host disable.
+    await require_service(host)
+    async with current_session() as fresh:
+        if not await compatible(fresh, algorithm):
+            raise programs.ExperimentError(
+                "SD 引擎版本不匹配，请重新安装插件并重启 WorkSwarm。"
+            )
+        await require_service(host)
+        yield fresh
 
 
 async def submit(rpc, kind, payload):
-    root = setup_sd.STATE_DIR / "jobs"
+    root = setup_sd.STATE_DIR / "jobs" / engines.VERSION
     root.mkdir(exist_ok=True, parents=True, mode=0o700)
     for old in root.glob("?" * 48):
         try:
@@ -84,7 +106,7 @@ async def submit(rpc, kind, payload):
     ticket = secrets.token_hex(24)
     path = root / ticket
     raw = json.dumps(
-        dict(payload=payload, kind=kind, expires=time.time() + 55),
+        dict(payload=payload, kind=kind, version=engines.VERSION, expires=time.time() + 55),
         ensure_ascii=False,
         allow_nan=False,
     ).encode()
@@ -95,14 +117,19 @@ async def submit(rpc, kind, payload):
             os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb"
         ) as file:
             file.write(raw)
-        return await call(rpc, kind, ticket=ticket)
+        result = await call(rpc, kind, ticket=ticket)
+        if result.get("runtimeVersion") != engines.VERSION:
+            raise programs.ExperimentError("科研进程版本已变更，未采用返回值。请核对记录后重新自检。")
+        return result
     finally:
         path.unlink(missing_ok=True)
 
 
 async def one(kind, payload):
-    async with setup_sd.local_gateway() as rpc:
-        return await start(rpc, kind, payload)
+    if kind not in SINGLE_CALLS:
+        raise programs.ExperimentError("该任务需要持续的 MCP 会话。")
+    async with transport(kind, payload) as rpc:
+        return await submit(rpc, kind, payload)
 
 
 def model_failure(exc):

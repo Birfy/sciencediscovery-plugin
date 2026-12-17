@@ -16,13 +16,14 @@ jobs = {}
 def consume(ticket, kind):
     if not re.fullmatch(r"[a-f0-9]{48}", ticket):
         raise ValueError("Invalid job ticket")
-    path = setup_sd.STATE_DIR / "jobs" / ticket
+    path = setup_sd.STATE_DIR / "jobs" / engines.VERSION / ticket
     if not path.is_file() or path.is_symlink() or path.stat().st_size > 8 * 1024**2:
         raise ValueError("Missing or expired job")
     raw = path.read_bytes()
     path.unlink()
     record = json.loads(raw)
-    if record["kind"] != kind or record["expires"] < time.time():
+    if (record.get("version") != engines.VERSION or record["kind"] != kind
+            or record["expires"] < time.time()):
         raise ValueError("Invalid permission")
     return record["payload"]
 
@@ -67,6 +68,7 @@ class Run:
                         self.pulse.set()
 
                     calls = await ideas.run(state, self, notify, self.stop)
+                    state["runtimeVersion"] = engines.VERSION
                     return dict(record=state, calls=calls)
 
                 async def emit(n):
@@ -77,9 +79,10 @@ class Run:
                 blocks = data.get("blocks")
                 if plan["kind"] == "codec":
                     blocks = [base64.b64decode(t) for t in blocks]
-                return await experiment.execute(
+                result = await experiment.execute(
                     plan, blocks, emit, self.stop, model=self
                 )
+                return dict(result, runtimeVersion=engines.VERSION)
         finally:
             self.pulse.set()
 
@@ -101,13 +104,15 @@ def launch(ticket, kind):
     run = jobs[key] = Run()
     run.task = asyncio.create_task(run.work(kind, data))
     run.reaper = asyncio.create_task(run.expire(key))
-    return dict(job=key, status="running")
+    return dict(job=key, status="running", runtimeVersion=engines.VERSION)
 
 
 @SERVER.tool()
 async def engine_status(algorithm: str = "puct") -> dict[str, Any]:
     """Check the selected engine before authorizing an experiment. No job is created."""
     try:
+        if algorithm == "runtime":
+            return dict(version=engines.VERSION, algorithm=algorithm, ready=True)
         if algorithm == "idea-tree":
             ideas.effective_settings(ideas.config({}))
         else:
@@ -134,7 +139,8 @@ async def evolve_probe(ticket: str) -> dict[str, Any]:
     """Measure the approved baseline and reject a non-discriminating evaluator."""
     payload = consume(ticket, "evolve_probe")
     try:
-        return await asyncio.to_thread(programs.probe, payload["plan"], payload["data"])
+        result = await asyncio.to_thread(programs.probe, payload["plan"], payload["data"])
+        return dict(result, runtimeVersion=engines.VERSION)
     except programs.ExperimentError as e:
         return dict(error=str(e))
 
@@ -146,7 +152,8 @@ async def python_run(ticket: str) -> dict[str, Any]:
 
     payload = consume(ticket, "python_run")
     try:
-        return await asyncio.to_thread(computation.run, payload["code"])
+        result = await asyncio.to_thread(computation.run, payload["code"])
+        return dict(result, runtimeVersion=engines.VERSION)
     except ValueError as exc:
         return dict(error=str(exc))
 
@@ -154,7 +161,8 @@ async def python_run(ticket: str) -> dict[str, Any]:
 @SERVER.tool()
 async def memory_graph(ticket: str) -> dict[str, Any]:
     """Build the SD property graph for a single WorkSwarm-approved snapshot."""
-    return memory.project(consume(ticket, "memory_graph"))
+    result = memory.project(consume(ticket, "memory_graph"))
+    return dict(result, runtimeVersion=engines.VERSION)
 
 
 @SERVER.tool()

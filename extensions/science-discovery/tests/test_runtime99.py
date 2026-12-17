@@ -19,7 +19,7 @@ from package.plugins.research import (
 
 class Cases(unittest.IsolatedAsyncioTestCase):
     async def test_integrity(self):
-        with zipfile.ZipFile(base / "ScienceDiscovery-0.9.64.zip") as z:
+        with zipfile.ZipFile(base / "ScienceDiscovery-0.9.66.zip") as z:
             self.assertIsNone(z.testzip())
             assets = [i for i in z.infolist() if i.filename.startswith("plugins/research/assets/")]
             self.assertTrue(any("molstar-" in i.filename for i in assets))
@@ -117,14 +117,14 @@ class Cases(unittest.IsolatedAsyncioTestCase):
             async def rpc(method, args):
                 t = args["arguments"]["ticket"]
                 self.assertRegex(t, "^[0-9a-f]{48}$")
-                p = Path(work, "jobs", t)
+                p = Path(work, "jobs", runtime_client.engines.VERSION, t)
                 self.assertEqual(p.stat().st_mode & 0o777, 0o600)
                 self.assertNotIn("private", str(args))
                 raise RuntimeError("no response")
 
             with self.assertRaises(RuntimeError):
-                await runtime_client.start(rpc, "memory_graph", {"private": True})
-            self.assertFalse(list(Path(work, "jobs").iterdir()))
+                await runtime_client.submit(rpc, "memory_graph", {"private": True})
+            self.assertFalse(list(Path(work, "jobs", runtime_client.engines.VERSION).iterdir()))
 
     def test_literature_commands(self):
         for k in (

@@ -77,3 +77,26 @@ class Interactions(unittest.IsolatedAsyncioTestCase):
         ops.state.set.assert_not_awaited()
         host.launch.assert_not_awaited()
         host.repaint.assert_not_awaited()
+
+    async def test_manifest_does_not_invoke_a_chat_model(self):
+        from unittest.mock import patch
+        host = ui.Research()
+        snap = NS(exists=True, version=1, value=self.state)
+        ops = NS(session_context=NS(session_id="test", metadata={}),
+                 state=NS(get=AsyncMock(return_value=snap), set=AsyncMock()),
+                 tool=NS(register=AsyncMock()))
+        question = "Evolve：--algorithm puct work/run.json"
+        event = NS(event_input=NS(turn_id="manifest", index=0, text="你收到一条消息：\n" +
+            json.dumps(dict(type="user input", origin_kind="external_user_authored",
+                            source="web", content=question))))
+        manifest = dict(input="work/run.json", objective="Test objective", rounds=2,
+                        metric="mae", bounds=[0, 20], direction="minimize", local=False,
+                        hashes=["x", "y", "z"], files=["baseline.py", "evaluate.py"])
+        with patch.object(experiment.programs, "load", AsyncMock(return_value=(manifest, []))):
+            await host.start(event, ops, AsyncMock())
+        invoke = AsyncMock()
+        output = await host.step(event, ops, invoke)
+        invoke.assert_not_awaited()
+        self.assertIn("尚未运行", output.answer)
+        self.assertIn("Test objective", output.answer)
+        self.assertFalse(output.tool_uses)
