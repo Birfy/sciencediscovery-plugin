@@ -700,6 +700,7 @@ class _Reporter:
             self.emit(events.seeded(
                 0, payload["metrics"].get(SCORE_KEY),
                 code_hash=seed_hash, code_chars=len(seed_code) or None,
+                grading_values=payload["metrics"].get("gradingValues"),
             ))
         elif kind == "discarded":
             # A proposal the staleness filter threw away. It cost a model call
@@ -783,7 +784,7 @@ class _Reporter:
             # Written down because it steered the search. A prior that moves
             # where the budget goes and leaves no trace is a run nobody can
             # explain afterwards.
-            promise=node.promise,
+            promise=node.promise, grading_values=metrics.get("gradingValues"),
         ))
         if valid:
             # The event's `criteria` is the documented normalised half, so a

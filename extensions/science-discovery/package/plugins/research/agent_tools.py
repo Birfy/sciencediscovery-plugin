@@ -50,7 +50,7 @@ SPECS = {
         [],
     ),
     "create_evolve_run": (
-        "Create a real Evolve run in this session. Use manifestPath for a general workspace experiment JSON. Test mode test_gate takes objective, entrypointPath and testCmd (one Python filename in a list), frozenGlobs (explicit sibling Python files including runner), optional caseSplit (rolloutGroups=4, gateGroups=4, testGroups=0, seed=0). Emit complete stable JUnit to SCIENCE_AGENT_JUNIT_XML, exit zero even on failed assertions. CSV mode dataset_metric takes objective, baseline (.py with train_and_predict(train_path, test_path)), datasetPath, targetColumn, metric (mae/rmse/accuracy/r2), split (rolloutShards>=4, gateShards>=max(8, rolloutShards), testShards>=1, shardRows, seed), optional candidates. For program experiments only, workers=1..8 (default 1 or manifest) requires expansions divisible by workers and at least 4 per parallel worker, up to 40. For self-contained numerical tasks without files, designProgram=true prepares a baseline and evaluator for human review, never starts execution. Optional nodeNumber links a program to the current Idea Tree (1-based). For lossless compression supply statement and samplePath to a real project file. If needsInput is true, supply the corrected samplePath on this same design. No special user message prefix is required. For text supply the actual text and rubric. No synthetic data. Use local=true only if the user explicitly requests offline parameter search. Otherwise use the session model. Return the runId and actual status. Approval takes place in chat, do not poll.",
+        "Create a real Evolve run in this session. Use manifestPath for a general workspace experiment JSON. Test mode test_gate takes objective, entrypointPath and testCmd (one Python filename in a list), frozenGlobs (explicit sibling Python files including runner), optional caseSplit (rolloutGroups=4, gateGroups=4, testGroups=0, seed=0). Emit complete stable JUnit to SCIENCE_AGENT_JUNIT_XML, exit zero even on failed assertions. CSV mode dataset_metric takes objective, baseline (.py with train_and_predict(train_path, test_path)), datasetPath, targetColumn, metric (mae/rmse/accuracy/r2), split (rolloutShards>=4, gateShards>=max(8, rolloutShards), testShards>=1, shardRows, seed), optional candidates. For program experiments only, workers=1..8 (default 1 or manifest) requires expansions divisible by workers and at least 4 per parallel worker, up to 40. For self-contained numerical tasks without files, designProgram=true prepares a baseline and evaluator for human review, never starts execution. Optional nodeNumber links a program to the current Idea Tree (1-based). For lossless compression supply statement and samplePath to a real project file. If needsInput is true, supply the corrected samplePath on this same design. No special user message prefix is required. For text supply startingPointText and rubric, optional judgeModelId (existing WorkSwarm ID, model name or exact alias, requires manual approval), sourceMaterial for judge-only evidence and scaleMax (1–100, default 10). Approval includes 8 grading requests for baseline and damage controls before search. No synthetic data. Use local=true only if the user explicitly requests offline parameter search. Otherwise use the session model. Return the runId and actual status. Approval takes place in chat, do not poll.",
         {
             "statement": string(1800),
             "algorithm": {"type": "string", "enum": ["puct", "openevolve"]},
@@ -62,6 +62,9 @@ SPECS = {
             "samplePath": string(260),
             "startingPointText": string(1800),
             "rubric": string(480),
+            "sourceMaterial": string(1800),
+            "judgeModelId": string(160),
+            "scaleMax": {"type":"integer", "minimum":1, "maximum":100},
             "local": {"type": "boolean"},
         },
         [],
@@ -534,6 +537,8 @@ async def invoke(host, ops, name, args):
         path = args.get("manifestPath", "").strip()
         statement = args.get("statement", "").strip()
         sample = args.get("samplePath", "").strip()
+        if "judgeModelId" in args and (path or args.get("designProgram") or sample):
+            return dict(error="只有文本盲评可以指定评审模型。")
         if "workers" in args and not (path or args.get("designProgram")):
             return dict(error="只有程序实验支持并行工作器。")
         if path and sample:
@@ -617,11 +622,15 @@ async def invoke(host, ops, name, args):
                         )
                     )
                 )
-            elif args.get("startingPointText"):
-                d["seed"] = args["startingPointText"]
-            if args.get("rubric") and d["kind"] == "text":
-                d["rubric"] = args["rubric"]
-            if authorized(q) and (d.get("local") or "--no-confirm" in q):
+            elif d["kind"] == "text":
+                for name in ("startingPointText", "rubric", "sourceMaterial", "scaleMax"):
+                    if name in args:
+                        d["seed" if name == "startingPointText" else name] = args[name]
+                d.update(step=1, history=[])
+                if "judgeModelId" in args:
+                    experiment.select_judge(d, args["judgeModelId"].strip())
+            if (not d.get("judgeRoute") and not d.get("judgeBlocked")
+                    and authorized(q) and (d.get("local") or "--no-confirm" in q)):
                 for _ in range(3):
                     await experiment.forward(d, ops)
                     if d.get("error") or d["status"] != "design":

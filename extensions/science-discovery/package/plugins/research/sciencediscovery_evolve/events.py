@@ -129,6 +129,7 @@ def seeded(
     baseline_score: float | None,
     *,
     code_hash: str | None = None,
+    grading_values: list[float] | None = None,
     code_chars: int | None = None,
 ) -> dict[str, Any]:
     """The root node, carrying its source the same way an expansion does.
@@ -144,6 +145,8 @@ def seeded(
         "nodeIndex": node_index,
         "type": "seeded",
     }
+    if grading_values:
+        event["gradingValues"] = list(grading_values)
     if code_hash:
         event["codeHash"] = code_hash
     if code_chars:
@@ -185,6 +188,7 @@ def expanded(
     worker: int | None = None,
     island: int | None = None,
     program_id: str | None = None,
+    grading_values: list[float] | None = None,
     inspiration_indexes: list[int] | None = None,
 ) -> dict[str, Any]:
     event: dict[str, Any] = {
@@ -195,6 +199,8 @@ def expanded(
         "type": "expanded",
         "valid": valid,
     }
+    if grading_values:
+        event["gradingValues"] = list(grading_values)
     for key, value in (
         ("changeSummary", change_summary),
         ("codeHash", code_hash),

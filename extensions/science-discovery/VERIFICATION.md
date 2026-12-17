@@ -1,3 +1,64 @@
+# ScienceDiscovery 0.9.125 独立评审模型
+
+安装包 SHA-256 为 `d094ddc8ebbde2dadf060697b156cfe11b509f254efb9ec582825299d0fdc6ee`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14，未修改宿主。对照 [原版 Evolve 技能](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/skills/evolve-design/SKILL.md)、proposal.ts、preflight.ts、probe.py。实际运行原版评分与导入函数，本轮未在原版 Desktop 再做同题生成。
+
+## 从桌面操作到成果
+
+1. 在测试配置的「设置 → 模型」中添加 SD-Judge-Qwen，使用 qwen3.8-flash，保留会话中的 deepseek-flash。见 models.png、proof/models.json。两项配置指向本机临时转发器，仅放行本次测试请求并转发至真实模型接口。验收材料保留模型名、请求哈希、HTTP 状态和分值，省略密钥和请求正文。
+2. 从「扩展 → 我的扩展 → 创建 → 上传文件创建」升级 123 至中间版 124。进入上次的日晷会话，输入「重试实验」「评审模型：no-such-reviewer」，点击「确认，继续」仍在步骤 1。发送「评审模型：SD-Judge-Qwen」后恢复。见 missing.png、refused.png、selected.png 及 proof 下的同名记录。更换量表和参考材料，明确区分日影转向与日晷读数偏差。124 在预算前无法判定唯一默认模型。宿主已保存当前会话的单模型 ID，返回的名称为空，见 version124.png、proof/session.txt。
+3. 同一界面升级至 125，核对 239 个安装文件，两个启用标记由宿主写入。见 install.png、installed.txt、versions.txt。自检显示宿主登记 125，直连仍是 123。插件使用本版 stdio 服务。原会话再次确认后，预算页列出两个模型、材料范围和最多 40 次总请求。选择「确认并启动」，OpenEvolve 生成 1 次、评审 21 次，写入 v3。见 openBudget.png、openResult.png、trace3.png 及 proof/openResult.json。
+4. 完全退出再启动，宿主 MCP 直接调用的三个引擎都返回 125。核对 4 项 MCP、17 项技能和 9 项专家登记，见 proof/boot.txt、boot.json、hot.json。打开原会话，核对 v3 与重启前一致。发送「重试实验」「改用 PUCT」，复查预算并批准。PUCT 生成 1 次、评审 22 次，写入 v4。见 afterBoot.png、puctBudget.png、puctResult.png、trace4.png、proof/puctResult.json。两组均由 deepseek-flash 改写、qwen3.8-flash 盲评。两次量表校验均为原稿 0.4、空泛对照 0。入选稿均为 1.0，未将读数偏差直接归因于影子转向。
+5. 在成果溯源点「导出研究包」并下载 summary.sdresearch。核对全部 8 个清单对象与 4 版成果，原版研究包库完成内存导入和流式导入。仅包含本次科研状态与成果，没有会话全文。
+6. 停用测试转发器，重试至第 3 步，在「设置 → 模型」删除刚添加的 SD-Judge-Qwen，回到原会话点击「确认并启动」。退到第 1 步，提示评审模型不可用，无新成果。显式输入「评审模型：会话模型」解除阻止，然后取消本次设计。见 deleteBudget.png、deleted.png、removed.png、reset.png 和 proof/afterDelete.json。原会话的模型配置保留。
+
+## 复核和限制
+
+解压验收包，运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本核对请求计数、角色、评分卡、原始数值、中位数、总体标准差、成果和删除后的阻止状态。已构建原版并将 O 设为该源码目录时，可运行 `node proof/original.mjs "$O/services/api/dist/evolution/scorecard.js"` 和 `"$O/node_modules/.bin/tsx" proof/import.mts`，对照 proof/original.jsonl 和 proof/import.txt。复算使用已记录的评分，不保证重新生成得到相同文本。
+
+299 项回归测试通过。仅在 Linux 开发环境运行两组单次扩展，未验收发行版安装、多轮独立评审和模型组。单模型回读依赖该标签宿主的会话选择存储。原版评分检查提示 no_constraints，当前量表没有硬性否决条件。独立模型也可能误判。升级后原始 MCP 连接仍可能指向旧进程，插件自检和任务切换只能覆盖插件内调用。
+
+# ScienceDiscovery 0.9.123 文本盲评与失败恢复
+
+安装包 SHA-256 为 `b0a125e566a2a24e0321e865df50dfafc98308a52fad50307c0ac346025aa418`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14，未修改宿主。对照 [原版 Evolve 技能](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/skills/evolve-design/SKILL.md)、proposal.ts、preflight.ts、probe.py。实际运行原版评分与导入函数，本轮未在原版 Desktop 再做同题生成。
+
+## 桌面步骤与证据
+
+1. 在 WorkSwarm 点「扩展 → 我的扩展 → 创建 → 上传文件创建」。测试配置从 0.9.120 依次升级至中间版 121、122 和交付版 123。install.png、installed.txt 核对 239 个文件，两个启用标记按宿主写入值校验。versions.txt 显示 123 注册成功，宿主仍直连 120。插件自检发现差异后，为当前任务使用新版 stdio 服务。完全退出后重开，proof/boot.txt 三项引擎均返回 123。proof/hot.json 和 boot.json 核对 4 个 MCP 服务的工具清单。
+2. 发送日晷科普任务，在输入框下点击 Evolve。输入「改写日晷科普展板文本，不超过90字。保留日晷借助日影指示地方太阳时，补充地球自转使影子方向改变，说明日晷读数通常与钟表时间不同，阴天可能看不清。|日晷借助日影指示地方太阳时。」。竖线后是原稿。先在 121 输入失效量表，任何非空文本都打 5 分。批准后模型确实打了八次 5 分，拒绝启动搜索，成果数量为 0。见 proof/flat.json、flat-grade.jsonl、flatFailure.png。
+3. 中间版测试限流导致聊天请求 429，关闭测试转发后未匹配草案的消息返回 403，截图中保留旧消息。发现编辑量表会触发额外聊天，以及 122 的重新验证按钮与校验标识不一致。在 123 点击「重新验证」回到第一步，获得新实验 ID。预算没有继承。转发关闭时主对话仍可编辑「量表：…」及「参考材料：…」。见 retry.png、edit.png、proof/retry.json。评分标准见 proof/puctResult.json 的 job.rubric，参考原文见 proof/reference.txt。
+4. 主对话点击两次「确认，继续」，检查原稿、量表、参考材料、4 次基线与 4 次空泛文本对照、模型和 40 次请求上限。点击「确认并启动」。PUCT 在热升级状态通过 sdresearch.evolve_run 实测 1 次扩展，服务返回 0.9.123。记录 v1，见 puctProbe、puctBudget、puctStart、puctProgress、puctResult 截图和 proof/puctResult.json。
+5. 完全退出并重开 WorkSwarm。进入原会话点「看板」，v1 的 job 与重启前一致。发送「重试实验」「改用 OpenEvolve」，沿用原稿和量表，重新确认后完成 v2。见 afterBoot、openEdit、openProbe、openBudget、openStart、openResult 截图。进入另一历史会话，之前 35 版成果前后整体哈希相同，见 prior.png、proof/previous.json。
+6. 点「成果溯源 → 导出研究包 → 下载 .sdresearch」，见 trace.png、reader.png。附件 summary.sdresearch 含本次两个版本、评分卡和复评数值，未含会话全文。按清单核验 6 项，原版流式和内存导入均成功，见 proof/import.txt、exports.json。该格式不包含全部模型输入输出，也不保证再次调用模型能给出相同答案。
+
+## 真实模型与复核
+
+使用已授权的 deepseek-flash。临时本地转发仅接受限定任务，记录请求哈希、HTTP 状态和评分数字，测试结束即关闭。proof 下的 *-grade.jsonl 和 *-write.jsonl 对应实验请求，普通聊天不计入实验。每次评分为一次独立请求，使用相同模型。两次实验原稿和空泛对照的验证中位数为 0.4 与 0。看板展示决定排名的复评值，调用总数还包含量表验证和探索阶段的评分。
+
+| 实验 | 写作请求 | 评分请求 | 原稿复评 | 优选复评 | 归一化总体标准差 |
+|---|---:|---:|---:|---:|---:|
+| PUCT v1 | 1 | 22 | 0.400 | 1.000 | 两者均为 0 |
+| OpenEvolve v2 | 1 | 21 | 0.400 | 1.000 | 两者均为 0 |
+
+分数只代表符合本次量表的程度。原版 validateScorecard 返回 no_constraints 警告。两稿均将影子方向改变和日晷读数不同于钟表时间直接用因果词连接。若要说明时差，还需考虑经度与时区中央经线的差异、均时差等。量表没有对该错误设置否决条件，满分不能当作科学事实核验。
+
+解压验收包后运行以下命令。Python 只读本地证据，核对调用数、数值范围、量表与参考材料哈希、复评中位数、标准差、成果和导出记录。外部调用未保留带密钥的请求，无法凭哈希重建原始流量。
+
+```sh
+sha256sum -c SHA256SUMS
+python3 proof/check.py
+```
+
+如有已构建的上述原版源码，可再次运行原版评分函数和导入器。将 O 设为该源码目录，第一次运行的输出在 proof/original.jsonl 和 proof/import.txt。
+
+```sh
+node proof/original.mjs "$O/services/api/dist/evolution/scorecard.js"
+O="$O" "$O/node_modules/.bin/tsx" proof/import.mts
+```
+
+## 验收边界
+
+测试通过 295 项，另测插件隔离环境解包及程序回放。初次使用未安装 MCP 的开发解释器执行解包检查失败，使用插件自动准备的独立环境重跑通过。archive.log 中 fixture 仅作回归测试。当前主模型兼任写作与评审，未验独立评审模型、原版完整预检、平台打包版、多轮并行文本实验或全部科研功能。插件审批总预算后在搜索前执行量表验证，原版创建阶段即预检。上游热更新问题仍存在。
+
 # ScienceDiscovery 0.9.120 原版导入与预览
 
 安装包 SHA-256 为 `93924930093c4f252194bf5ae4a6c9281b78138c021500e8167b0226d16c5422`。本次验证从 WorkSwarm 导出实验成果，在原版 Desktop 打开、下载、创建独立副本，并在插件阅读器切换有效包和损坏包。

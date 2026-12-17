@@ -318,6 +318,10 @@ async def run_job(kind, payload, model, emit, stop):
                     raise programs.ExperimentError(f"本轮已达 {cap} 次模型请求上限，未提交额外请求。")
                 replies = {}
                 if asks and not stop.is_set():
+                    if kind == "evolve_run" and plan.get("kind") == "text":
+                        await emit(dict(requestPhase="blind", requestNumber=calls))
+                        if stop.is_set():
+                            continue
                     if track:
                         # Reserve a full output before another request. Unknown usage
                         # consumes the reservation but must never become a measurement.
@@ -363,12 +367,39 @@ async def run_job(kind, payload, model, emit, stop):
                     pass
 
 
+class BlindModels:
+    """Only trusted system instructions select a role, never user text."""
+    def __init__(self, writer, judge):
+        self.writer, self.judge = writer, judge
+
+    async def invoke(self, messages):
+        if (not isinstance(messages, list) or len(messages) != 2
+                or messages[0].get("role") != "system" or messages[1].get("role") != "user"):
+            raise programs.ExperimentError("盲评请求格式不正确，已停止。")
+        system = messages[0].get("content", "")
+        if system.startswith("SD_JUDGE "):
+            return await self.judge.invoke(messages)
+        if system.startswith("SD_MUTATE "):
+            return await self.writer.invoke(messages)
+        raise programs.ExperimentError("盲评请求缺少角色，已停止。")
+
+
 async def evolve(plan, blocks, notify, cancel):
     if plan["kind"] == "codec":
         blocks = [base64.b64encode(b).decode() for b in blocks]
     model = None
     if not plan.get("local"):
         model = assist.configured_model(plan["model"], **programs.model_options(plan))
+    if plan["kind"] == "text":
+        if plan.get("judgeBlocked") or model is None:
+            raise programs.ExperimentError("盲评尚未完成模型配置。")
+        route = plan.get("judgeRoute")
+        if route:
+            try:
+                reviewer = assist.configured_model(route["name"], judge=route)
+            except Exception:
+                raise programs.ExperimentError("评审模型已变更或不可用，未改用写作模型。请重新选择。") from None
+            model = BlindModels(model, reviewer)
     job = await run("evolve_run", dict(plan=plan, blocks=blocks), model, notify, cancel)
     job["service"] = "sdresearch.evolve_run"
     return job

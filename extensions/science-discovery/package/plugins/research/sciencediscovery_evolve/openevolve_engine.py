@@ -546,7 +546,7 @@ class _Reporter:
             seed_score = metrics.get(SCORE_KEY)
             if isinstance(seed_score, (int, float)) and finite(float(seed_score)) is not None:
                 self._distinct_scores.add(round(float(seed_score), 6))
-            self.emit(events.seeded(0, seed_score))
+            self.emit(events.seeded(0, seed_score, grading_values=metrics.get("gradingValues")))
         elif kind == "node":
             self._node(payload)
         elif kind == "best":
@@ -612,6 +612,7 @@ class _Reporter:
             program.iteration, parent_index, self._depth_of(program),
             raw_score if valid else None, valid,
             change_summary=program.change_summary or None,
+            grading_values=metrics.get("gradingValues"),
             code_hash=code_hash, code_chars=len(code) or None,
             error=error or None, iteration=program.iteration,
             island=program.island,

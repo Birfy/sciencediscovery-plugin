@@ -1024,6 +1024,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                             + v["judgment"]["method"]
                         ),
                         text(v["judgment"]["objective"]),
+                        *([muted("写作 " + v["judgment"]["model"] + " · 评审 " + v["judgment"]["judgeModel"])]
+                          if v["judgment"].get("judgeModel") else []),
                         text(v["judgment"]["rubric"]),
                         text(v["judgment"]["scorecard"]),
                         *(
@@ -1433,7 +1435,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             if experiment.can_retry(d) and mode == "evolve" and d["ix"] == ix:
                 short = d["kind"] == "program" and "输出上限" in (d.get("error") or "")
                 blocks.append(row(
-                    action("重新验证", f"ed_retry_{d['id']}_{d['step']}", type="primary"),
+                    action("重新验证", "ed_retry_" + checkpoint_token(d), type="primary"),
                     *([] if interrupted else [muted(("重试时请求精简代码。" if short else "") + "确认前不会启动搜索。")]),
                     wrap=True,
                 ))
@@ -1462,7 +1464,10 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     rows.append(row(
                         tag("基线" if not x["index"] else f"#{x['index']}",
                             "success" if chosen else "default"),
-                        column(text(name, strong=chosen), flex=1),
+                        column(text(name, strong=chosen),
+                               *([muted(" · ".join(f"{v:g}" for v in x["grading"]["values"])
+                                       + f"   σ {x['grading']['stddev']:.3f}")] if x.get("grading") else []),
+                               flex=1),
                         *([muted("优选")] if chosen else []),
                         text(score, strong=chosen), wrap=True,
                     ))
@@ -1470,6 +1475,12 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     d["kind"], "候选盲评")
                 caption = f"新候选 {count} / {d['rounds']}"
                 extra = []
+                if job.get("gradingProbe"):
+                    title = "盲评 · 归一化中位数"
+                    roles = job["callRoles"]
+                    caption = f"生成 {roles['write']} 次 · 评分 {roles['grade']} 次"
+                    extra.append(muted(f"写作 {job['model']} · 评审 {job.get('judgeModel', job['model'])}"))
+                    extra.append(muted("候选复评值及总体标准差 σ"))
                 if job.get("workers", 1) > 1:
                     extra.append(muted(f"同步并行 · {job['workers']} 个工作器"))
                 if d["kind"] == "program" and "attempts" in job:
@@ -2160,6 +2171,11 @@ def chat_card(s, *, compact=False):
 
 def checkpoint_token(d):
     token = d["id"] + "_" + str(d["step"])
+    if d.get("kind") == "text" and d.get("status") == "design":
+        # Old cards cannot authorize an edited rubric, reference, model or budget.
+        settings = [d.get(k) for k in ("seed", "objective", "rubric", "sourceMaterial",
+                                        "scaleMax", "model", "rounds", "algorithm", "judgeRoute", "judgeBlocked")]
+        token += "_" + lab.digest(json.dumps(settings))[:12]
     if d["step"] == 1 and d.get("probeEpoch"):
         token += "_" + d["probeEpoch"]
     if d["step"] == 3 and d.get("kind") == "program" and d.get("workers", 1) != 1:
@@ -4434,6 +4450,19 @@ class Research:
                         if d.get("step") == 1 and d["status"] == "design"
                         else experiment.describe(d)
                     )
+                elif ed and d.get("kind") == "text" and (d.get("seed") or d.get("error")):
+                    # With a draft already present, checkpoints and edits are local.
+                    # Never outsource an approval, or let narration rewrite the seed.
+                    if d.get("error"):
+                        reply = d["error"]
+                    elif d["status"] == "design" and d["step"] == 1:
+                        reply = ("评审模型已设为" + (d.get("judgeRoute") or {}).get("name", "跟随会话") + "。"
+                                 if q.startswith(("评审模型：", "评审模型:")) else
+                                 "已保存评分量表。" if q.startswith(("量表：", "标准：")) else
+                                 "已保存评审参考材料。" if q.startswith("参考材料：") else
+                                 "已保存盲评设置。") + " 请核对原稿，确认预算后才会调用评审模型。"
+                    else:
+                        reply = experiment.describe(d)
                 elif ed and d.get("status") == "unsupported" and d.get("error"):
                     reply = d["error"]
                 elif ed and q.startswith(("自动设计实验", "自动验证节点")):

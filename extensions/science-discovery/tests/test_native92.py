@@ -111,7 +111,7 @@ class Native(unittest.IsolatedAsyncioTestCase):
     def test_engines(self):
         def complete(judge, p):
             if judge:
-                return "7" if "new draft" in p else "3"
+                return "7" if "new draft" in p else "3" if "old draft" in p else "0"
             return "improved\n\n```\nnew draft\n```"
 
         for method in ["puct", "open"]:

@@ -1,10 +1,53 @@
 """Use SD's native text-only engine with the WorkSwarm model. No arbitrary code or network listener."""
 
-import asyncio, json, tempfile, threading, uuid
+import asyncio, json, re, statistics, tempfile, threading, uuid
 from pathlib import Path
 from . import lab
 
 LIMIT = 40
+
+
+def score_detail(values, score):
+    from .programs import ExperimentError
+
+    if (not values or any(not 0 <= v <= 1 for v in values)
+            or score is None or abs(statistics.median(values) - score) > 1e-8):
+        raise ExperimentError("缺少可核对的盲评记录，未发布结果。")
+    return dict(values=values, median=statistics.median(values), stddev=statistics.pstdev(values))
+
+
+def check_rubric(spec, complete, cancel):
+    """Use SD's domain and damage control with the approved WorkSwarm model."""
+    from .sciencediscovery_evolve.judge_domain import GRADING_CONCURRENCY, grader, judge_domain
+    from .sciencediscovery_evolve.probe import _EMPTY_WORDS, _refuse_saturated, ProbeError, TOLERANCE
+    from .programs import ExperimentError
+
+    measure = spec.scorecard["criteria"][0]["measure"]
+    domain = judge_domain(
+        scorecard=spec.scorecard, rubric=spec.rubric,
+        grade=grader(complete, spec.rubric, measure["scale"], spec.source_material),
+        baseline_text=spec.baseline_code, concurrency=GRADING_CONCURRENCY, should_stop=cancel.is_set,
+    )
+    def read(label, draft):
+        ok, metrics, _ = domain.evaluate(draft, tuple(range(measure["split"]["gateShards"])))
+        values = metrics.get("gradingValues", [])
+        if cancel.is_set():
+            raise InterruptedError
+        if not ok:
+            reason = ("评分标准差超过 0.2，归一化评分为 " + str(values)) if values else "没有足够的有效数字评分"
+            raise ExperimentError(f"{label}{reason}。请明确量表后重试，未启动搜索。")
+        return score_detail(values, domain.reward(metrics))
+
+    baseline = read("基线", spec.baseline_code)
+    damaged = read("空泛对照", _EMPTY_WORDS)
+    a, b = baseline["median"], damaged["median"]
+    if a <= b + TOLERANCE:
+        raise ExperimentError(f"量表未区分基线（{a:.3f}）与空泛对照（{b:.3f}）。请修改量表后重试，未启动搜索。")
+    try:
+        _refuse_saturated(spec, a, b)
+    except ProbeError:
+        raise ExperimentError(f"基线 {a:.3f} 已达或接近 0.85，提升空间不足。请调整量表或基线后重试。") from None
+    return dict(baseline=baseline, damaged=damaged, controlSha=lab.digest(_EMPTY_WORDS))
 
 
 def search(data, complete, cancel):
@@ -14,24 +57,32 @@ def search(data, complete, cancel):
 
     rid = uuid.uuid4().hex
     split = dict(
-        trainRows=None, shardRows=1, rolloutShards=2, gateShards=4, testShards=0, seed=0
+        trainRows=None, shardRows=1, rolloutShards=4, gateShards=4, testShards=0, seed=0
     )
     rubric = data["rubric"]
+    from .programs import ExperimentError
+    maximum = data.get("scaleMax", 10)
+    source = data.get("sourceMaterial", "")
+    if (not rubric.strip() or not data["seed"].strip() or type(maximum) is not int
+            or not 1 <= maximum <= 100 or len(source) > 1800):
+        raise ExperimentError("请核对量表、原稿和评分上限。")
     measure = dict(
         kind="llm_judge",
         blind=True,
-        judgeModelId="workswarm",
-        scale=dict(min=0, max=10),
+        judgeModelId=data.get("judgeModelId") or data.get("model") or "workswarm",
+        scale=dict(min=0, max=maximum),
         samplesPerCandidate=1,
         split=split,
-        varianceThreshold=0.3,
+        dispersion="stddev", varianceThreshold=0.2,
         rubricCas="sha256:" + lab.digest(rubric),
     )
+    if source:
+        measure["sourceCas"] = "sha256:" + lab.digest(source)
     card = dict(
         aggregate="weighted_sum",
         constraints=[],
         schemaVersion=1,
-        solvedThreshold=0.999,
+        solvedThreshold=0.85,
         criteria=[
             dict(
                 direction="maximize",
@@ -54,6 +105,7 @@ def search(data, complete, cancel):
         scorecard_hash=card["hash"],
         statement=data["objective"],
         rubric=rubric,
+        source_material=source,
         baseline_code=data["seed"],
         llm_url="local:writer",
         llm_token="writer",
@@ -64,6 +116,7 @@ def search(data, complete, cancel):
     )
     count = 0
     lock = threading.Lock()
+    roles = dict(grade=0, write=0)
 
     def factory(spec, sink, stop):
         def generate(prompt, *args, **kwargs):
@@ -73,10 +126,18 @@ def search(data, complete, cancel):
                     cancel.set()
                     raise RuntimeError("model budget exhausted")
                 count += 1
-            return complete(spec.llm_url == "local:judge", prompt)
+                judging = spec.llm_url == "local:judge"
+                roles["grade" if judging else "write"] += 1
+            reply = complete(judging, prompt)
+            if judging and (not re.fullmatch(r"[0-9]+(?:[.][0-9]+)?", reply.strip())
+                            or not 0 <= float(reply) <= maximum):
+                return ""
+            return reply
 
         return generate
 
+    from .sciencediscovery_evolve.puct_engine import _judge_spec
+    probe = check_rubric(spec, factory(_judge_spec(spec), None, cancel.is_set), cancel)
     events = []
     engine = engines.load(algorithm)
     with tempfile.TemporaryDirectory(prefix="sd-judged-") as tmp:
@@ -86,7 +147,7 @@ def search(data, complete, cancel):
         )
         end = next((x for x in reversed(events) if x["type"] == "search_finished"), {})
         if end.get("status") != "succeeded" or cancel.is_set():
-            raise ValueError("search incomplete")
+            raise ExperimentError(f"量表验证已通过，搜索未完成。已发起 {count} 次模型请求，未发布结果。")
         nodes = {}
         for e in events:
             kind = e["type"]
@@ -98,21 +159,20 @@ def search(data, complete, cancel):
                     else (store.get(rid, e["codeHash"]) if e.get("codeHash") else None)
                 )
                 if value and len(value) <= 1800 and e.get("valid", True):
+                    scores = score_detail(e.get("gradingValues"), e.get("score", e.get("baselineScore")))
                     nodes[n] = dict(
                         index=n,
                         parent=e.get("parentIndex"),
                         text=value,
                         score=e.get("score", e.get("baselineScore")),
                         sha=lab.digest(value),
-                        accepted=n == 0,
+                        accepted=n == 0, grading=scores,
                     )
             elif n in nodes and kind == "evaluated":
                 nodes[n].update(gate=e.get("gateScore"), rollout=e.get("rolloutScore"))
             elif n in nodes and kind == "merged":
                 nodes[n]["accepted"] = e.get("accepted", False)
         if not count or len({n["text"].strip() for n in nodes.values()}) < 2:
-            from .programs import ExperimentError
-
             raise ExperimentError("模型未生成可评测的新文本，未生成成果。")
         if end.get("bestNodeIndex") not in nodes:
             raise ValueError("no winner")
@@ -122,7 +182,7 @@ def search(data, complete, cancel):
             scorecard=card["hash"],
             rubric=rubric,
             objective=data["objective"],
-            calls=count,
+            calls=count, callRoles=roles, gradingProbe=probe, gradingCard=card,
             winner=end["bestNodeIndex"],
             nodes=list(nodes.values()),
             stop=end.get("stopReason", ""),
@@ -192,7 +252,7 @@ async def execute(state, data, name, model):
             "id",
             "method",
             "origin",
-            "calls",
+            "calls", "callRoles", "gradingProbe", "gradingCard",
             "rubric",
             "winner",
             "scorecard",
