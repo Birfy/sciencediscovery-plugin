@@ -13,7 +13,7 @@ class ExactDoi(unittest.TestCase):
         result=setup_sd.paper_records(dict(structuredContent=dict(records=[row])),
                                       "1706.03762v7","arxivid",1)
         snapshot=lab.literature_snapshot([result])
-        files=dict(evidence.reference_lists([dict(id=1,literature=snapshot)]))
+        files={name: rows for name, rows, _ in evidence.reference_lists([dict(id=1,literature=snapshot)])}
         ref=files["references/v0001-retrieved.csl.json"][0]
         self.assertEqual([n["literal"] for n in ref["author"]],names)
         self.assertIn("author-2 等",composer.identifier_reply("arxivid",row["identifier"],result))

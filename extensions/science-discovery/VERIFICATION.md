@@ -1,3 +1,20 @@
+# ScienceDiscovery 0.9.158 原版 Desktop 导入题录及独立副本
+
+安装包 SHA-256 为 `19fc988323e825f69fa433242560b4f1531282e2240205ce725ebcba4544c0d4`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 原版对照与实际操作
+
+[ScienceDiscovery 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop) 的 Desktop 前端在 Linux Chromium 中运行，连接该提交本地 API，另启动原版 Evolve 和记忆服务。原版仅用于对照，未打入插件。沿用 157 通过 MCP 查询的 arXiv 1706.03762v7 和 DOI 10.1038/nature14539。
+
+1. 原版点「导入会话」，选择 proof/before.sdresearch，导入后打开「工作区面板 → 产物」。157 的两篇不同论文合并为「研究成果 v1」的两个版本，三份 CSL JSON 虽在工作区，产物列表没有单独列出。见 beforePanel.png。
+2. 在 WorkSwarm 的「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖安装 158，逐个比对 240 个文件，两个成员启用标志按宿主写入值比较。见 install158.png 和 installed.txt。进入已恢复的任务，点「科研笔记 → 成果 → 导出研究包」，取下载链接的原始字节并点下载，见 v2.png、download.png、proof/after.sdresearch。该包是证据快照，不含完整会话。两次导出之间恢复过研究并补记了第二篇，tree.json 与 history.json 含状态差异。两份题录正文及三份 CSL 在两版逐字节一致。
+3. 在原版导入新版研究包。见 afterPanel.png。逐个打开、下载，见 originalV1.png、original1.png 至 original4.png。两篇记录分别命名，互不标作修订。v1 的「检索结果」和 v2 的「手动收录」均为 Attention Is All You Need，八位作者顺序一致。v2 的「检索结果」是 Deep learning。手动收录只表示用户选择了题录，不能证明论文支持某项结论。版本仅记录保存当时的手选内容。
+4. 关闭全部预览再点「继续聊天」，生成独立副本。空白聊天页未显示工作区面板按钮，见 copyLoad.png。切回只读快照，打开手动收录题录，保持面板展开再点「继续聊天」，新副本可见五项产物。见 stillReadOnly.png、copyPanel.png。依次打开并下载，见 copy0.png 至 copy4.png。两次副本均未发送模型消息。
+5. 原版快照和第二个副本共下载十个文件，全与包内对象一致。实际取回的字节保存在 proof/original0.bytes 至 original4.bytes 及 copy0.bytes 至 copy4.bytes。两版快照和两个副本各有七个工作区文件，同一路径在四个目录的 inode 不同。proof/copies.json 依时间记录。用 python proof/check.py 复核哈希和题录。原版内存与流式导入器核对结果见 proof/verify.mts 和 verify.txt，在 proof 目录运行并让 O 指向原版源码根目录。
+6. 346 项单元测试通过，另跑安装包、复算检查。热更新后宿主 MCP 直连仍返回 0.9.143，插件已自检独立的 0.9.158 连接，见 versions.txt。
+
+本轮未新发模型请求、检索或启动实验，未接入 Hyperbot，未验证副本模型续聊或 macOS 发行版。没有变更旧包，需在插件重新导出才会出现新目录。没有验证在原版继续生成新版本后的合并行为。
+
 # ScienceDiscovery 0.9.157 精确题录、跨会话恢复和引用导出
 
 安装包 SHA-256 为 `a40eda31262b5a3b139334a37192141383c36815ec3ab08362f6c6e6eac7d414`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
