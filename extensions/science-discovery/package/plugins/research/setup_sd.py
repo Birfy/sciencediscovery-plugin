@@ -189,6 +189,9 @@ async def import_resources():
 
 PACKAGE = Path(__file__).resolve().parent.parent / "research"
 SERVER = "sdliterature"
+# The host-managed sdsources connector owns the richer single-provider schemas.
+SOURCE_SEARCHES = {"arxiv_search", "arxiv_get_paper", "pubmed_search", "europe_pmc_search"}
+LITERATURE_SEARCHES = {"search", "search_all", "doi_lookup", "crossref_search", "openalex_search"}
 TOOL = "mcp_" + SERVER + "_search"
 SCRIPT = PACKAGE / "literature" / "server.py"
 STATE_DIR = Path.home() / ".local" / "share" / "science.discovery.native"
@@ -351,8 +354,8 @@ async def check_tools(rpc, name):
             "python_run",
             "evolve_probe",
         },
-        "sdliterature": {"search", "search_all"},
-        "sdsources": {"arxiv_search"},
+        "sdliterature": LITERATURE_SEARCHES,
+        "sdsources": SOURCE_SEARCHES,
     }
     if not required[name] <= names:
         if name == "sdresearch" and required[name] - names == {"engine_status"}:
@@ -381,6 +384,8 @@ async def check_tools(rpc, name):
             ):
                 raise CheckFailed(algorithm + " 自检未通过")
         return f"sdresearch {version} · PUCT、OpenEvolve、研究树就绪"
+    if name == SERVER and names & SOURCE_SEARCHES:
+        return "宿主仍连接旧版文献服务，请完全退出并重启 WorkSwarm 去除重复工具。"
     return f"{len(names)} 个工具可用"
 
 

@@ -1,3 +1,24 @@
+# ScienceDiscovery 0.9.78 文献工具去重与真实调用
+
+WorkSwarm 0.2.11.beta1，Debian 13 x86_64，Electron 43.7.6 个人模式，从 0.9.77 覆盖安装。未修改宿主。参照 [原版文献调研教程](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/domains/literature-research.md)，实测宿主接口和桌面主会话，未复跑原版全篇调研任务。
+
+安装包 SHA-256 为 `929b5f5f332b79f0e469661dc96f280fdc48c2dc2ed77c60e77164f90c771030`。
+
+| 入口与实测操作 | 结果 | 验收材料 |
+|---|---|---|
+| WorkSwarm「扩展 → 我的扩展 → 创建 → 上传文件创建」，升级后从原会话点「科研笔记 → 工具与资源」 | 校验 231 个安装文件。宿主的旧进程仍回报 77，旧文献工具仍有 9 个。自检提示完全退出并重启，未主动断开其他任务 | upload.png、installed.txt、versions.txt、hot.png、proof/hot.json |
+| 完全重启桌面，打开科研笔记，再点「重新自检并修复 → 刷新状态」 | PUCT、OpenEvolve、研究树回报 78 就绪。MCP 的注册和运行清单均为科研引擎 7 个、文献检索 5 个、科研数据源 40 个。再次自检后没有重复注册。17 项技能沿用，包含宿主内置的 skill-creator，citation-reviewer 保持停用 | connected.png、checked.png、proof/restarted.txt、inventory.json、checked.json |
+| 比较三项宿主管理的 MCP 服务，逐一核对保留工具的输入参数 | 从 56 个入口、52 个不同名变为 52 个入口、52 个不同名。四个单库接口只保留 sdsources 的版本，日期和翻页参数仍在。删除的是同一插件的重复注册和重复实现。本机没有其他第三方同名服务，未按名称猜测兼容性或转移授权 | proof/schemas-before.json、schemas-after.json、before.json、verify.py |
+| 新建主会话，要求模型用 search_literature 按 arxivid 检索 1706.03762，再点「查看文献」 | deepseek-flash 实际调用一次检索工具。主会话和右侧均显示 Attention Is All You Need，版本 1706.03762v7，来源一致。未读取全文。独立通过宿主的 sdsources.arxiv_get_paper 与 sdliterature.search 核对相同版本 | paper.png、proof/chat.json、hrefs.json、calls.jsonl、0.json、4.json |
+| 通过宿主 mcp_app.call_tool 直接实调三个保留的按词检索接口 | PubMed 常规查询返回 3 条，传入日期窗口的查询返回 2 条。arXiv 用 urban heat island 返回 5 条，另一个带 offset 的查询两次遇到 HTTP 429，翻页未确认。Europe PMC 报 HTTP 503，换关键词又超时，没有替换来源或补造题录 | proof/1、2、3、6、7、11、12、13 的 JSON |
+| 对 sdliterature 其余接口分别调用 | 五库联查返回 5 条，未响应列表含 europepmc。DOI 精确查询返回 1 条，OpenAlex 和 Crossref 各返回 5 条。未评估相关性或全文质量 | proof/5、8、9、10 的 JSON |
+
+在解压后的验收目录运行 `python3 proof/verify.py`。脚本比对本次保存的接口、题录、主会话和 DOM 链接。元数据记录包含调用的实际工具名、入参、返回的题录或错误类型，不含密钥、会话全文或思考过程。calls.jsonl 记录发往用户指定模型服务的 3 次 HTTP 请求，包括主会话工具调用前后的请求，不代表 3 次检索。193 项自动化测试通过，归档和回放检查通过。
+
+## 兼容与剩余差距
+
+旧版直接调用 sdliterature 下四个独立工具的配置应改用 sdsources 的同名入口。只在已确认新工具权限后重新授权。通过主对话 search_literature 和 sdliterature.search 查询的用法不变。宿主覆盖升级缓存、Europe PMC 可用性、arXiv 翻页、跨平台安装、其余原版功能仍需继续验证。本轮只检查三种研究引擎就绪状态，没有再次跑实验。
+
 # ScienceDiscovery 0.9.77 文献、研究树与成果溯源验收
 
 环境为 Debian 13 x86_64、WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式。未改动宿主。参照 [原版研究树](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/idea-tree.md) 与同一提交的文献调研教程，先整理来源和不确定性，启动后冻结资料。此次在 WorkSwarm 桌面使用真实模型、MCP 和实际下载的研究包。未在原版 Desktop 同步复跑这次模型任务。
