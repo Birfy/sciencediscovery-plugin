@@ -96,7 +96,7 @@ def begin(s, body):
     b = current(s)
     if not body:
         return "请先补充研究问题，尚未提交研究。"
-    if b.get("objective") == body or b.get("name") == body:
+    if b.get("objective", b["name"]) == body:
         return "已定位现有课题，请根据真实研究记录回答。"
     if b["name"] != "主问题" or b.get("research"):
         old = next(
@@ -119,6 +119,53 @@ def begin(s, body):
     if re.search("不查文献|跳过检索|不要检索|无需检索|不联网", body):
         b["skip_lookup"] = True
     return "在主对话简述研究目标、约束和缺少的证据。下方会显示可操作的研究卡片，未启动前不得声称已评估，不生成假的树或分支。"
+
+
+# A user's instruction to wait for a click applies to this chat turn only.
+# Match whole sentences, never keywords in a hypothesis, quote or constraint.
+_REGISTER = re.compile(
+    r"(?:请)?(?:先)?(?:只|仅)(?:先)?登记(?:课题|研究问题|研究目标)?"
+    r"(?:[，,]\s*(?:只)?回复[「“]?已登记[」”]?)?"
+    r"(?:[，,]\s*(?:请)?等(?:待)?我(?:点击|点|确认)(?:启动研究|启动|开始)?)?"
+    r"(?:[，,]\s*(?:请)?(?:暂不|不要|不)(?:调用工具|启动研究|启动|运行))?[。！!]?"
+)
+
+
+class Registration(composer.Notice):
+    """A register-only chat response with no host message attachment."""
+
+
+def register_topic(s, body):
+    """Keep explicit register-only requests local and out of the frozen study."""
+    parts = re.split(r"(?<=[。！？!?\n])", body)
+    if not any(_REGISTER.fullmatch(x.strip()) for x in parts):
+        return composer.Notice(begin(s, body)), None
+    kept = []
+    after_control = False
+    for part in parts:
+        text = part.strip()
+        if _REGISTER.fullmatch(text):
+            after_control = True
+        elif after_control and re.fullmatch(
+            r"(?:请)?(?:不调用工具|不要调用工具|等(?:待)?我点击启动(?:研究)?)[。！!]?", text
+        ):
+            continue
+        else:
+            kept.append(part)
+            if text:
+                after_control = False
+    topic = "".join(kept).strip()
+    if not topic or topic == "主问题":
+        return Registration("请补充具体研究问题，尚未登记。"), "local"
+    if len(topic) > 2000:
+        return Registration("课题超过 2000 字，尚未登记。请缩短后重试。"), "local"
+    result = begin(s, topic)
+    b = current(s)
+    if b.get("objective", b["name"]) != topic:
+        return Registration(result), "local"
+    if b.get("research"):
+        return Registration("已定位原研究，未启动新一轮。"), "local"
+    return Registration("已登记课题，尚未运行。点击「启动研究」开始。"), "local"
 
 
 def save_paper(s, i):
@@ -150,7 +197,7 @@ def prepare(s, q, skills):
         return None, None
     stage, body = specify(q, skills)
     if stage == "tree":
-        return composer.Notice(begin(s, body)), None
+        return register_topic(s, body)
     if stage in PHASE:
         s.update(mode=stage)
         if stage == "literature":
@@ -164,7 +211,7 @@ def prepare(s, q, skills):
     if note:
         return composer.Notice(note), "local"
     if q.startswith("新课题："):
-        return composer.Notice(begin(s, q[4:].strip())), None
+        return register_topic(s, q[4:].strip())
     if re.fullmatch("专家复核|请专家复核|双专家复核", q):
         return composer.Notice(
             "用户请求专家复核。确认卡片在主会话，尚未调用专家。"
@@ -229,7 +276,7 @@ def prepare(s, q, skills):
     if b["name"] == "主问题" and not re.match(
         "^(?:新建分支|添加证据|记证据|切换分支|分支|回到主问题|返回上一级)", q
     ):
-        return composer.Notice(begin(s, q)), None
+        return register_topic(s, q)
     return None, None
 
 

@@ -4343,7 +4343,10 @@ class Research:
                     log[old] = state.get("chat_label", "科研记录")
                     state["chat_history"] = dict(list(log.items())[-24:])
                 state.update(
-                    chat_request=data.get("request_id"),
+                    # beta1 does not mount a card on register-only local replies.
+                    # Keep resume/end on the composer after a pause or a round.
+                    chat_request=None if isinstance(data.get("control"), conversation.Registration)
+                    else data.get("request_id"),
                     chat_ix=data["ix"],
                     chat_mode=data["mode"],
                     chat_label=MODES[data["mode"]][0]
@@ -4352,7 +4355,9 @@ class Research:
                 )
                 state.pop("it_edit", None)
                 state.pop("lookup_prompt", None)
-                if data.get("job_kind") == "local":
+                if data.get("job_kind") == "local" and not isinstance(
+                    data.get("control"), conversation.Registration
+                ):
                     state["chat_note"] = (
                         "文件已就绪，仅预览。"
                         if state.get("file_context")

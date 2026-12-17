@@ -1,3 +1,24 @@
+# ScienceDiscovery 0.9.96 课题登记与研究控制
+
+在 Debian 13、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式操作，未改动宿主。ZIP 的 SHA-256 为 `8b09c2154d58776978eea898e6e9cf71835705bc8e3855fb9679a4d3cf17d99f`。参照 [原版固定提交的研究控制说明](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/idea-tree.md#L42)，已启动的研究保留目标、资料和设置，暂停期间的在途请求仍可能计费。
+
+| 操作 | 观察 | 验收包内证据 |
+|---|---|---|
+| 0.9.94 在原生会话登记数值微分课题，点击启动后，检查候选 #6 的评审 | “请只登记课题，回复已登记，等待我点击启动”进入研究目标，评语讨论是否登记成功。已保存的旧成果不改写 | before.png、proof/before.json |
+| 从「我的扩展 → 创建 → 上传文件创建」升级 0.9.95 | 核验 235 项。安装过程中 sdsources 曾短暂不在宿主清单，自检完成后恢复。宿主已登记 0.9.95，仍在使用旧连接 | upgrade95.png、proof 目录中的 installed95.txt、versions95.txt、during95.json、hot95.json、warm95.json |
+| 0.9.95 重启后在新任务原样发送同一请求，选择「选项 → 研究参数 → 快速」 | 插件在主会话本地回复，研究问题、无噪声约束和“不联网”均保留。未建立树、未生成成果。登记期间观察到一个与新任务启动时哈希相同的模型请求，不含课题或登记语句。未声称宿主完全无网络流量 | registered、quick，proof/registered.json、requests.jsonl |
+| 启动后在首个模型响应前点「暂停研究」 | 从自动化点击方法返回到检测到暂停按钮消失约 0.21 秒。引擎保存一个根节点、零轮、一次请求、用量未知，未产生评分或成果。上游约 36 秒后仍返回 HTTP 200。看板显示已暂停，输入区缺少继续按钮 | active、paused、pausedBoard，proof/pause.json、timing.json、responses.jsonl |
+| 0.9.96 在同一桌面上覆盖升级，再向原会话发送同一登记指令 | 使用输入区的紧凑操作栏。原课题未复制，研究 ID、资料、活动及状态均未变化。「继续研究」「结束研究」可见 | upgrade、repeat、installed.txt，proof/repeat.json |
+| 点击「结束研究 → 保留研究 → 继续研究」 | 确认弹出后取消，恢复后的首个真实模型请求与已放弃的请求 SHA-256 相同，均含课题、不联网条件，均无登记指令 | endPrompt、kept、resume，proof/requests.jsonl |
+| 在 0.9.96 完成快速第一轮，点击「研究成果 v1」 | 实际由 sdresearch 0.9.96 执行。2 个候选、3 个节点、13 次完成的模型调用，另有 1 次已放弃。全部 14 份研究请求含问题和“不联网”，没有登记指令。两项评分按模板复算为 7.975 和 7.15，聚合评审回到数值微分问题。用量未知的标记保留。版本仅计本轮完成的 13 次，树记录共 14 次 | design、aggregation、done、trace，proof/done.json、v1.json、requests.jsonl、responses.jsonl |
+| 核对宿主升级清单、热升级 MCP 和重启连接 | 两次覆盖升级自检结束后，宿主管理的 17 项技能、9 份专家模板及 4 个 MCP 服务清单保持一致。复用 34 个科研工具，仅补 6 个。保留了原有的 4 份专家草稿和 1 个停用技能。热升级连接仍返回前一版，版本检查让本次任务使用打包的新版进程 | versions.txt、proof/resources.json、hot.json、warm.json、reboot.json、final.json、boot.txt |
+| 0.9.96 完全退出重启，在新任务登记另一个课题、启动后立刻点暂停 | 第一次点击后 6.5 秒仍未出现继续按钮，约 20 秒后再次点击才暂停。点击「结束研究 → 确认结束」，继续入口消失。迟到响应未写入，仍为零成果。不能断定第一次点击失败是宿主还是插件引起 | fresh、live、afterClick、paused96、confirm96、ended96、proof/late.json |
+| 返回原任务，点「研究成果 v1」，再到第三个会话提交与第二个会话相同的题目 | 研究数据和完整成果列表与重启前一致。第三个会话 ID 独立，等到首次进度刷新后再点暂停，约 0.34 秒后出现继续按钮 | restored、another、liveStable、stable、proof/restored.json、timing96.json、stable.json |
+
+**如何复核**　解压验收包，运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本根据原始阶段分数重算两项加权评分，核对正文、输入材料、评审、工具调用摘要和暂停恢复前后的记录。模型经过本机临时转发至指定服务。requests.jsonl 与 responses.jsonl 只记前两版测试窗口的请求元数据和内容特征，cold 开头的文件记录 0.9.96 重启后的窗口。未保存密钥、原始请求或模型内部推理。时间来自测试机，截图与请求日志使用的时区可能不同。归档、回放、234 项单元测试仅作补充。
+
+**范围**　针对以完整句子提出的中文「只登记课题」等明确要求，含聊天入口、研究树命令和新课题入口。未用模糊匹配删除普通研究表述，旧研究的已冻结目标不追溯修改。此次只完成快速模式第一轮，评分是模型评审，未做节点实验。快速点击暂停时仍可能没有响应。未覆盖深入强度、更多自然语言表达、macOS 或完整原版功能。
+
 # ScienceDiscovery 0.9.94 研究树画布与节点实验
 
 在 Debian 13、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式测试。宿主源码未改。对照 [原版全屏操作](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/idea-tree-fullscreen.spec.ts#L227) 和 [研究树流程](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/idea-tree-journey.spec.ts)。原版规范对照与本轮插件实测分开记录。安装包 SHA-256 为 `ed4a2ada4256fdd6d7f5db3bed92a601c3bee44f3404a88a4fa6f77dc8e6c5e0`。
