@@ -1,3 +1,42 @@
+# ScienceDiscovery 0.9.108 程序实验的扩展预算和同步并行
+
+安装包 SHA-256 为 `339db4cd9e7532f3fe478d39de7477ba6034088380730d257cea60f3390174ee`。实测使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14，未修改宿主。版本标识差异见 0.9.105 的环境说明。
+
+对照 SD [程序实验上限](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/packages/schema/src/evolve-budget.ts#L25-L46) 和 [每个工作器至少 4 次扩展的校验](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/api/src/evolution/proposal.ts#L540)。本轮对照来自固定版本源码，没有重新实测原版对应上限。插件按批同步并行，单工作器保留历史 1–3 次短实验。模型工具 create_evolve_run 接受 workers，get_evolve_budget 返回上限。压缩专项、文本的扩展数上限保持 12、3。本次模型并行通过桌面确认启动，未验证模型主动填写 workers 的情况。
+
+## 安装和重启
+
+在扩展管理内上传 ZIP 覆盖 0.9.107，核对 235 个文件。宿主将两个子插件标为启用。热升级后原始 MCP 的清单已更新，直接调用 engine_status 仍返回上一版。前两次实验由插件使用本版 sdresearch 执行。关闭并重开测试桌面，PUCT、OpenEvolve、研究树三项均返回 0.9.108。重启前后 v17 记录一致。核对宿主的 9 份专家模板、17 项技能和 4 组服务工具快照相同。见 install108.png、installed.txt、versions.txt、reopened.png、proof/boot.txt、proof/hot.json、proof/reboot.json。此环境已有依赖，本轮未重测无依赖机器。
+
+## 桌面操作与结果
+
+进入原会话，在主对话点新实验，发送「验证节点 6：work/parallel108/run.json」。通过「改用 PUCT」或「改用 OpenEvolve」选择引擎。确认基线和评估器试跑，再确认预算。全部实验关联同一研究树节点。初始 15 个版本保持原样。以下指标均为留出集 MAE，越低越好。
+
+| 操作 | 实测 | 证据 |
+|---|---|---|
+| 40 次扩展时发送「并行 7」并确认 | 不能整除，仍在第 3 步。发送「并行 8」后在同一设计上启动 | invalid.png、badWorkers.json、openBudget.json |
+| OpenEvolve v16、PUCT v17，分别 8 个工作器 | 各自评分 40 个不同项目候选。两者复评均选 β 为 −0.13，留出误差由 0.045233081870 升至 0.045234387547。看板显示退步 | openDone.png、puctDone.png、run.json、openResult.json、puctResult.json |
+| PUCT v18、OpenEvolve v19，改用 dense.json | 各自评分 32 个候选。将每组相位从 24 增至 768，候选集合也变化，两者均选 β 为 −0.01。留出误差由 0.045295535378 降至 0.045134602115 | densePuctDone.png、denseOpenDone.png、densePuctObserved.json、denseOpenObserved.json |
+| PUCT v20，改用 model.json，2 个工作器，总预算 192000 token | 两条真实 deepseek-flash 流式请求重叠 36.38 秒，共报告 16088 token。两个新候选均计分，选 β 为 1e−12。留出误差由 0.045233081870 降至 0.045131773631 | modelRunning.png、modelDone.png、modelResult.json、model1.jsonl、model2.jsonl |
+| OpenEvolve，2 个工作器，总预算 256000 token | 首次两条请求均先收到 HTTP 200，约 20 秒后连接中断。没有结束标记，拒绝截断结果，无新增成果。随后从看板点「重新验证」，重新核对基线、提高预算并确认 | remoteFailure.png、remoteResult.json、remote1.jsonl、remote2.jsonl、retryDesign.png |
+| OpenEvolve 重试 v21 | 服务报告 49708 token，实际 2 次生成，新增 2 条评分。复评选择 #2，留出误差由 0.045233081870 变为 0.045131772842 | retryDone.png、retryResult.json、retry1.jsonl、retry2.jsonl、export21.json |
+
+## 并发、预算与结论边界
+
+两次 40 候选实验及两次 32 候选实验都用项目明确指定的代码，无模型调用。开发时首次试跑发现 8 个工作器分 4 个探索分片会让一半工作器拿到空任务，只完成 20/40。现在对超过 4 个工作器的批次轮转共享探索分片，候选槽位加锁分配，不挪用复评和留出分片。40 个候选逐个核对源码摘要，未缺失、未重复。模型并行仍可能生成重复提案，工作器数不保证候选多样性。
+
+首次进程采样不充分。v16 只采到 2 个直接子进程，v17 采样依赖本机不存在的 /proc 线程 children 文件，记录的零没有解释力。v18、v19 改用独立观察脚本，匹配评估器与候选哈希，采集隔离评估目录、Python 进程和脚本在临时目录写出的单调时钟区间。PUCT 最多观测到 6 个不同候选的 Python 进程，捕获的计算区间有 2 个不同候选重叠。OpenEvolve 两项均为 1，其归档合并阶段逐个复评。采样可能遗漏短进程。不能据此认定 8 个工作器可以同时复评 8 个不同候选，也没有证明加速比。模型端并行以请求日志中的重叠时间单独验证。
+
+模型调用经过仅监听回环地址的临时转发器，每轮只放行两条指定模型的程序生成请求。保留请求摘要、状态、时间和用量，不保存密钥、请求正文或推理内容。模型先看到同一基线，首批两份请求内容的摘要相同。OpenEvolve 重试时两个候选的注释不同，但返回值均为 1e−6。因此只有一个新的参数值。首批按单次输出上限乘以 2 预留。下一批无法预留时不再生成，已得到的有效候选继续完成独立测试。预算预留不等于计费。中断调用的账单未知。
+
+这些实验检验调度、复算与失败处理，不能从一个参数搜索推导出一般数值微分结论。验证依据为固定评估脚本及给定采样。研究树中的假设有待独立检验。
+
+## 复核
+
+在验收 ZIP 解压目录运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。后者独立核对源码 SHA-256、逐项评分、留出误差、请求状态、节点关联、版本和工具记录。通过三角恒等式对 576、288 点及加密后的 18432、9216 点分别复算，不运行模型生成的代码。表中 JSON、JSONL 文件都在 proof 目录下。项目清单的研究包只包含成果和来源记录，未打包工作区原始脚本。复核时从桌面下载的研究包提取版本正文，按保存的哈希匹配本次项目基线与评估器，在 bubblewrap 内重新执行。验收材料包含这次实验输入和筛选后的记录，未公开含其他会话材料的研究包。
+
+补充检查通过 258 项单元测试、安装包归档及回放校验。单独在 Chromium 加载包内组件，检查 16 节点研究树在 4 种窗口中的显示、历史成果两层引用及焦点恢复、1UBQ.pdb 的 Mol* 查看和无 WebGL 降级。组件检查不代替桌面验收。未覆盖多平台、持续干预、原队列断点恢复及全部工作器数的真实模型并发。
+
 # ScienceDiscovery 0.9.107 程序实验的预算与独立测试
 
 安装包 SHA-256 为 `2d6b8663b7eb97783f8d22bf36001d22dfdcc314d3a0a0ccea4d2e4e46d8f442`。实测使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14，未修改宿主。版本标识差异见 0.9.105 的环境说明。

@@ -50,11 +50,12 @@ SPECS = {
         [],
     ),
     "create_evolve_run": (
-        "Create a real Evolve run in this session. Use manifestPath for a general workspace experiment JSON. For self-contained numerical tasks without files, designProgram=true prepares a baseline and evaluator for human review, never starts execution. Optional nodeNumber links a program to the current Idea Tree (1-based). For lossless compression supply statement and samplePath to a real project file. If needsInput is true, supply the corrected samplePath on this same design. No special user message prefix is required. For text supply the actual text and rubric. No synthetic data. Use local=true only if the user explicitly requests offline parameter search. Otherwise use the session model. Return the runId and actual status. Approval takes place in chat, do not poll.",
+        "Create a real Evolve run in this session. Use manifestPath for a general workspace experiment JSON. For program experiments only, workers=1..8 (default 1 or manifest) requires expansions divisible by workers and at least 4 per parallel worker, up to 40. For self-contained numerical tasks without files, designProgram=true prepares a baseline and evaluator for human review, never starts execution. Optional nodeNumber links a program to the current Idea Tree (1-based). For lossless compression supply statement and samplePath to a real project file. If needsInput is true, supply the corrected samplePath on this same design. No special user message prefix is required. For text supply the actual text and rubric. No synthetic data. Use local=true only if the user explicitly requests offline parameter search. Otherwise use the session model. Return the runId and actual status. Approval takes place in chat, do not poll.",
         {
             "statement": string(1800),
             "algorithm": {"type": "string", "enum": ["puct", "openevolve"]},
-            "expansions": {"type": "integer", "minimum": 1, "maximum": 12},
+            "expansions": {"type": "integer", "minimum": 1, "maximum": programs.MAX_EXPANSIONS},
+            "workers": {"type": "integer", "minimum": 1, "maximum": programs.MAX_WORKERS},
             "manifestPath": string(260),
             "nodeNumber": {"type":"integer", "minimum":1, "maximum":100},
             "designProgram": {"type":"boolean"},
@@ -172,6 +173,9 @@ def _event_arguments(call, name):
         ):
             return None
         if kind == "boolean" and type(value) is not bool:
+            return None
+    if name == "create_evolve_run" and not (args.get("manifestPath") or args.get("designProgram")):
+        if "workers" in args or args.get("expansions", 1) > 12:
             return None
     return args
 
@@ -428,7 +432,8 @@ async def session_lookup(ops, name, args):
     if name == "get_evolve_budget":
         return dict(
             algorithms=["puct", "openevolve"],
-            maxExpansions=dict(codec=12, text=3, program=12),
+            maxExpansions=dict(codec=12, text=3, program=programs.MAX_EXPANSIONS),
+            maxProgramWorkers=programs.MAX_WORKERS, minExpansionsPerParallelWorker=4,
             maxModelCalls=dict(
                 local=0,
                 text=40,
@@ -529,6 +534,8 @@ async def invoke(host, ops, name, args):
         path = args.get("manifestPath", "").strip()
         statement = args.get("statement", "").strip()
         sample = args.get("samplePath", "").strip()
+        if "workers" in args and not (path or args.get("designProgram")):
+            return dict(error="只有程序实验支持并行工作器。")
         if path and sample:
             return dict(error="通用实验请在评估器中处理数据，不可同时传入 samplePath。")
         if repair:
@@ -551,12 +558,17 @@ async def invoke(host, ops, name, args):
         if args.get("designProgram"):
             if path or sample or not statement:
                 return dict(error="自动设计需要独立的 statement，不能同时指定样本或清单。")
+            workers = programs.parallelism(args.get("expansions", 3), args.get("workers", 1))
             d = await design.generate(ops, s, statement, number=number,
                                       rounds=args.get("expansions", 3), algorithm=alg)
+            d["workers"] = workers
         elif number is not None and not path:
             return dict(error="节点实验请提供 manifestPath 或 designProgram。")
         elif path:
             meta, _ = await programs.load(ops, path)
+            if args.get("expansions", meta["rounds"]) != meta["rounds"]:
+                return dict(error="扩展次数与项目清单不一致。")
+            meta["workers"] = programs.parallelism(meta["rounds"], args.get("workers", meta["workers"]))
             anchor = design.link(s, number) if number is not None else None
             if anchor:
                 meta.update(link=anchor, objective=anchor["hypothesis"] + " · " + meta["objective"])

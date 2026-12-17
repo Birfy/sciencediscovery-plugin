@@ -343,6 +343,10 @@ class OpenEvolveEngine:
                     **common,
                 )
             else:
+                # WorkSwarm extension: keep all workers busy with four rollout shards.
+                if spec.options.get("rotate_rollouts"):
+                    from ..programs import RolloutPlan
+                    common["parallel"] = RolloutPlan()
                 outcome = evolve(
                     tasks, reward,
                     rounds=max(1, spec.expansions // max(1, common["n_workers"])),

@@ -54,7 +54,7 @@ async def generate(ops, s, goal, *, number=None, rounds=3, algorithm="puct"):
         raise programs.ExperimentError("已有任务运行中，请在结束后设计实验。")
     anchor = link(s, number) if number is not None else None
     subject = (anchor["hypothesis"] + "\n" if anchor else "") + goal.strip()
-    if not subject or len(subject) > 1800 or not 1 <= rounds <= 12 or algorithm not in ("puct", "openevolve"):
+    if not subject or len(subject) > 1800 or type(rounds) is not int or not 1 <= rounds <= programs.MAX_EXPANSIONS or algorithm not in ("puct", "openevolve"):
         raise programs.ExperimentError("请给出明确、简短、可独立验证的计算目标。")
     try:
         name = await assist.session_model(ops)

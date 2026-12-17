@@ -144,3 +144,54 @@ class ProgramBudget(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result["modelTokens"], 43)
         self.assertFalse(rpc.await_args.kwargs["cancel"])
         self.assertEqual(rpc.await_args.kwargs["replies"], {"b": {"budgetExhausted": True}})
+
+    def test_rollout_workers_and_integer_limits(self):
+        for size, workers in ((1, 1), (12, 3), (40, 8), (35, 7)):
+            self.assertEqual(programs.parallelism(size, workers), workers)
+            for i in range(5):
+                units = programs.RolloutPlan().plan(workers, i, ["a", "b", "c", "d"])
+                self.assertEqual(len(units), workers)
+                self.assertTrue(all(u.keys for u in units))
+                self.assertEqual({k for u in units for k in u.keys}, set("abcd"))
+        for size, workers in ((True, 1), (8, True), (8, 2.0), (12, 0), (40, 9),
+                              (41, 1), (6, 2), (39, 8), (40, 7)):
+            with self.assertRaises(programs.ExperimentError):
+                programs.parallelism(size, workers)
+
+    async def test_parallel_reapproval_and_reservation(self):
+        state = dict(active=0, mode="evolve", branches=[{}])
+        d = experiment.create(state, "beta")
+        d.update(kind="program", step=3, status="design", algorithm="puct", extended=True,
+                 rounds=3, model="session", metric="mae", direction="minimize")
+        self.assertFalse(experiment.design_edit("为什么要并行 2", "program"))
+        for text in ("41次扩展", "40次扩展", "并行 9", "并行 7", "并行 8"):
+            await experiment.message(state, text, [], None)
+            if text == "40次扩展":
+                prev = extension.checkpoint_token(d)
+                continue
+            await experiment.forward(d, None)
+            self.assertEqual(d["status"], "design")
+            self.assertTrue(d["error"])
+        self.assertNotEqual(prev, extension.checkpoint_token(d))
+        self.assertIn("并行预留", d["error"])
+        await experiment.message(state, "恢复标准预算", [], None)
+        await experiment.forward(d, None)
+        self.assertEqual((d["workers"], d["rounds"], d["status"]), (8, 40, "running"))
+
+    async def test_split_batch_reserves_two_slots(self):
+        events = [dict(status="running", requests={key: []}) for key in "abcd"]
+        events.append(dict(status="done", result={"stop": "budget_exhausted"}))
+        rpc = AsyncMock(side_effect=events)
+        answer = AsyncMock(return_value=dict(content="candidate", tokens=3))
+        plan = dict(kind="program", rounds=8, workers=2, algorithm="puct", tokenBudget=32000)
+        @asynccontextmanager
+        async def channel(*args):
+            yield object()
+        with patch.object(rt, "transport", channel), patch.object(
+            rt, "submit", AsyncMock(return_value=dict(job="one"))
+        ), patch.object(rt, "call", rpc), patch.object(rt, "model_answer", answer):
+            result = await rt.run_job("evolve_run", dict(plan=plan), object(),
+                                      AsyncMock(), threading.Event())
+        self.assertEqual(answer.await_count, 2)
+        self.assertEqual(result["modelTokens"], 6)
+        self.assertEqual(rpc.await_args.kwargs["replies"], {"d": {"budgetExhausted": True}})

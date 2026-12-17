@@ -1446,6 +1446,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     d["kind"], "候选盲评")
                 caption = f"新候选 {count} / {d['rounds']}"
                 extra = []
+                if job.get("workers", 1) > 1:
+                    extra.append(muted(f"同步并行 · {job['workers']} 个工作器"))
                 if d["kind"] == "program" and "attempts" in job:
                     attempts = job["attempts"]
                     caption = f"已尝试 {attempts} / {d['rounds']}"
@@ -2134,6 +2136,8 @@ def chat_card(s, *, compact=False):
 
 def checkpoint_token(d):
     token = d["id"] + "_" + str(d["step"])
+    if d["step"] == 3 and d.get("kind") == "program" and d.get("workers", 1) != 1:
+        token += f"_w{d['workers']}"
     if d["step"] == 3 and d.get("kind") == "program" and not d.get("local"):
         # A stale button must never approve changed spending limits.
         token += f"_{d['algorithm']}_{d['rounds']}_{int(bool(d.get('extended')))}"

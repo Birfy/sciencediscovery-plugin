@@ -33,6 +33,7 @@ class Run:
         self.model_timeout = 120
         self.stop = threading.Event()
         self.pending = {}
+        self.workers = 1
         self.progress = []
         self.pulse = asyncio.Event()
         self.last = time.monotonic()
@@ -59,6 +60,9 @@ class Run:
         try:
             limits = programs.budget(data.get("plan", {}))
             self.model_timeout = limits["modelTimeoutSeconds"]
+            plan = data.get("plan", {})
+            if plan.get("kind") == "program" and not plan.get("local"):
+                self.workers = programs.parallelism(plan["rounds"], plan.get("workers", 1))
             async with asyncio.timeout(limits["timeoutSeconds"] + 20):
                 if kind == "idea_tree_run":
                     state = data["record"]
@@ -193,6 +197,16 @@ async def task_step(
             await asyncio.wait_for(run.pulse.wait(), 0.32)
         except TimeoutError:
             pass
+    # Coalesce simultaneous proposals before the client waits for model
+    # responses. Never block a partial batch on a skipped or failed worker.
+    if run.workers > 1 and not cancel:
+        deadline = time.monotonic() + 0.25
+        while 0 < sum(not f.done() for f, _ in run.pending.values()) < run.workers:
+            run.pulse.clear()
+            try:
+                await asyncio.wait_for(run.pulse.wait(), max(0, deadline - time.monotonic()))
+            except TimeoutError:
+                break
     run.pulse.clear()
     progress, run.progress = run.progress, []
     if run.task.done():

@@ -97,6 +97,10 @@ def summary(d):
         draftHash=d["hashes"][0] if d.get("draft") else None,
         local=d.get("local", False),
     )
+    if d.get("kind") == "program":
+        result["workers"] = d.get("workers", 1)
+        if job.get("executionMode"):
+            result["executionMode"] = job["executionMode"]
     if d.get("kind") == "program" and not d.get("local"):
         result["budget"] = programs.budget(d)
         if job.get("stop"):
@@ -296,10 +300,23 @@ async def forward(d, ops):
         elif not d.get("seed"):
             d["error"] = "请用「基线：…」发送要改进的文本。"
             return
+    if d["step"] == 3 and d["kind"] == "program":
+        if d.get("parallelError") or d.get("invalidExpansion"):
+            d["error"] = d.get("parallelError") or d["invalidExpansion"]
+            return
+        try:
+            programs.parallelism(d["rounds"], d.get("workers", 1))
+        except programs.ExperimentError as exc:
+            d["error"] = str(exc)
+            return
     if d["step"] == 3 and d["kind"] == "program" and not d.get("local"):
         limits = programs.budget(d)
-        if d.get("invalidTokenBudget") or limits["maxTokens"] < limits["maxTokensPerCall"]:
-            d["error"] = f"请在主对话输入「总预算 {limits['maxTokensPerCall']} token」或更高额度，最多 600000。"
+        reserve = limits["maxTokensPerCall"] * d.get("workers", 1)
+        if reserve > programs.RUN_TOKENS:
+            d["error"] = "并行预留超过总预算上限，请减少并行数或恢复标准预算。"
+            return
+        if d.get("invalidTokenBudget") or limits["maxTokens"] < reserve:
+            d["error"] = f"请在主对话输入「总预算 {reserve} token」或更高额度，最多 600000。"
             return
     if d["step"] == 2:
         if d["local"]:
@@ -319,6 +336,7 @@ async def forward(d, ops):
         d.update(status="running", progress=[], launch=True)
 
 
+WORKER_EDIT = re.compile(r"(?:并行(?:数)?|工作器)[：: ]*([0-9]+)(?:\s*个)?")
 TOKEN_BUDGET = re.compile(r"总预算[：: ]*([0-9]+)\s*(?:tokens?)?", re.I)
 
 
@@ -330,7 +348,7 @@ def design_edit(q, kind):
         return True
     budget = r"(?:改为|改成|调整为|扩展|预算|最多|运行|跑)?\s*\d{1,3}\s*(?:次(?:扩展)?|轮|个候选)"
     if kind == "program":
-        return q in ("提高预算", "恢复标准预算") or bool(TOKEN_BUDGET.fullmatch(q) or re.fullmatch(budget, q))
+        return q in ("提高预算", "恢复标准预算") or bool(WORKER_EDIT.fullmatch(q) or TOKEN_BUDGET.fullmatch(q) or re.fullmatch(budget, q))
     if q.startswith(("任务：", "目标：", "新实验：", "基线：", "标准：", "量表：", "样本：", "样本:")):
         return True
     if q in ("自动继续", "自动运行"):
@@ -370,6 +388,7 @@ async def message(s, q, skills, ops):
         for key in ("objective", "kind", "input", "link", "rounds", "draft", "author",
                     "metric", "bounds", "direction", "files", "hashes", "ix"):
             d[key] = old[key]
+        d["workers"] = old.get("workers", 1)
         if "tokenBudget" in old:
             d["tokenBudget"] = old["tokenBudget"]
         if old.get("baselineSource"):
@@ -435,6 +454,8 @@ async def message(s, q, skills, ops):
                 name,
                 cmd[1] if cmd else dict(algorithm=(d or {}).get("algorithm", "puct")),
             )
+            if not node and not spec and "workers" in prior_plan:
+                meta["workers"] = prior_plan["workers"]
             if not node and not spec and not meta.get("local") and "tokenBudget" in prior_plan:
                 d["tokenBudget"] = prior_plan["tokenBudget"]
             d.update(meta, kind="program", auto=False, status="design", link=link,
@@ -520,7 +541,15 @@ async def message(s, q, skills, ops):
             d["adjust"] = True
             return True
         if d["kind"] == "program":
-            budget = re.fullmatch(r"(?:改为|改成|调整为)?([1-9]|1[0-2])次扩展", q.replace(" ", ""))
+            budget = re.fullmatch(r"(?:改为|改成|调整为|扩展|预算|最多|运行|跑)?([0-9]{1,3})(?:次(?:扩展)?|轮|个候选)[。！!]?", q.replace(" ", ""))
+            parallel = WORKER_EDIT.fullmatch(q)
+            if parallel:
+                if len(parallel[1]) != 1 or not 1 <= int(parallel[1]) <= programs.MAX_WORKERS:
+                    d["parallelError"] = d["error"] = "请发送「并行 1」到「并行 8」之间的整数。"
+                    return True
+                d.pop("parallelError", None)
+                d["workers"] = int(parallel[1])
+                return True
             total = TOKEN_BUDGET.fullmatch(q)
             if total and not d.get("local"):
                 if len(total[1]) > 6 or not 1 <= int(total[1]) <= programs.RUN_TOKENS:
@@ -531,6 +560,10 @@ async def message(s, q, skills, ops):
             elif q in ("提高预算", "恢复标准预算") and not d.get("local"):
                 d["extended"] = q == "提高预算"
             elif budget and not d.get("local"):
+                if not 1 <= int(budget[1]) <= programs.MAX_EXPANSIONS:
+                    d["invalidExpansion"] = d["error"] = "程序实验支持 1–40 次扩展。"
+                    return True
+                d.pop("invalidExpansion", None)
                 d["rounds"] = int(budget[1])
             elif re.fullmatch(r"(改用|使用)?\s*(openevolve|puct)", q, re.I):
                 d["algorithm"] = "puct" if "puct" in q.lower() else "openevolve"
@@ -593,14 +626,15 @@ def record_progress(d, record):
         if "modelTokens" in record:
             d["modelTokens"] = record["modelTokens"]
         d["pendingModel"] = {
-            "phase": record["requestPhase"], "number": record["requestNumber"]
+            "phase": record["requestPhase"], "number": record["requestNumber"],
+            **({"batchSize": record["batchSize"]} if record.get("batchSize") else {}),
         }
     else:
         d.pop("pendingModel", None)
         # Keep validated source out of score rows and model-facing summaries.
         src = record.get("programSource")
         index = record.get("index")
-        if (d.get("kind") == "program" and type(index) is int and 0 < index <= 12
+        if (d.get("kind") == "program" and type(index) is int and 0 < index <= programs.MAX_EXPANSIONS
                 and isinstance(src, str) and 0 < len(src.encode()) <= 12000
                 and record.get("sha") == lab.digest(src) and record.get("score") is not None):
             d.setdefault("checkpointSources", {})[str(index)] = src
@@ -669,6 +703,8 @@ def describe(d):
     pending = d.get("pendingModel")
     if pending and d["status"] == "running":
         number = pending["number"]
+        if pending.get("batchSize", 1) > 1:
+            number = f"{number - pending['batchSize'] + 1}–{number}"
         if pending["phase"] == "model":
             return f"等待模型返回第 {number} 次请求的代码（单次上限 {programs.budget(d)['modelTimeoutSeconds']} 秒）。{progress}"
         return f"已收到第 {number} 次模型回复，等待评估。{progress}"
@@ -741,7 +777,7 @@ def save(s, d, job):
     if d["kind"] == "program" and job.get("attempts", 0) > len(job["nodes"]) - 1:
         result += f" 另有 {job['attempts'] - len(job['nodes']) + 1} 次尝试未计分。"
     if job.get("stop") == "budget_exhausted":
-        result += " 剩余预算不足下一次生成，已对有效候选完成独立测试。"
+        result += " 剩余预算不足下一批生成，已对有效候选完成独立测试。"
     if job.get("modelTokens") is not None:
         result += f" 服务报告用量 {job['modelTokens']:,} token。"
     previous = s["active"], s["mode"]

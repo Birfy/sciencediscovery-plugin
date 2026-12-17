@@ -256,6 +256,8 @@ async def run_job(kind, payload, model, emit, stop):
         accounted = 0
         reported = 0
         exhausted = False
+        workers = plan.get("workers", 1) if track else 1
+        peak = 0
 
         async def answer(ref, msgs):
             return ref, await model_answer(
@@ -279,6 +281,8 @@ async def run_job(kind, payload, model, emit, stop):
                         if exhausted and out["result"].get("stop") != "budget_exhausted":
                             raise programs.ExperimentError("剩余预算不足，科研服务未确认预算停止状态。")
                         out["result"].update(modelTokens=reported, budget=limits)
+                        if workers > 1:
+                            out["result"]["peakRequestBatch"] = peak
                     return out["result"]
                 asks = out.get("requests", {})
                 calls += len(asks)
@@ -296,15 +300,18 @@ async def run_job(kind, payload, model, emit, stop):
                     if track:
                         # Reserve a full output before another request. Unknown usage
                         # consumes the reservation but must never become a measurement.
-                        if accounted + len(asks) * limits["maxTokensPerCall"] > limits["maxTokens"]:
+                        # Even if MCP splits one wave across polls, reserve all
+                        # remaining parallel slots before launching its first call.
+                        slots = max(len(asks), workers - (calls - len(asks)) % workers)
+                        if exhausted or accounted + slots * limits["maxTokensPerCall"] > limits["maxTokens"]:
                             # Return a typed refusal via the existing pending request.
                             # Only the engine can select and test the best scored node.
-                            if exhausted:
-                                raise programs.ExperimentError("剩余预算不足，科研服务仍在申请生成。")
                             exhausted = True
                             replies = {k: {"budgetExhausted": True} for k in asks}
                             continue
-                        await emit(dict(requestPhase="model", requestNumber=calls))
+                        peak = max(peak, len(asks))
+                        batch = {"batchSize": len(asks)} if len(asks) > 1 else {}
+                        await emit(dict(requestPhase="model", requestNumber=calls, **batch))
                         if stop.is_set():
                             continue
                     tasks = [asyncio.create_task(answer(k, v)) for k, v in asks.items()]
@@ -321,7 +328,7 @@ async def run_job(kind, payload, model, emit, stop):
                                     accounted += used or limits["maxTokensPerCall"]
                                     reported = reported + used if reported is not None and used else None
                                 await emit(dict(requestPhase="returned", requestNumber=calls,
-                                                modelTokens=reported))
+                                                modelTokens=reported, **batch))
                     finally:
                         for task in tasks:
                             if not task.done():

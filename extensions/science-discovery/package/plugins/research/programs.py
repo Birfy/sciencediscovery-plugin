@@ -1,6 +1,6 @@
 """WorkSwarm project adapter for the packaged SD custom_script domain."""
 
-import asyncio, json, math, re, tempfile, uuid
+import asyncio, json, math, re, tempfile, threading, uuid
 from pathlib import Path, PurePosixPath
 from . import lab
 
@@ -21,6 +21,23 @@ class SearchDisconnected(ExperimentError):
 # opt-in and does not change reasoning options on the host's provider.
 EXTENDED = {"puct": 96_000, "openevolve": 128_000}
 RUN_TOKENS = 600_000
+
+
+MAX_EXPANSIONS = 40
+MAX_WORKERS = 8
+
+
+def parallelism(rounds, workers):
+    if type(rounds) is not int or not 1 <= rounds <= MAX_EXPANSIONS:
+        raise ExperimentError("程序实验支持 1–40 次扩展。")
+    if type(workers) is not int or not 1 <= workers <= MAX_WORKERS:
+        raise ExperimentError("并行数应为 1–8 的整数。")
+    # Keep one-worker smoke runs and previous designs replayable.
+    if workers > 1 and (rounds < 4 * workers or rounds % workers):
+        raise ExperimentError(
+            f"{workers} 个工作器需至少 {4 * workers} 次扩展，扩展数须为 {workers} 的倍数。"
+        )
+    return workers
 
 
 def budget(d):
@@ -168,7 +185,7 @@ async def load(ops, name):
             not isinstance(m, dict)
             or set(m)
             - set(
-                "objective baseline evaluator candidates metric direction range expansions mode".split()
+                "objective baseline evaluator candidates metric direction range expansions workers mode".split()
             )
             or m.get("mode", "custom_script") != "custom_script"
         ):
@@ -185,7 +202,7 @@ async def load(ops, name):
             or not re.fullmatch("[a-zA-Z][a-zA-Z0-9_]{0,47}", metric)
             or direction not in ("minimize", "maximize")
             or type(rounds) != int
-            or not 1 <= rounds <= 12
+            or not 1 <= rounds <= MAX_EXPANSIONS
             or not isinstance(choices, list)
             or (choices and len(choices) != rounds)
             or not all(
@@ -199,8 +216,9 @@ async def load(ops, name):
             raise ValueError
     except (ValueError, TypeError, KeyError, OverflowError):
         raise ExperimentError(
-            "清单无效。请提供 objective、baseline、evaluator，候选数应等于预算（1–12），指标范围必须递增。"
+            "清单无效。请提供 objective、baseline、evaluator，候选数应等于预算（1–40），指标范围必须递增。"
         ) from None
+    workers = parallelism(rounds, m.get("workers", 1))
     data = [
         await read_file(
             ops, str(PurePosixPath(name).parent / f), 64000 if i == 1 else 12000
@@ -210,7 +228,7 @@ async def load(ops, name):
     meta = dict(
         input=name,
         objective=task,
-        rounds=rounds,
+        rounds=rounds, workers=workers,
         metric=metric,
         direction=direction,
         bounds=[lo, hi],
@@ -345,14 +363,17 @@ def describe(d):
             + "。清单 "
             + d["input"]
             + "，文件 "
-            + "、".join(d["files"])
+            + "、".join(d["files"][:4])
+            + (f" 等 {len(d['files'])} 个" if len(d["files"]) > 4 else "")
             + "。请先核对代码。确认后在隔离环境运行基线和无效候选。"
         )
     if d["step"] == 2:
         return f"{d['probe']['backend']} · 两次基线复评 {metric}，实测 {d['probe']['value']:.6g}。无效候选已拒绝。探索、复评、测试各分配 4、4、2 个分片，具体划分由评估器实现。"
     limits = budget(d)
     return (
-        f"{d['algorithm']} · 最多 {d['rounds']} 次扩展。"
+        f"{d['algorithm']} · 最多 {d['rounds']} 次扩展 · {d.get('workers', 1)} 个工作器。"
+        + ("每批同步执行。可在主对话发送「并行 2」调整。" if d.get("workers", 1) > 1
+           else "可在主对话发送「并行 2」调整。")
         + (
             "使用项目候选，不调用额外模型。"
             if d["local"]
@@ -361,13 +382,31 @@ def describe(d):
                 f"每次输出上限 {limits['maxTokensPerCall']:,} token（含推理），"
                 f"最长 {limits['modelTimeoutSeconds']} 秒。总预算 {limits['maxTokens']:,} token，"
                 f"{limits['timeoutSeconds']//60} 分钟。"
-                + ("余额不足单次上限时停止生成，保留有效候选做独立测试。"
+                + ("余额不足下一批预留时停止生成，保留有效候选做独立测试。"
                    if d["rounds"] * limits["maxTokensPerCall"] > limits["maxTokens"] else "")
                 + ("使用流式接口，可能增加费用。" if d.get("extended") else "回复「提高预算」可减少推理截断。")
             )
         )
         + "确认后在隔离环境运行。"
     )
+
+
+class RolloutPlan:
+    """Rotate exploration tasks across workers, without moving gate/test shards."""
+
+    name = "SD-rollout"
+
+    def plan(self, n_workers, round_index, keys):
+        from .engine_lib.agentdescent.parallel import DataParallel, WorkUnit
+
+        if n_workers <= len(keys):
+            return DataParallel().plan(n_workers, round_index, keys)
+        if not keys:
+            raise ExperimentError("缺少探索分片，无法启动并行实验。")
+        # A regular data split gives idle workers an empty list. Overlap the
+        # exploration input instead. Each worker still proposes a distinct slot.
+        return [WorkUnit(worker=i, keys=[keys[(i + round_index) % len(keys)]])
+                for i in range(n_workers)]
 
 
 def run(d, data, generate, publish, cancel):
@@ -378,6 +417,10 @@ def run(d, data, generate, publish, cancel):
     baseline, script, *choices = data
     if bool(choices) != bool(d.get("local")):
         raise ExperimentError("候选来源和已确认的清单不一致。")
+    workers = parallelism(d["rounds"], d.get("workers", 1))
+    if choices and len(choices) != d["rounds"]:
+        raise ExperimentError("候选数与已确认的预算不符。")
+    mode = "sync" if workers > 1 else "serial"
     rid = uuid.uuid4().hex
     scorecard = card(d, script)
     spec = RunSpec(
@@ -390,8 +433,8 @@ def run(d, data, generate, publish, cancel):
         baseline_code=baseline,
         llm_url="local:writer",
         llm_token="writer",
-        options={"mode": "serial", "probed_script": True},
-        workers=1,
+        options={"mode": mode, "probed_script": True, "rotate_rollouts": workers > 4},
+        workers=workers,
         sandbox=capability(),
         script=script,
         candidate_timeout_seconds=8,
@@ -409,15 +452,22 @@ def run(d, data, generate, publish, cancel):
 
     gate = Gate()
     count = 0
+    allocation = threading.Lock()
 
     def factory(spec, sink, stop):
         def mutate(prompt, *args, **kwargs):
             nonlocal count
-            if cancel.is_set() or count >= d["rounds"]:
-                raise InterruptedError
-            count += 1
+            with allocation:
+                if gate.cause == BUDGET and not cancel.is_set():
+                    if len(args) >= 3:
+                        args[2](gate.reason)
+                    return ""
+                if gate() or count >= d["rounds"]:
+                    raise InterruptedError
+                slot = count
+                count += 1
             if choices:
-                return "```python\n" + choices[count - 1] + "\n```"
+                return "```python\n" + choices[slot] + "\n```"
             instruction = (
                 "SD_PROGRAM 每次只尝试一种改进，优先保留父候选中有效的部分。"
                 "直接返回完整、简洁的 Python 代码块，保留接口，不附推导或方案比较。"
@@ -431,8 +481,9 @@ def run(d, data, generate, publish, cancel):
             try:
                 reply = generate(prompt, instruction)
             except BudgetExhausted:
-                count -= 1
-                gate.stop(cause=BUDGET)
+                with allocation:
+                    count -= 1
+                    gate.stop(cause=BUDGET)
                 if len(args) >= 3:
                     args[2](gate.reason)
                 return ""
@@ -512,7 +563,7 @@ def run(d, data, generate, publish, cancel):
             stage = "基线" if not n else f"优选 #{n}"
             raise ExperimentError(f"{stage} 独立测试失败。{exc}") from None
     return dict(
-        attempts=count,
+        attempts=count, workers=workers, executionMode=mode,
         id=rid,
         method="puct" if d["algorithm"] == "puct" else "open",
         scorecard=scorecard["hash"],
