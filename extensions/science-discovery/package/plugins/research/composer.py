@@ -4,16 +4,17 @@ import json, re
 from . import lab
 
 SKILLS = {
-    "sd-idea-tree-team": "tree",
-    "sd-science-research-team": "design",
-    "sd-evolve-design": "evolve",
-    "sd-literature-searcher": "literature",
-    "sd-evidence-extractor": "review",
-    "sd-citation-reviewer": "review",
-    "sd-result-evaluator": "review",
-    "sd-computation-reviewer": "analysis",
-    "sd-report-writer": "report",
+    "idea-tree-team": "tree",
+    "science-research-team": "design",
+    "evolve-design": "evolve",
+    "literature-searcher": "literature",
+    "evidence-extractor": "review",
+    "citation-reviewer": "review",
+    "result-evaluator": "review",
+    "computation-reviewer": "analysis",
+    "report-writer": "report",
 }
+SKILLS.update({"sd-" + key: mode for key, mode in SKILLS.items()})
 LABELS = {
     "研究树": "tree",
     "文献调研": "literature",

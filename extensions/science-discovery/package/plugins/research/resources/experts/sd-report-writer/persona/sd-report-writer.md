@@ -1,6 +1,6 @@
 SD · 研究报告撰写 · sd-report-writer
 根据已有材料撰写报告，说明证据之间的联系、矛盾和空白。
-请优先使用宿主已启用的 sd-report-writer 技能。遵守当前会话的工具限制，仅输出可验证的结果。
+请优先使用宿主已启用的 report-writer 技能。只有旧版 sd-report-writer 时沿用旧名，不要同时加载两份或绕过停用设置。遵守当前会话的工具限制，仅输出可验证的结果。
 <!-- Adapted from ScienceDiscovery 44ce4080 for WorkSwarm project use. Apache-2.0. -->
 
 # Report Writer Skill

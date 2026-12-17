@@ -602,6 +602,19 @@ def view(slot, state, image_url=None, files=None, preview=None):
             rows.append(
                 text("未通过 · " + ", ".join(status["failed"][:6]), type="danger")
             )
+        reused = status.get("reused", {})
+        resources = []
+        if "reused" in status:
+            resources.append(text(
+                f"技能 · 沿用 {len(reused)} 项，新增 {len(status.get('skills', []))} 项"
+            ))
+            if reused.get("skill-creator") == "workswarm-builtin":
+                resources.append(muted("技能编写由 WorkSwarm 内置目录提供。"))
+            legacy = sum(name.startswith("sd-") for name in reused.values())
+            if legacy:
+                resources.append(muted(f"沿用 {legacy} 个旧版技能，保留原名与设置。"))
+            if status.get("disabledSkills"):
+                resources.append(muted("保持停用 · " + "、".join(status["disabledSkills"])))
         mcp = [muted("只授权一个可信的只读工具。外部工具的实际副作用由连接器决定。")]
         if state.get("mcp"):
             mcp.extend(
@@ -638,8 +651,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
             card(text("MCP 例外", strong=True), *mcp),
             card(
                 text("WorkSwarm 资源", strong=True),
+                *resources,
                 muted(
-                    "初次加载自动向宿主注册科研服务、文献和数据源 MCP，导入 17 份技能说明与 9 个专家模板，启用其中 6 个专家。跳过重名项。卸载扩展后导入项仍由宿主管理。"
+                    "优先使用宿主已有技能和内置能力。仅补充缺少的技能。专家、技能与 MCP 均由 WorkSwarm 管理，卸载扩展后保留。"
                 ),
             ),
         )
@@ -3502,6 +3516,15 @@ class Research:
             snap = await recovery.get(ops, STATE)
             st = unpack(snap)
             q, skills = composer.message(event.event_input.text)
+            selected = [name for name in skills if name in composer.SKILLS]
+            if selected and await setup_sd.host_selection(selected):
+                # The host still receives its original user message. Do not
+                # reinterpret a same-name custom skill as a research action.
+                self.inflight[sid] = dict(
+                    lookup_only=True, attached=True, passive=True,
+                    turn=event.event_input.turn_id, since=time.monotonic(), trace=[],
+                )
+                return output
             if q or skills:
                 await agent_tools.register(ops)
             preview = re.fullmatch(r"预览文件[：:]\s*(.*)", q)

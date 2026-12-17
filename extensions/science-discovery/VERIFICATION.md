@@ -1,3 +1,20 @@
+# ScienceDiscovery 0.9.61 宿主技能复用验收
+
+环境为 Debian 13 x86_64，WorkSwarm 0.2.11.beta1 Electron 开发版，个人模式。原版 ScienceDiscovery 基线为 44ce40808d3b6f1c2fe0cfec55db646154b2e407，技能目录使用这版的短名。宿主源码未改动。安装包 SHA-256 为 `893261a83d9de384617230ae910f3426e1932c5c960c62b192101bd1f459967e`。
+
+| 入口与操作 | 实际结果 | 验收包中的证据 |
+|---|---|---|
+| 旧配置从 0.9.59 升级到中间版 0.9.60 | 16 项沿用旧名，技能编写选内置目录。原有 17 个 sd- 项未被删除，连同内置目录共 18 项，内容摘要和启停设置均未变化。测试模型连接中断后恢复，实际查得已有 v9 和研究树 7 个节点 | before.json、after.json、tools-upgrade.png、query.png |
+| 另一配置预装自定义 report-writer 并停用 citation-reviewer，再装 0.9.60 并升级到 0.9.61 | 首次新增 14 项。升级不新增，17 个顶层条目的内容哈希和开关一致。通过 0.9.61 聊天输入框逐个输入 14 个短名并选中，标签全与短名相同 | clean.json、new.json、new61.json、skills61.json、tools61.png |
+| 第三套独立配置预装同样的两个本地技能，首次从「扩展 → 我的扩展 → 创建 → 上传文件创建」直接安装 0.9.61 | 231 文件通过校验。自动准备专用 Python，三个 MCP 连接成功。预装两项及 WorkSwarm 内置目录不变，实际新增 14 个短名技能，无 sd- 新技能、无独立 skill-creator。原生「我的技能」可见本地引文核对仍关闭 | fresh61.png、import61.png、installed-fresh61.txt、pre61.json、post61.json、fresh61.json、skills-page61.png |
+| 新任务选择 /report-writer，让模型引用本地技能的限制 | 0.9.60 误建「研究报告 v1」。0.9.61 使用 skills.get 核对来源、正文和启用状态，判断为宿主自定义技能后交给宿主处理。deepseek-flash 真实调用 skill_tool，返回项目自定义原文「仅对已有资料做格式检查，不执行命令，不联网。」没有生成报告或切换阶段 | report-result.png、report-result61.png、model.txt 第 12 次请求 |
+| 0.9.61 在新任务中让模型读取宿主技能编写入口 | skill_tool 读取 workswarm-builtin 的 references/capabilities/skill-creator/SKILL.md，返回三个专项入口。回复下方出现两个 SKILL.md 预览建议，这是待修的文件识别问题 | creator61.png、model.txt 第 15 次请求 |
+| 0.9.61 选择 /idea-tree-team，要求只准备课题，暂不运行 | 模型通过 skill_tool 加载短名技能，进入研究树。输入框保留启动按钮，看板等候确认，未执行节点实验 | idea-tree-team-chip61.png、tree61.png、model.txt 第 18 次请求 |
+
+在解压目录运行 `python3 verify.py` 可以核对技能清单。各条目记录来源、是否安装、是否启用和 SKILL.md 的 SHA-256。169 项单元测试、打包引擎和回放测试通过。真实模型校验在第二套配置完成，第三套验证直接安装与技能管理。原版技能名称一致不代表每项原版能力均已迁移。未逐个执行所有科研技能。
+
+扩展不会删除或改名旧技能，专家模板和 MCP 服务的内部 ID 保持不变。工具重名处理核对了本版 openjiuwen/harness/extension_binder.py 的 _bind_tool，宿主拒绝重复绑定。未在桌面注入第三方同名工具，未按描述猜测不同名称的工具等价。权限保持由宿主管理。
+
 # ScienceDiscovery 0.9.59 研究包接续验收
 
 环境为 Debian 13 x86_64，WorkSwarm 0.2.11.beta1 Electron 开发版，个人模式。原版 ScienceDiscovery 固定在 44ce40808d3b6f1c2fe0cfec55db646154b2e407，同机 Chromium 运行原版 Desktop 前端和实际 API，使用隔离的数据目录。宿主未改动。安装包 SHA-256 为 `1b25e5afa3dd0376198c6786ec769ecd33fe5f2df857f46d273e4a08020727b0`。

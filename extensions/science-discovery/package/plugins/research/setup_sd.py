@@ -51,13 +51,88 @@ async def local_gateway():
         yield rpc
 
 
+def skill_plan(directory, catalog):
+    """Prefer host entries (even disabled ones), then existing legacy installs."""
+    installed = {
+        row["name"].casefold(): row for row in catalog
+        if row.get("name") and row.get("installed") is not False
+    }
+    builtin = installed.get("workswarm-builtin") or {}
+    capabilities = None
+    if builtin.get("source") == "builtin" and builtin.get("path"):
+        path = Path(builtin["path"])
+        if path.name == "SKILL.md" and path.parent.name == "workswarm-builtin":
+            capabilities = path.parent / "references" / "capabilities"
+    for item in sorted(directory.iterdir()):
+        if not (item / "SKILL.md").is_file() or not re.fullmatch("[a-z][a-z0-9-]*", item.name):
+            continue
+        name = item.name
+        if name in installed:
+            yield item, installed[name]
+        elif capabilities and (capabilities / name / "SKILL.md").is_file():
+            yield item, builtin
+        else:
+            yield item, installed.get("sd-" + name)
+
+
+def native_skill(name, info):
+    """Match only the adapter we imported, including previous package versions."""
+    if not re.fullmatch("[a-z][a-z0-9-]*", name) or not (
+        info.get("name") == name and info.get("installed") is True
+        and info.get("enabled") is True and info.get("source") == "local"
+    ):
+        return False
+    try:
+        # Never open a path returned by the host. Compare its origin and body
+        # with the known shipped resource. An edited skill belongs to the user.
+        relative = Path(info.get("origin") or "").relative_to(PACKAGE.parents[2])
+        version, *parts = relative.parts
+        if not re.fullmatch(r"0[.]9[.][0-9]+", version) or parts != [
+            "plugins", "research", "resources", "skills", name
+        ]:
+            return False
+        path = PACKAGE / "resources/skills" / name.removeprefix("sd-") / "SKILL.md"
+        body = path.read_text(encoding="utf-8").split("---", 2)[-1].strip()
+        return bool(body) and body == (info.get("content") or "").strip()
+    except (OSError, ValueError, TypeError, AttributeError):
+        return False
+
+
+async def host_selection(names):
+    """Let WorkSwarm handle ambiguous selections without creating an SD run."""
+    try:
+        async with asyncio.timeout(2), local_gateway() as rpc:
+            for name in names:
+                if not native_skill(name, await rpc("skills.get", {"name": name})):
+                    return True
+    except Exception:
+        return True
+    return False
+
+
+async def import_skills(rpc, directory, catalog, results):
+    reused = results["reused"] = {}
+    disabled = results["disabledSkills"] = []
+    for item, existing in skill_plan(directory, catalog):
+        if existing:
+            results["skipped"].append(item.name)
+            reused[item.name] = existing["name"]
+            if existing.get("enabled") is False:
+                disabled.append(item.name)
+            continue
+        try:
+            reply = await rpc(
+                "skills.import_local", dict(path=str(item.resolve()), force=False)
+            )
+            results["skills" if reply.get("success") else "failed"].append(item.name)
+        except ValueError:
+            results["failed"].append(item.name)
+
+
 async def import_resources():
     base = PACKAGE / "resources"
     async with local_gateway() as rpc:
-        installed = {
-            x["name"]
-            for x in (await rpc("skills.list", {"with_installed": True}))["skills"]
-        }
+        catalog = (await rpc("skills.list", {"with_installed": True}))["skills"]
         results = {
             "skills": [],
             "experts": [],
@@ -83,19 +158,7 @@ async def import_resources():
                     if isinstance(exc, CheckFailed)
                     else "连接失败，请检查 MCP 管理中的启动命令"
                 )
-        for item in sorted((base / "skills").glob("sd-*")):
-            if item.name in installed:
-                results["skipped"].append(item.name)
-                continue
-            try:
-                reply = await rpc(
-                    "skills.import_local", dict(path=str(item.resolve()), force=False)
-                )
-                results["skills" if reply.get("success") else "failed"].append(
-                    item.name
-                )
-            except ValueError:
-                results["failed"].append(item.name)
+        await import_skills(rpc, base / "skills", catalog, results)
         templates = (await rpc("agent_templates.list", {"filter": "local"}))[
             "templates"
         ]

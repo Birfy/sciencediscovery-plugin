@@ -1,4 +1,4 @@
-# ScienceDiscovery 0.9.59 · WorkSwarm 科研系统扩展
+# ScienceDiscovery 0.9.61 · WorkSwarm 科研系统扩展
 
 目标是 WorkSwarm v0.2.11.beta1 本机个人部署。扩展 ID 为 science.discovery.native，包含网关外观和科研两个成员。复用原生会话、模型、目录、技能、专家和 MCP。没有修改 WorkSwarm。安装前请信任来源，系统扩展能在宿主进程运行 Python。
 
@@ -22,16 +22,16 @@
 
 ## 安装
 
-0.9.59 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
+0.9.61 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
 
 在扩展页上传整个 ZIP，或在 WorkSwarm 会话发送安装命令。按本机实际位置修改绝对路径。
 
 ```text
-/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.59.zip"
+/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.61.zip"
 /extension query science.discovery.native
 ```
 
-macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.59.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.59.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
+macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.61.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.61.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
 
 ## 后端环境与自检
 
@@ -41,7 +41,7 @@ macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.59.z
 
 ## 首次加载
 
-外观初始化时通过本机回环网关向 WorkSwarm 注册 17 份适配的科研技能说明、9 个专家模板以及 sdliterature、sdsources 和 sdresearch 三个 MCP。其中 6 个专家默认启用，3 个模板按需启用。跳过重名项，不改已有资源。科研笔记右上角的设置按钮可查看结果和重新自检并修复。手工停用的同名 MCP 不会自动重启。如升级后仍指向历史版本，请核实 sdliterature 的命令路径，仅在确认属于旧版 SD 后再通过宿主移除该旧连接并重新自检并修复。需要宿主允许本机 WebSocket 访问，使用宿主 WEB_PORT 和 WEB_PATH。文献连接器也可使用自动安装的专用环境，检索需要能访问相应文献库。模型使用宿主已有配置，包内无密钥。
+外观初始化时通过本机回环网关向 WorkSwarm 检查 17 个技能名称，优先使用本地已安装项、内置目录和旧版技能，只导入缺少的短名技能。另注册 9 个专家模板以及 sdliterature、sdsources 和 sdresearch 三个 MCP。其中 6 个专家默认启用，3 个模板按需启用。跳过重名项，不改已有资源。科研笔记右上角的设置按钮可查看结果和重新自检并修复。手工停用的同名 MCP 不会自动重启。如升级后仍指向历史版本，请核实 sdliterature 的命令路径，仅在确认属于旧版 SD 后再通过宿主移除该旧连接并重新自检并修复。需要宿主允许本机 WebSocket 访问，使用宿主 WEB_PORT 和 WEB_PATH。文献连接器也可使用自动安装的专用环境，检索需要能访问相应文献库。模型使用宿主已有配置，包内无密钥。
 
 ## 系统提示词
 
