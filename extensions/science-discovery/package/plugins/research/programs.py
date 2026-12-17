@@ -132,6 +132,8 @@ async def workspace_bytes(ops, name, limit, *, reply=None):
         raise ExperimentError("当前会话未绑定可用工作区，请在生成文件的会话中重试。")
     file = reply.get("file") or {}
     size = file.get("size")
+    if status == "too_large" and limit > 1024**2:
+        raise ExperimentError("文件超过宿主文本读取的 1 MiB 限制，请在 SD 阅读器中打开。")
     if status == "too_large" or (isinstance(size, int) and size > limit):
         raise ExperimentError(f"文件超过 {limit} 字节上限，请选用较小的文件。")
     if status not in (None, "ready", "ok") or file.get("truncated"):

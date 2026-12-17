@@ -22,7 +22,14 @@ def supported(name):
 
 
 def selected(root, name):
-    if not supported(name) or not root or any(c in name for c in ("\\", ":", "\0")):
+    if not supported(name):
+        return None
+    return selected_text(root, name, FORMATS)
+
+
+def selected_text(root, name, formats):
+    """Read an explicitly selected local file within its verified session root."""
+    if PurePosixPath(name).suffix.lower() not in formats or not root or any(c in name for c in ("\\", ":", "\0")):
         return None
     path = PurePosixPath(name)
     if (

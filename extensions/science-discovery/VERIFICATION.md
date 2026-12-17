@@ -1,3 +1,32 @@
+# ScienceDiscovery 0.9.115 大文件与历史候选
+
+安装包 SHA-256 为 `e3ff177d32a931032c52c0a9d18e898b9f374d1651197b8a09f357c6b60ff180`。使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版、Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14。在上轮测试会话中通过「扩展 → 我的扩展 → 创建 → 上传文件创建」依次从 0.9.113 升级到中间构建 0.9.114 和交付版 0.9.115。均核对 238 个文件，两个子插件清单计入宿主启用标记。没有改动宿主。prev- 开头的截图来自中间构建。会话主标题沿用早先的数值微分任务，本轮实验未绑定研究树节点。
+
+## OpenEvolve 从历史非优选候选开始
+
+在中间构建的「选基线」中选 v27、候选 #4（此前优选为 #7），在主对话发送「改用 OpenEvolve」。确认基线，两次复评都是 0.7375。审核后点「提高预算」「确认并启动」。真实 deepseek-flash 流式生成 1 个新候选，临时转发器仅放行该请求，HTTP 200，服务报告 9681 token，已关闭。未交给模型原始表格。v29 记录基线来自 v27、#4 和对应代码摘要。所选代码只用 mpg 预测气缸数。模型生成使用六种分类器的加权投票。复评从 59/80 到 79/80，留出从 11/20 到 20/20。proof/check.py 直接汇总各分类器票数独立复核，未执行生成的源码。数据为 UCI Auto MPG，出处、许可和处理见 proof/source.md。测试集跨版本复用，不能把小样本结果当作泛化能力。见 prev-origin、prev-switch、prev-open 系列、proof/openResult.json 与 proof/model.jsonl。
+
+## 超过单个界面资源限制的真实研究包
+
+- 从三本公版小说各取 140 个不重叠片段，生成 997,248 字节 CSV。每行是压缩文本和书名编号，未加填充。出处、处理、校验见 proof/book-source.md、build_corpus.py 和 corpus.txt。按原版 planSplit 划为 280 行训练、40 行初筛、80 行复评和 20 行留出。
+- 在工作区加入 proof/books 目录，发送「实验清单：work/books114/classify.json」。中间构建首次试跑因直接使用 open() 被原版代码检查拦截，未发布。改为 pandas.read_csv，重新提交清单，逐步确认并实际执行。OpenEvolve 以项目候选对照多数类基线和常用词频率最近中心分类。v30 复评从 29/80 到 74/80，留出从 6/20 到 19/20。未请求模型。见 prev-rejected、prev-books 系列、proof/booksResult.json。
+- 点击「成果溯源 → 附数据复算 v30 → 下载 .sdresearch」。压缩包 868,641 字节，Base64 编码后超过 1 MiB。宿主分别返回 960,047 与 198,235 字节的两个资源，均为 HTTP 200。页面核对总长度和 SHA-256 后只提供一个下载链接。升级后再导出，原历史摘要与六个附件一致。独立 Chromium 故障测试中，故意缺一块或改动一个字节时无下载入口，详见 proof/transport.txt。该项仅为传输组件测试。
+- 交付版在 work/books115 复测拒绝流程，界面指出 open() 和支持的 CSV 读取方法，保持 30 个成果。取消后修正代码，重交清单生成 v31。成绩、评分配置、基线与候选代码均与 v30 相同。见 refused.png、books 系列、proof/rejected115.json、proof/againResult.json。两次均使用明确给定的项目候选，未把项目代码当作模型产出。
+
+## 工作区大文档
+
+通过主对话「预览文件：work/books114/MobyDick.txt」点「用 SD 预览」。原文 1,276,315 字节，超过宿主文本预览 1 MiB。中间构建错误显示超过 4 MB。交付版在宿主返回 too_large 时重新核对文件列表、会话和本地根目录，拒绝链接、越界和未授权读取。预览后点击下载，与公开原文逐字节相同。见 prev-tooLarge114.png、reader.png、proof/readerHash.json、proof/bookTransfer.json。此项不增加模型或实验的读文件权限。
+
+## 重启、限制与复核
+
+从 0.9.113 连续升级到 0.9.114 和 0.9.115，注册版本正确，宿主直连的三项 engine_status 都停留在 0.9.113。实验通过各自版本的数据集 MCP 运行。完全退出测试实例并重启后，三项均返回 0.9.115。开发桌面退出仍报服务树未关闭，检查进程组时仅见状态 Z 的 esbuild 和 Python 进程。升级前后与重启后的 9 个专家模板、17 项已安装技能和 4 个 MCP 工具清单一致。这里只核对清单。模型临时转发器已关闭，重启日志中的模型连接报错未计入模型验收。重启后再次从桌面入口下载 v31，历史摘要和六个附件均一致。完整包的生成时间等元数据可变。
+
+五次实际下载均通过原版 [SD 导入库](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/packages/research-package/src/index.ts) 的缓冲及流式路径。proof/import.txt 和 results.json 保存现场核对结果，另见 *Transfer.json。完整包含原会话历史，未公开。运行 import.mts 另需原版源码和现场档案。公开材料提供 v29、v30、v31 各六个附件，以及模型请求时间、状态与用量，不含密钥。
+
+解压验收材料后运行 `sha256sum -c SHA256SUMS`。使用 Python 3.12、numpy 2.2.6、scipy 1.15.3 和 scikit-learn 1.6.1 运行 `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python3 proof/check.py` 和 `python3 proof/check_books.py`。前者独立汇总六种分类器的投票，后者独立计算基线、词频及到各类中心的距离，均未导入插件或执行生成源码。另有 283 项单元测试、归档及回放检查。
+
+本轮验证覆盖桌面本地工作区。资源目录限 4 MiB，单个资源限 1 MiB。分块内容压缩后最多 3,120,000 字节，文件读取与各格式仍受各自上限限制。尚未覆盖原版 Desktop 的导入交互、macOS 发行包、其他程序任务模式及全部页面。用户端的同名 MCP 热更新仍受宿主限制。
+
 # ScienceDiscovery 0.9.113 数据集基线接续
 
 安装包 SHA-256 为 `a7f7d71f907b398cb9b5dbffa822aa60b2441b1afc22c79dea3127df8a69ce28`。对照 [原版 Evolve 从已有版本继续探索](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/evolve.md#L33) 和 [分片实现](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/api/src/evolution/dataset.ts)。本轮在 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版操作，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14。沿用 0.9.112 测试会话和隔离计算环境，未改动宿主。入口和操作证据均来自实际 WorkSwarm 桌面，原版同一步骤的桌面交互还未逐项核对。

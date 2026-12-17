@@ -302,8 +302,27 @@ async def preview_roots(ops):
     return root, task
 
 
-async def document(ops, name):
-    """Resolve document names using only host-authorized, session-relative reads."""
+async def large_document(ops, path, sid, expected_root):
+    """Only for the reader, after a too_large response for the same listed file."""
+    if not sid or (await listed_entries(ops, {"selected": path})).get("selected") != path:
+        return None
+    root, task = await preview_roots(ops)
+    if root != expected_root or not (root or task) or (task and not path.startswith(("work/", "outputs/"))):
+        return None
+    if ops.session_context.session_id != sid:
+        return None
+    try:
+        item = await asyncio.to_thread(structures.selected_text, root or task, path, DOCS)
+    except (OSError, ValueError):
+        return None
+    if ops.session_context.session_id != sid or (root, task) != await preview_roots(ops):
+        return None
+    return item if ops.session_context.session_id == sid else None
+
+
+async def document(ops, name, *, viewer=False):
+    """Resolve session-relative documents. Only explicit previews can load large local files."""
+    sid = getattr(getattr(ops, "session_context", None), "session_id", None)
     absolute = Path(name).is_absolute()
     if absolute:
         root, task = await preview_roots(ops)
@@ -323,7 +342,17 @@ async def document(ops, name):
         reply = await ops.session.read_file(path=candidate)
         if reply.get("status") == "missing":
             continue
-        data = await programs.workspace_bytes(ops, candidate, 4_000_000, reply=reply)
+        if viewer and reply.get("status") == "too_large":
+            item = await large_document(ops, candidate, sid, root)
+            if not item:
+                raise programs.ExperimentError(
+                    "文件超过宿主文本预览的 1 MiB 限制。请确认文件在本会话目录中且不超过 4 MB，或选择本地文件。"
+                )
+            data = item["content"].encode("utf-8")
+            mime = item["mimeType"]
+        else:
+            data = await programs.workspace_bytes(ops, candidate, 4_000_000, reply=reply)
+            mime = reply["file"].get("mimeType") or ""
         if not data:
             raise programs.ExperimentError("文件为空，请检查是否已经写入完成。")
         if selected and selected[1] != data:
@@ -331,7 +360,7 @@ async def document(ops, name):
                 "有多份不同的同名文件，请指定 work/ 或 outputs/ 下的路径。"
             )
         if not selected:
-            selected = (candidate, data, reply["file"].get("mimeType") or "")
+            selected = (candidate, data, mime)
     if not selected:
         raise programs.ExperimentError("当前工作区找不到该文件，请核对文件路径。")
     path, data, mime = selected
@@ -344,7 +373,7 @@ async def resolve(ops, name):
     try:
         name = reference_name(name)
         if PurePosixPath(name).suffix.lower() in DOCS:
-            return await document(ops, name), None
+            return await document(ops, name, viewer=True), None
         if structures.supported(name):
             root, task = await preview_roots(ops)
             base = root or task or await workspace(ops)

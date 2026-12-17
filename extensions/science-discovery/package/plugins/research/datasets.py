@@ -129,5 +129,19 @@ def measure(d, code, text, slots, stop):
         if stop and stop():
             raise InterruptedError
         if not result.ok or not math.isfinite(result.values.get(d["metric"], math.nan)):
+            # Use the same gate as the runner. Do not copy raw stderr or a row
+            # from an untrusted program into the UI.
+            from .sciencediscovery_evolve.vendor.puct.program import validate_source
+            valid, reason = validate_source(code)
+            if not valid:
+                if reason == "name 'open' is not allowed":
+                    raise ExperimentError(
+                        "数据集程序不允许直接调用 open()。请用 pandas.read_csv 读取传入的训练表和测试表，修改后重新提交清单。"
+                    )
+                if reason == "missing train_and_predict function":
+                    raise ExperimentError("数据集程序缺少 train_and_predict(train_path, test_path) 函数。")
+                if reason.startswith("SyntaxError:"):
+                    raise ExperimentError("数据集程序存在 Python 语法错误，请检查代码后重新提交。")
+                raise ExperimentError("数据集程序未通过执行前检查。请核对导入模块、顶层语句和允许的函数。")
             raise ExperimentError("数据集预测失败。请检查 train_and_predict 接口、依赖、预测数量和数值。")
         return result.values[d["metric"]]

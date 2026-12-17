@@ -1,6 +1,9 @@
 """SD IdeaTree top-down layout, rendered as an inert, host-served diagram."""
 
 import asyncio
+from base64 import b64encode
+import gzip
+from hashlib import sha256
 from html import escape
 import unicodedata
 from jiuwenswarm.extensions_v2.webui.resources import complete_before_cancel
@@ -133,17 +136,23 @@ async def reader(ops, file):
     )
     if len(payload.encode()) > 12_000_000:
         raise ValueError("编码后预览超过 12 MB，请下载后在阅读器打开。")
+    parts = {}
+    if len(payload.encode()) >= 990_000:
+        compressed = await asyncio.to_thread(gzip.compress, payload.encode(), compresslevel=5)
+        scripts, parts = fragmented(compressed, reader=(mol, js))
+        payload = ""
+    else:
+        scripts = f'<script src="{escape(mol)}"></script><script src="{escape(js)}"></script>'
     contents = f"""<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="{escape(css)}"></head>
-<body><div id="root"></div><script type="application/json" id="data" data-mol-js="{escape(inspect_js)}" data-mol-css="{escape(inspect_css)}">{payload}</script><script src="{escape(mol)}"></script><script src="{escape(js)}"></script></body></html>"""
-    return await publish_html(ops, contents)
+<body><div id="root"></div><script type="application/json" id="data" data-mol-js="{escape(inspect_js)}" data-mol-css="{escape(inspect_css)}">{payload}</script>{scripts}</body></html>"""
+    return await publish_html(ops, contents, parts)
 
 
 async def export_page(ops, state, token):
     from . import evidence
-    from base64 import b64encode
 
     number = state.get("export_version")
     extra = ""
@@ -175,18 +184,18 @@ async def export_page(ops, state, token):
         len((branch.get("research") or {}).get("nodes", []))
         for branch in state["branches"]
     )
-    payload = b64encode(raw).decode("ascii")
-    link = (
-        f'<a href="data:application/gzip;base64,{payload}" download="ScienceDiscovery.sdresearch">下载 .sdresearch</a>'
-        if len(payload) < 990000
-        else "<p>研究包超出宿主的单文件限制，请先单独保存所需版本。</p>"
-    )
+    parts = {}
+    if len(raw) < 742_500:
+        payload = b64encode(raw).decode("ascii")
+        link = f'<a href="data:application/gzip;base64,{payload}" download="ScienceDiscovery.sdresearch">下载 .sdresearch</a>'
+    else:
+        link, parts = fragmented(raw)
     disclosure = ("附有所选实验的项目基线和评估器，未附加其他项目文件或完整会话。"
                   if materials and state.get("export_project") else "未附加完整会话和项目原文件。")
     if materials and materials[1].get("mode") == "dataset_metric":
         disclosure = "此包包含原始数据集，不含完整会话。"
     html = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
     <meta name="referrer" content="no-referrer">
     <style>body{{color-scheme:light dark;color:CanvasText;background:Canvas;font:14px/1.7 system-ui;margin:32px auto;width:86%;max-width:530px}}
     h2{{font-size:21px;margin:6px 0}}small{{color:#6480ac}}p{{opacity:.76}}
@@ -195,20 +204,45 @@ async def export_page(ops, state, token):
     <div>{len(state["branches"])} 个分支　·　{nodes} 个研究树节点　·　{len(state.get("versions", []))} 个版本　·　{len(raw) / 1024:.1f} KB</div>
     <p>包含本会话的研究树、证据、演化记录、成果正文及溯源。可能包含敏感内容，分享前请检查。{disclosure}</p>
     {extra}{link}</html>"""
-    return await publish_html(ops, html)
+    return await publish_html(ops, html, parts)
 
 
-async def publish_html(ops, contents):
+def fragmented(raw, reader=None):
+    """Use one capability directory per document. Only Base64 enters the part scripts."""
+    if len(raw) > 3_120_000:
+        hint = "请在阅读器打开本地文件。" if reader else "请改用普通导出并单独保存原始数据。"
+        return "<p>内容超过宿主单个资源目录的 4 MiB 限制。" + hint + "</p>", {}
+    files = {}
+    scripts = []
+    for pos in range(0, len(raw), 720_000):
+        name = f"part-{len(files)}.js"
+        data = b64encode(raw[pos:pos + 720_000]).decode("ascii")
+        files[name] = f'document.getElementById("sd-parts").append("{data}");'
+        scripts.append(f'<script src="{name}"></script>')
+    viewer = (f' data-mol="{escape(reader[0])}" data-reader="{escape(reader[1])}"'
+              if reader else "")
+    prefix = (f'<p role="status" id="sd-load">正在校验文件…</p>'
+              f'<script type="application/json" id="sd-parts" data-sha="{sha256(raw).hexdigest()}"'
+              f' data-bytes="{len(raw)}"{viewer}></script>')
+    from pathlib import Path
+    files["assemble.js"] = (Path(__file__).parent / "assets" / "assemble.js").read_text(encoding="utf-8")
+    return prefix + "".join(scripts) + '<script src="assemble.js"></script>', files
+
+
+def _write_page(path, contents, parts):
+    files = {"index.html": contents, **(parts or {})}
+    sizes = [len(text.encode()) for text in files.values()]
+    if max(sizes) > 1024**2 or sum(sizes) > 4 * 1024**2:
+        raise ValueError("超过宿主界面资源限制。")
+    for name, text in files.items():
+        (path / name).write_bytes(text.encode())
+
+
+async def publish_html(ops, contents, parts=None):
     directory = await ops.ui.create_resource_dir()
     try:
         async with directory:
-            await complete_before_cancel(
-                asyncio.to_thread(
-                    (directory.path / "index.html").write_text,
-                    contents,
-                    encoding="utf-8",
-                )
-            )
+            await complete_before_cancel(asyncio.to_thread(_write_page, directory.path, contents, parts))
         return await ops.ui.asset_url(
             "index.html", resource_id=directory.resource_id
         ), directory.resource_id

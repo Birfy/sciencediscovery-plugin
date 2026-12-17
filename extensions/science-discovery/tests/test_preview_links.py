@@ -82,3 +82,47 @@ class PreviewLinks(unittest.IsolatedAsyncioTestCase):
             "work/check.csv",
         ])
         self.assertEqual(results, ["work/check.csv"])
+
+    async def test_too_large_uses_only_explicit_listed_preview(self):
+        self.ops.session.root.return_value = str(self.root)
+        self.ops.session.read_file.return_value = {"status":"too_large", "file":None}
+        data = "雪" * 355000
+        target = self.root / "work/check.csv"
+        target.write_text(data)
+        with self.assertRaisesRegex(files.programs.ExperimentError, "1 MiB"):
+            await files.document(self.ops, "work/check.csv")
+        self.ops.session.files.assert_not_awaited()
+        item, err = await files.resolve(self.ops, "work/check.csv")
+        self.assertIsNone(err)
+        self.assertEqual(item["content"], data)
+        target.write_bytes(b"A"*4000001)
+        self.assertIsNone(await files.read(self.ops, "work/check.csv"))
+
+    async def test_no_fallback_on_forbidden_unlisted_or_link(self):
+        self.ops.session.root.return_value = str(self.root)
+        for status in ("missing","forbidden","unavailable","error"):
+            self.ops.session.read_file.return_value = {"status":status, "file":None}
+            self.assertIsNone(await files.read(self.ops, "work/check.csv"))
+        self.ops.session.files.assert_not_awaited()
+        self.ops.session.read_file.return_value = {"status":"too_large", "file":None}
+        tree = self.list_files(expanded_paths=["work"])
+        self.ops.session.files.side_effect = None
+        self.ops.session.files.return_value = dict(status="ready",treeData=[])
+        self.assertIsNone(await files.read(self.ops, "work/check.csv"))
+        self.ops.session.files.return_value = tree
+        target = self.root / "work/check.csv"
+        target.unlink()
+        target.symlink_to(self.root/"outputs/check.csv")
+        self.assertIsNone(await files.read(self.ops, "work/check.csv"))
+        target.unlink()
+        target.hardlink_to(self.root/"outputs/check.csv")
+        self.assertIsNone(await files.read(self.ops, "work/check.csv"))
+
+    async def test_large_preview_stale_session_is_rejected(self):
+        self.ops.session.root.return_value = str(self.root)
+        self.ops.session.read_file.return_value = {"status":"too_large", "file":None}
+        def change(**kwargs):
+            self.ops.session_context.session_id = "another"
+            return self.list_files(**kwargs)
+        self.ops.session.files.side_effect = change
+        self.assertIsNone(await files.read(self.ops, "work/check.csv"))
