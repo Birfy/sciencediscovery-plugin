@@ -1,3 +1,21 @@
+# ScienceDiscovery 0.9.91 多层引用与导入验收
+
+在 Debian 13、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式中，从 0.9.88 经 0.9.89、0.9.90 升至 0.9.91。三次均从「扩展 → 我的扩展 → 创建 → 上传文件创建」安装系统插件并重启，未修改宿主。安装包 SHA-256 为 `ee73c7ef42978e7f4d2537524295271ccec8386e076fb853b0ef9f9b42f99874`。
+
+参照[原版 Desktop 对嵌套卡片的 Esc 行为定义](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/scientific-memory.spec.ts#L554)。原版用例用了模拟数据，仅用于确定预期。本轮在实际安装的 WorkSwarm 上读取上轮由模型生成、已撤回首条证据的会话及当时导出的 0.9.88 研究包。没有重新生成报告或发起新的模型请求。
+
+| 操作 | 实测 | 验收包内证据 |
+|---|---|---|
+| 在 0.9.88 打开 v12 的第三份输入，再从本地导入同一个研究包 | v11 内层标签只有文字，导入后连 v12 标签也不可点击。中间两版可逐层查看，但返回时键盘焦点丢失 | before.png、import-before.png、proof/beta.json、proof/mid90.json |
+| 上传 0.9.91、校验安装文件、查询服务、完全退出重启、再查询 | 235 个文件通过核对，宿主启用了两个成员。热升级后宿主 MCP 仍报 0.9.90，插件已识别。重启后 PUCT、OpenEvolve、研究树均返回 0.9.91 就绪。40 项科研数据工具中沿用宿主 publicpapers 的 34 项，补 6 项。另有 7 个研究服务工具、5 个文献工具。17 项技能和 9 份专家模板记录一致，含未安装草稿 | upgrade.png、installed.txt、versions.txt、proof/boot.txt、proof/resources.json、proof/hot.json、proof/reboot.json |
+| 回到原会话，点「成果 → v12 → SD 阅读器 → artifact3」，在 v11 打开 evidence1，Esc 后打开 artifact2，再逐层 Esc | v11 内有 9 个可操作引用。题录为 PubMed 43184710，第二份输入为 v9「记录完毕」。v9 与 v11 的溯源摘要与导出正文对应。焦点分别回到 evidence1、artifact2、artifact3。返回 v12 查看同名 evidence1，指向 arXiv 2002.00741v1 | live- 系列截图、proof/live.json |
+| 打开本地文件，导入原研究包，选 research/version-0012.md，重复上述动作。滚动 v11 后用 Enter 打开文献，再按 Esc | 两次路径、来源及摘要一致。顶层对话框关闭，底层仍停在 309 像素且焦点正确。12 版正文哈希与升级前一致 | archive- 系列截图、proof/archive.json、scrolled.png、back-scroll.png、proof/scroll.json、proof/old.json、proof/new.json |
+| 改动副本中 v12 的一个字节并保留旧校验值。重新打开正确的包、单独打开 v12.md 和 1UBQ.pdb | 损坏副本报校验失败，保留上次有效预览。重新导入正常包可继续操作。单独的 Markdown 无绑定，不会套用之前的题录。PDB 显示 660 个原子 | damaged.png、reopened.png、unbound.png、pdb.png |
+
+解压验收包，执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本检查宿主清单、12 版哈希、两条操作记录、焦点和滚动位置，并独立计算三份正文的摘要。proof/export.json、v9/v11/v12 正文和 host-tools.txt 取自上次验收，未附完整工作区。224 项自动化测试通过。独立阅读器测试与离线实验回放仅用于回归。
+
+范围限于插件生成的含版本历史和引用快照的研究包，导入为只读。实时阅读器对额外的多层引用数据设有约 5 MB 的上限。缺失的旧资料不能补造。尚未完成卡片内直接删除、宿主内可写导入、跨平台和完整流程验收。服务就绪不代表本版已重跑真实模型实验。升级后请彻底退出 WorkSwarm 再启动。
+
 # ScienceDiscovery 0.9.88 报告引用与输入版本核验
 
 在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 开发环境个人模式中，从 0.9.86 经中间构建 0.9.87 升到 0.9.88。两次都用「扩展 → 我的扩展 → 创建 → 上传文件创建」，完成后完全退出并重启。安装包 SHA-256 为 `6ef19666ec45d6f088cc7aa0c4b84af5b80ee486331f2fcc24d0e37f555dee40`。未修改宿主。使用[原版 Desktop 的 Markdown 引用解析与按钮](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/app/memory-chips.ts)，从插件保存的报告版本取证据和输入。参照[原版报告与科学记忆测试](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/scientific-memory.spec.ts)，本次只在安装插件的 WorkSwarm 上实测。

@@ -64,3 +64,25 @@ class ReportRefs(unittest.TestCase):
         self.assertEqual(result["artifact1"]["excerpt"], "data")
         for diff in (dict(mode="off"), dict(ix=1), dict(job_kind="local"), dict(report_refs=None)):
             self.assertIn("error", report_refs.material({**turn, **diff}))
+
+    def test_packet_pins_each_reports_own_sources(self):
+        conversation.local(self.state, "撤回证据 1")
+        snapshot = report_refs.capture(self.state)
+        lab.save(self.state, "later", "later [artifact2]")
+        latest = self.state["versions"][-1]
+        latest.update(snapshot)
+        packet = report_refs.packet(self.state, latest)
+        self.assertEqual(set(packet["linked"]), {1, 2})
+        self.assertEqual(packet["references"][0]["text"], "42 · A paper")
+        self.assertEqual(packet["linked"][2]["references"][0]["text"], "record")
+        self.report["text"] = "changed"
+        packet = report_refs.packet(self.state, latest)
+        self.assertEqual(set(packet["linked"]), {1})
+        self.assertIn("error", packet["references"][-1])
+
+    def test_packet_never_traverses_wrong_branch_or_forward_edges(self):
+        self.report["inputs"].append(dict(id=2, sha=self.report["sha"]))
+        self.state["versions"][0]["branch"] = 1
+        packet = report_refs.packet(self.state, self.report)
+        self.assertFalse(packet["linked"])
+        self.assertTrue(all("error" in row for row in packet["references"][-2:]))

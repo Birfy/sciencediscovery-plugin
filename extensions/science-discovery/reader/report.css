@@ -22,3 +22,12 @@
 .sd-paper .sd-url{color:#145dcc;user-select:all;margin:0}
 .sd-hash{margin-top:16px;padding:10px 12px;border-radius:8px;background:#f6f7fa}
 .sd-hash code{display:block;font:12px/1.6 monospace;user-select:all}
+.sd-detail + .sd-detail::backdrop{background:#121c3033}
+.sd-ref-body .sd-refs{margin-top:16px;padding-top:10px}
+.sd-ref-body .sd-refs button{padding:7px 8px;font:inherit;color:#192437}
+.sd-ref-body .sd-refs button:hover{background:#f3f6fb}
+.sd-ref-body .graph-chip{color:#1855ba;background:#f0f5ff;border:1px solid #d5e4ff}
+.sd-ref-body .graph-chip:hover{background:#dceaff}
+.sd-detail>.sd-heading,.sd-detail>h2,.sd-detail>.sd-tabs{flex-shrink:0}
+.sd-detail>h2{scrollbar-width:thin}
+.sd-detail .graph-chip:focus-visible,.sd-refs button:focus-visible,.graph-chip:focus-visible{outline:2px solid #1c65cd;outline-offset:2px}

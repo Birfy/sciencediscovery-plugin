@@ -1,33 +1,69 @@
-import {useEffect, useRef, useState} from "react";
+import {useCallback, useLayoutEffect, useId, useRef, useState} from "react";
 import {DocumentPreview} from "./views/DocumentPreview";
 import "./report.css";
 
-type Reference = {
+export type Reference = {
   kind:"evidence"|"artifact"; label:string; id:string; sha:string; text?:string;
   claims?:string[]; version?:number; error?:string; filename?:string; time?:string;
   origin?:string; path?:string[];
   paper?:{title:string; authors?:string[]; year?:string; identifier:string; source:string; url?:string; doi?:string};
 };
-type Snapshot = {references:Reference[]; version:number; inline:boolean};
+export type Snapshot = {references:Reference[]; version:number; inline:boolean;
+  limited?:boolean; linked?:Record<number,Snapshot>};
+type Layer = {item:Reference; version:number};
+type Open = (ref:Reference, version:number)=>void;
 
-function Details({item, version, close}:{item:Reference;version:number;close:()=>void}) {
+function Body({slot,snapshot,open}:{slot:any;snapshot:Snapshot;open:Open}) {
+  const refs=snapshot.references;
+  // A new handler makes the upstream Markdown renderer remount every chip.
+  // Stable handlers preserve the original focus target behind a dialog.
+  const choose=useCallback((ref:Reference)=>open(ref,snapshot.version),[open,snapshot.version]);
+  return <>
+    <DocumentPreview slot={{...slot,references:snapshot.inline?refs:[]}} expanded={true}
+      onExpand={()=>{}} onReferenceClick={choose}/>
+    <section className="sd-refs">
+      <strong>引用与输入</strong><small>　v{snapshot.version} 保存时的记录</small>
+      {snapshot.limited && <p>部分上游引用超出预览容量，可从成果列表单独打开。</p>}
+      {refs.map(ref=><button type="button" key={ref.label} onClick={()=>choose(ref)}>
+        <span>{ref.kind==="evidence"?"证据 "+ref.label.slice(8):"输入 v"+ref.version}</span>
+        <span>{ref.paper?.title || ref.filename || ref.error || ref.text}</span>
+        <span aria-hidden>›</span>
+      </button>)}
+    </section>
+  </>
+}
+
+function Details({item,version,close,nested,open}:Layer & {close:()=>void;nested?:Snapshot;open:Open}) {
+  const title=useId();
+  function dismiss() {
+    box.current?.close();
+    close();
+  }
+  const slot={label:item.filename,path:item.filename,loading:false,content:item.text};
   const box=useRef<HTMLDialogElement>(null);
   const [trace,setTrace]=useState(false);
   const paper=item.paper;
   const evidence=item.kind==="evidence";
-  useEffect(()=>{
+  useLayoutEffect(()=>{
     const dialog=box.current!;
+    const trigger=document.activeElement;
     dialog.showModal();
-    return ()=>dialog.close();
+    return ()=>{
+      // Close before React detaches the dialog, while the parent is still mounted.
+      dialog.close();
+      if(trigger instanceof HTMLButtonElement && trigger.isConnected) {
+        trigger.focus({preventScroll:true});
+      }
+    };
   },[]);
-  return <dialog className="sd-detail" ref={box} aria-labelledby="ref-title"
-    onCancel={e=>{e.preventDefault();close()}}>
+  return <dialog className="sd-detail" ref={box} aria-labelledby={title}
+    onCancel={e=>{e.preventDefault();e.stopPropagation();dismiss()}}>
     <div className="sd-heading">
       <span>{evidence?"证据":"输入成果"}</span>
       <small>报告 v{version}　/　{item.label}</small>
-      <button type="button" onClick={close} aria-label="关闭引用">×</button>
+      <button type="button" onClick={dismiss} aria-label="关闭引用">×</button>
     </div>
-    <h2 id="ref-title">{evidence ? paper?.title || item.text : "v"+item.version+" · "+(item.filename||"输入版本")}</h2>
+    <h2 id={title}>{evidence ? paper?.title || item.text : "v"+item.version+" · "+(item.filename||"输入版本")}</h2>
     <div className="sd-tabs">
       <button aria-pressed={!trace} onClick={()=>setTrace(false)}>预览</button>
       <button aria-pressed={trace} onClick={()=>setTrace(true)}>溯源</button>
@@ -38,12 +74,12 @@ function Details({item, version, close}:{item:Reference;version:number;close:()=
           <small>{paper?"已收录题录 · 请核对原文":"分支笔记 · 保存时的内容"}</small>
           {item.claims?.map((t,i)=><blockquote key={i}>用户标注的原句　{t}</blockquote>)}
         </> : item.error ? <p role="alert">{item.error}</p> :
-          <DocumentPreview slot={{label:item.filename,path:item.filename,loading:false,content:item.text}}
-            expanded={true} onExpand={()=>{}}/>
+          nested ? <Body slot={slot} snapshot={nested} open={open}/> :
+          /\.html?$/i.test(item.filename||"") ? <pre>{item.text}</pre> :
+          <DocumentPreview slot={slot} expanded={true} onExpand={()=>{}}/>
       : <>
         {paper ? <section className="sd-paper">
           <small>文献　·　{paper.source}　{paper.year}</small>
-          <strong>{paper.title}</strong>
           {paper.authors?.length>0 && <p>{paper.authors.join(" · ")}</p>}
           <div>{paper.identifier}</div>
           {paper.doi && <div>DOI　{paper.doi}</div>}
@@ -61,19 +97,17 @@ function Details({item, version, close}:{item:Reference;version:number;close:()=
 }
 
 export function Report({slot,snapshot}:{slot:any;snapshot:Snapshot}) {
-  const [selected,select]=useState<Reference|null>(null);
-  const refs=snapshot.references;
+  const [stack,setStack]=useState<Layer[]>([]);
+  const open=useCallback((item:Reference,version:number)=>{
+    setStack(previous=>[...previous,{item,version}]);
+  },[]);
   return <>
-    <DocumentPreview slot={{...slot,references:snapshot.inline?refs:[]}} expanded={true}
-      onExpand={()=>{}} onReferenceClick={select}/>
-    <section className="sd-refs">
-      <strong>引用与输入</strong><small>　v{snapshot.version} 保存时的记录</small>
-      {refs.map(ref=><button type="button" key={ref.label} onClick={()=>select(ref)}>
-        <span>{ref.kind==="evidence"?"证据 "+ref.label.slice(8):"输入 v"+ref.version}</span>
-        <span>{ref.paper?.title || ref.filename || ref.error || ref.text}</span>
-        <span aria-hidden>›</span>
-      </button>)}
-    </section>
-    {selected && <Details item={selected} version={snapshot.version} close={()=>select(null)}/>}
+    <Body slot={slot} snapshot={snapshot} open={open}/>
+    {stack.map(({item,version},depth)=>
+      <Details key={depth} item={item} version={version}
+        nested={item.version && item.version<version && !item.error
+          ? snapshot.linked?.[item.version] : undefined}
+        open={open} close={()=>setStack(previous=>previous.slice(0,depth))}/>
+    )}
   </>
 }

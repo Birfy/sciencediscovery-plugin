@@ -2900,7 +2900,7 @@ class Research:
                     from . import report_refs
 
                     file = {
-                        "report": report_refs.reader(state, v),
+                        "report": report_refs.packet(state, v),
                         "name": v.get("file") or f"成果-v{ref}.md",
                         "content": v["text"],
                     }
