@@ -1,3 +1,22 @@
+# ScienceDiscovery 0.9.88 报告引用与输入版本核验
+
+在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 开发环境个人模式中，从 0.9.86 经中间构建 0.9.87 升到 0.9.88。两次都用「扩展 → 我的扩展 → 创建 → 上传文件创建」，完成后完全退出并重启。安装包 SHA-256 为 `6ef19666ec45d6f088cc7aa0c4b84af5b80ee486331f2fcc24d0e37f555dee40`。未修改宿主。使用[原版 Desktop 的 Markdown 引用解析与按钮](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/app/memory-chips.ts)，从插件保存的报告版本取证据和输入。参照[原版报告与科学记忆测试](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/scientific-memory.spec.ts)，本次只在安装插件的 WorkSwarm 上实测。
+
+| 操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 在上一轮接续的副本里用 deepseek-flash 写报告，要求不使用工具 | 0.9.87 能列出快照，但模型没有拿到足够资料。v10 未能核对题录，代码格式的示例标签不产生引用按钮。随后查看成果还触发了模型调用，手动中止 | failed87.png、proof/intermediate.txt、proof/pre88.json |
+| 安装 0.9.88，再询问同一问题，允许读取保存的资料，禁止联网检索、执行代码和生成文件。未指定工具名 | 模型自行调用 get_report_sources 一次，v11 保留 PubMed 43184710 题名、地点与题录限制，确认 v9 只有「记录完毕」。工具只返回该报告分支冻结的资料 | received.png、selected.png、proof/report.json、proof/host-tools.txt |
+| 成果 v11 → 正文 → SD 阅读器，点击 evidence1 与 artifact2，分别切换预览、溯源，用 Esc 和关闭按钮退出 | 正文有 9 个可点的标签。证据卡显示 PubMed 题录，输入卡打开 v9，SHA-256 与原始版本一致 | report.png、evidence1.png、evidence1Source.png、artifact2.png、artifact2Source.png、proof/clicked.json |
+| 主对话发送「撤回证据 1」「查看成果 v11」，重新打开两个标签 | 当前证据从 2 条变为 1 条。两次操作没有增加模型请求和成果版本。打开旧报告所得的卡片文本逐项一致 | withdrawn.png、located.png、after 系列截图、proof/withdrawn.json、proof/located.json、proof/afterclicked.json |
+| 再写简短核查报告，对照当前第一条和 v11 的引用 | 模型再次调用资料工具，v12 中 evidence1 指向剩余的 arXiv 2002.00741v1。artifact3 打开 v11，哈希匹配。相同标签在两份报告上分别定位到各自的来源 | latest 系列截图、proof/latestclicked.json、proof/done.json |
+| 通过界面「导出研究包」实际下载 | 检查清单与所有工作区对象的 SHA-256，28 个对象、12 个版本。前 10 版未改写，v11 和 v12 引用及输入各自保留 | export88.png、proof/export.json、proof/v9.md、proof/v11.md、proof/v12.md |
+
+解压验收包，执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本独立计算三份导出正文和证据的 SHA-256，交叉核对桌面读数、引用绑定、版本及宿主清单。模型请求日志只含摘要、状态与计数。1–11 为中间版本，12–18 为 0.9.88，含宿主辅助请求。撤回和定位前后均为 15 次。研究包仅摘录上述核验文件，未附加完整会话。222 项自动化测试通过。离线执行包和回放测试单独列出。
+
+安装内容核对 235 个文件。热升级后宿主 MCP 仍在 0.9.87，完全退出重启后 PUCT、OpenEvolve、研究树均返回 0.9.88 就绪。升级前后宿主 17 项技能、9 个专家模板和 4 个 MCP 服务的 52 个不同名工具清单一致。get_report_sources 是科研会话的只读 Agent 工具，无需另配 MCP。
+
+仍有限制。引用卡目前在「SD 阅读器」内打开，主消息正文由宿主渲染。禁用所有工具且宿主未附带资料时，模型仍可能看不到旧材料。题录只展示已有元数据，未保存的摘要、全文不会自动补齐。撤回由主对话执行，不会擦除已保存的历史记录。尚未覆盖原版的多层卡片、从卡片删除和远端图谱重试、导入研究包后恢复交互标签、全量跨平台与实验回归。升级前请从成果页另行导出重要研究，勿先卸载。
+
 # ScienceDiscovery 0.9.86 研究进度、证据图谱与项目隔离
 
 在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 开发环境个人模式中，使用「扩展 → 我的扩展 → 创建 → 上传文件创建」从 0.9.85 覆盖安装。安装包 SHA-256 为 `ca1de0708899098f5d4c924d5287c4055b9242d16d66bbaf97c04d8335a9bef0`。没有修改宿主。使用上一轮真实模型及文献服务生成的九版成果和两条手选题录。本轮接续指令直接由扩展执行，没有发起新模型请求。

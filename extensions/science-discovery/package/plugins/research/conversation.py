@@ -234,6 +234,9 @@ def prepare(s, q, skills):
 def facts(s):
     b = current(s)
     data = {"citations": accepted(s), "phase": PHASE.get(s["mode"])}
+    if s["mode"] == "report":
+        from . import report_refs
+        data["references"] = report_refs.labels(report_refs.capture(s))
     r = b.get("research")
     if r:
         n = r["nodes"][b.get("focus", 0)]
@@ -320,6 +323,15 @@ def local(s, q):
     b = current(s)
     if q.startswith(("标注依据", "撤回标注")):
         return cite(s, q)
+    remove = re.fullmatch(r"撤回证据\s*#?([1-9]|1[0-2])", q)
+    if remove:
+        index = int(remove[1]) - 1
+        if index >= len(b["notes"]):
+            return "当前分支没有这条证据，请核对编号。"
+        note = b["notes"].pop(index)
+        if note not in b["notes"]:
+            b.get("citations", {}).pop(note, None)
+        return f"已撤回当前分支证据 {index + 1}，历史版本保留原始引用。"
     if q in ("撤回证据", "撤回最后一条证据"):
         if not b["notes"]:
             return "当前分支没有证据。"

@@ -123,7 +123,8 @@ async def reader(ops, file):
 
     payload = (
         json.dumps(
-            {k: file.get(k) or "" for k in ("name", "content", "mimeType")},
+            dict({k: file.get(k) or "" for k in ("name", "content", "mimeType")},
+                 report=file.get("report")),
             ensure_ascii=False,
         )
         .replace("<", r"\u003c")

@@ -2897,7 +2897,10 @@ class Research:
             elif isinstance(ref, int):
                 v = next((x for x in state.get("versions", []) if x["id"] == ref), None)
                 if v:
+                    from . import report_refs
+
                     file = {
+                        "report": report_refs.reader(state, v),
                         "name": v.get("file") or f"成果-v{ref}.md",
                         "content": v["text"],
                     }
@@ -2920,6 +2923,8 @@ class Research:
                     Event(event.event_type, replace(req, root=body))
                 )
             fingerprint = lab.digest(file["name"] + "\n" + file["content"])
+            if file.get("report"):
+                fingerprint = lab.digest(fingerprint + json.dumps(file["report"], sort_keys=True))
             export = ref == "@export" and state.get("export_token")
             if export:
                 fingerprint = "export-" + export
@@ -3890,6 +3895,8 @@ class Research:
                 await recovery.put(ops, STATE, st, expected_version=snap.version)
                 await self.chat_refresh(ops, st)
                 return output
+            from . import report_refs
+
             st.pop("drop_token", None)
             stage, body = conversation.specify(q, skills)
             if (
@@ -4047,7 +4054,7 @@ class Research:
             if st["mode"] != "off":
                 # A reviewed design has a single source of truth. Do not have a
                 # second chat completion invent different files or test cases.
-                reply = None
+                reply = str(control) if job_kind == "local" and not special else None
                 if ed and d["kind"] == "program" and d.get("input") and not d.get("draft"):
                     # The manifest and the host-approved evaluator own the design.
                     # Never ask an agent to inspect or execute it before approval.
@@ -4084,7 +4091,8 @@ class Research:
                     turn=event.event_input.turn_id,
                     ix=st["active"],
                     mode=st["mode"],
-                    sources=st["branches"][st["active"]]["notes"],
+                    sources=list(st["branches"][st["active"]]["notes"]),
+                    report_refs=report_refs.capture(st) if st["mode"] == "report" else None,
                     mcp=st.get("mcp"),
                     query_sha=lab.digest(q) if q else None,
                     direct_lookup=lookup,
@@ -4374,6 +4382,8 @@ class Research:
                     mcp=data["mcp"],
                     query_sha=data["query_sha"],
                 )
+                if data.get("report_refs"):
+                    state["versions"][-1].update(data["report_refs"])
                 run = state["branches"][data["ix"]].get("run")
                 if (
                     data["mode"] == "evolve"
