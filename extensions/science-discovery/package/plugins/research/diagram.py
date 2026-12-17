@@ -110,6 +110,15 @@ async def reader(ops, file):
     js = await ops.ui.asset_url("reader.js")
     mol = await ops.ui.asset_url("3Dmol.js")
     css = await ops.ui.asset_url("reader.css")
+    from pathlib import Path
+
+    # Optional viewer failures must not break documents or the base 3D reader.
+    try:
+        parts = sorted((Path(__file__).parent / "assets").glob("molstar-*.js"))
+        inspect_js = " ".join([await ops.ui.asset_url(part.name) for part in parts])
+        inspect_css = await ops.ui.asset_url("molstar.css")
+    except (ValueError, OSError):
+        inspect_js = inspect_css = ""
     import json
 
     payload = (
@@ -127,7 +136,7 @@ async def reader(ops, file):
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer"><meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="{escape(css)}"></head>
-<body><div id="root"></div><script type="application/json" id="data">{payload}</script><script src="{escape(mol)}"></script><script src="{escape(js)}"></script></body></html>"""
+<body><div id="root"></div><script type="application/json" id="data" data-mol-js="{escape(inspect_js)}" data-mol-css="{escape(inspect_css)}">{payload}</script><script src="{escape(mol)}"></script><script src="{escape(js)}"></script></body></html>"""
     return await publish_html(ops, contents)
 
 

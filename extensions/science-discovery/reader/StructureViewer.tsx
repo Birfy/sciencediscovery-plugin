@@ -1,3 +1,4 @@
+import {InspectStructure} from "./InspectStructure";
 import {canvasStructure} from "./CanvasStructure";
 import {useEffect,useRef,useState} from "react";
 export default function Geometry({content,format,name}){
@@ -96,6 +97,7 @@ export default function Geometry({content,format,name}){
   <div className="tools"><span ref={stats}/><select aria-label="显示方式" value={mode} onChange={e=>{choose(e.target.value);style(viewer.current,e.target.value)}} disabled={!!warn}>
   <option value="auto">自动</option>{!software && <option value="cartoon">丝带</option>}<option value="stick">球棍</option><option value="sphere">{software?"球体":"空间填充"}</option><option value="line">线框</option></select>
   <button onClick={()=>{viewer.current.zoomTo();viewer.current.render()}} disabled={!!warn}>居中</button>
+  {!software && !warn && <InspectStructure {...{name,content,format}}/>}
   <button type="button" ref={toggle} aria-expanded={expanded} disabled={!!warn}
     onClick={()=>{inspect(null);expand(!expanded)}}>{expanded?"退出放大":"放大查看"}</button></div>
   {warn?<p role="alert">{warn}</p>:null}

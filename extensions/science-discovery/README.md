@@ -4,7 +4,7 @@
 
 ## 查看结构
 
-主会话发送 `预览文件：outputs/1UBQ.pdb`（换成工作区里的实际路径），点击「用 SD 预览」。悬停查看原子坐标，拖动旋转，单击在阅读器内放大，Esc 返回。若要占满窗口，使用 WorkSwarm 面板右上角「放大」。无 WebGL 时自动使用兼容画布，无法显示丝带。可用 `python tests/check_reader.py ScienceDiscovery-0.9.55.zip /path/to/1UBQ.pdb` 在安装 Chromium 和 Python Playwright 的环境中复测兼容路径。
+主会话发送 `预览文件：outputs/1UBQ.pdb`（换成工作区里的实际路径），点击「用 SD 预览」。悬停查看原子坐标，拖动旋转，单击在阅读器内放大，Esc 返回。若要占满窗口，使用 WorkSwarm 面板右上角「放大」。有 WebGL 时点击「Mol*」按需加载离线结构分析组件。选中序列栏的两个残基后，用 Measurements → Add → Distance 测量两个选择区域的包围球中心距离。无 WebGL 时自动使用兼容画布，无法显示丝带或使用 Mol*。可用 `python tests/check_reader.py ScienceDiscovery-0.9.57.zip /path/to/1UBQ.pdb` 在安装 Chromium 和 Python Playwright 的环境中复测兼容路径。
 
 ## 计算实验、画布与恢复
 
@@ -23,7 +23,7 @@ WorkSwarm 0.2.11.beta1 停用插件或上传新版时可能清除旧会话的扩
 
 macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh`。请用同一系统账户，确认没有实验正在执行，并在两次运行脚本前都彻底退出 WorkSwarm。
 
-1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.55`，可能包含本机研究资料，请妥善保管。
+1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.57`，可能包含本机研究资料，请妥善保管。
 2. 打开 WorkSwarm，直接安装新版 ZIP，先别在原会话发消息。彻底退出 WorkSwarm。
 3. 运行 `bash sd-state.sh restore`，再重启 WorkSwarm，回到原会话查询实验状态。脚本只补回缺失的文件，已有同名记录会跳过，不合并或覆盖。
 
@@ -43,10 +43,10 @@ macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh
 python3 build.py
 ```
 
-生成的 `ScienceDiscovery-0.9.55.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
+生成的 `ScienceDiscovery-0.9.57.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
 
 ```text
-/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.55.zip"
+/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.57.zip"
 /extension query science.discovery.native
 ```
 
@@ -68,7 +68,7 @@ python3 build.py
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install mcp==1.30.0 fastapi==0.168.1 websockets==15.0.1
-.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.55.zip
+.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.57.zip
 ```
 
 完整测试还需 WorkSwarm 0.2.11.beta1 开发环境，确保当前 Python 可以导入该版本的 `jiuwenswarm`、`openjiuwen` 等依赖。测试使用模拟模型响应。项目程序运行需可用的隔离后端。
@@ -80,5 +80,5 @@ python -m unittest discover -s tests -p 'test_*.py'
 ## 维护
 
 - [科研插件](package/plugins/research/)包含实验、工具注册、工作区和 MCP 适配器。两个成员共用的 `setup_sd.py` 以科研成员为准，构建时同步到外观成员的归档条目。
-- [阅读器源码](reader/)基于 [ScienceDiscovery 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407) 的 Desktop 组件。若修改阅读器，先在该提交对应的上游检出目录安装锁定的 pnpm 依赖，再运行 `bash reader/build.sh /path/to/sciencediscovery` 并重新执行构建。仅将适配过的阅读器组件装入宿主面板。
-- 第三方声明见 [Reader-Licenses.md](package/Reader-Licenses.md)、[ScienceDiscovery](package/plugins/research/LICENSE-ScienceDiscovery.md)、[AgentDescent](package/plugins/research/LICENSE-agentdescent.md) 和 [3Dmol](package/plugins/research/LICENSE-3Dmol.md)。
+- [阅读器源码](reader/)基于 [ScienceDiscovery 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407) 的 Desktop 组件。若修改阅读器，先在该提交对应的上游检出目录安装锁定的 pnpm 依赖，在本目录运行 `npm ci --prefix reader --ignore-scripts`，再运行 `bash reader/build.sh /path/to/sciencediscovery` 并重新执行构建。仅将适配过的阅读器组件装入宿主面板。
+- 第三方声明见 [Reader-Licenses.md](package/Reader-Licenses.md)、[Molstar-Licenses.md](package/Molstar-Licenses.md)、[ScienceDiscovery](package/plugins/research/LICENSE-ScienceDiscovery.md)、[AgentDescent](package/plugins/research/LICENSE-agentdescent.md) 和 [3Dmol](package/plugins/research/LICENSE-3Dmol.md)。

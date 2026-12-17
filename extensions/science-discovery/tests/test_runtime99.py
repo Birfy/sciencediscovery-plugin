@@ -19,8 +19,12 @@ from package.plugins.research import (
 
 class Cases(unittest.IsolatedAsyncioTestCase):
     async def test_integrity(self):
-        with zipfile.ZipFile(base / "ScienceDiscovery-0.9.55.zip") as z:
+        with zipfile.ZipFile(base / "ScienceDiscovery-0.9.57.zip") as z:
             self.assertIsNone(z.testzip())
+            assets = [i for i in z.infolist() if i.filename.startswith("plugins/research/assets/")]
+            self.assertTrue(any("molstar-" in i.filename for i in assets))
+            for asset in assets:
+                self.assertLessEqual(asset.file_size, 1024 * 1024, asset.filename)
             self.assertEqual(
                 json.loads(z.read("manifest.json"))["package_type"], "extension"
             )

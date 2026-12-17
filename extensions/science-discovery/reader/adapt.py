@@ -43,3 +43,16 @@ model = root.parent.parent / "evolve/model.ts"
 source = model.read_text()
 assert "value.toFixed(4)" in source
 model.write_text(source.replace("value.toFixed(4)", "(value<1 && value>0.99999 ? '1−'+(1-value).toExponential(1) : String(+value.toPrecision(7)))", 1))
+
+# Use SD's full layout in a modal. No remote downloads, state server or
+# separate fullscreen controller inside the WorkSwarm extension iframe.
+viewer = root.parent/"StructureViewer.tsx"
+source = viewer.read_text()
+needle = "const spec = DefaultPluginUISpec();"
+assert source.count(needle) == 1
+viewer.write_text('import { PluginConfig } from "molstar/lib/mol-plugin/config.js";\n' +
+    source.replace(needle, needle + """
+        spec.components = { ...spec.components, remoteState: "none", disableDragOverlay: true,
+          controls: { ...spec.components?.controls, left: "none" } };
+        spec.config = [...(spec.config ?? []), [PluginConfig.Viewport.ShowExpand, false]];
+    """))

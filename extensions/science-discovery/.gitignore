@@ -9,3 +9,4 @@ data/
 node_modules/
 reader-meta.json
 .venv/
+molstar-meta.json
