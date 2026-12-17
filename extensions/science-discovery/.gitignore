@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+*.zip
+logs/
+data/
+.sciencediscovery-data/
+node_modules/
+reader-meta.json
+.venv/
+molstar-meta.json

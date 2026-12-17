@@ -1,0 +1,10 @@
+{
+  "objective": "按给定数列预测下一项，比较零增长基线与线性外推的平均绝对误差",
+  "mode": "custom_script",
+  "metric": "mae",
+  "direction": "minimize",
+  "range": [0, 20],
+  "baseline": "baseline.py",
+  "evaluator": "evaluate.py",
+  "candidates": ["linear.py"]
+}

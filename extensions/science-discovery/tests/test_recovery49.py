@@ -1,0 +1,135 @@
+import copy
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest.mock import patch, AsyncMock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from package.plugins.research import (
+    canvas, design, experiment, extension as ui, ideas, memory, programs, recovery,
+)
+from openjiuwen.core.extension.data.state_models import StateSnapshot
+
+
+def research():
+    node = dict(id="ROOT", parentId=None, kind="direction", hypothesis="</script>Q")
+    study = dict(id="a", round=1, nodes=[node], materials="{}", status="paused")
+    return dict(active=0, mode="tree", branches=[dict(name="Q", notes=[], research=study)])
+
+
+class Cases(unittest.IsolatedAsyncioTestCase):
+    async def test_host_missing_approval_and_scope(self):
+        snap = StateSnapshot(False)
+        async def put(ref, value, expected_version):
+            nonlocal snap
+            if expected_version != snap.version:
+                return NS(is_set=False)
+            snap = StateSnapshot(True, copy.deepcopy(value), snap.version + 1)
+            return NS(is_set=True)
+        ctx = NS(session_id="test", metadata={"user_id": "id"})
+        ops = NS(session_context=ctx, state=NS(get=AsyncMock(side_effect=lambda ref:snap),set=put))
+        state = research()
+        d = experiment.create(state,"优化文本")
+        d.update(status="running",step=4,auto=True,launch=True,request="request")
+        state.update(pending={"grant":True},versions=[dict(id=1)],outputs={"file":1})
+        with tempfile.TemporaryDirectory() as root, patch.object(recovery.setup_sd, "STATE_DIR", Path(root)):
+            await recovery.put(ops, ui.STATE, state, expected_version=0)
+            path = recovery.location(ops,ui.STATE)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            with self.assertRaises(RuntimeError):
+                await recovery.put(ops, ui.STATE, {}, expected_version=0)
+            self.assertEqual((await recovery.get(ops, ui.STATE)).value, state)
+            snap = StateSnapshot(False)
+            restored = (await recovery.get(ops, ui.STATE)).value
+            self.assertEqual(restored["design"]["id"], d["id"])
+            self.assertEqual(restored["design"]["status"],"failed")
+            self.assertEqual(restored["versions"],state["versions"])
+            self.assertFalse(restored["design"]["auto"])
+            self.assertNotIn("launch",restored["design"])
+            self.assertNotIn("pending",restored)
+            self.assertNotIn("outputs",restored)
+            ctx.session_id="elsewhere"
+            self.assertFalse((await recovery.get(ops,ui.STATE)).exists)
+            ctx.session_id="test"
+            ctx.metadata["user_id"]="other"
+            self.assertFalse((await recovery.get(ops,ui.STATE)).exists)
+            ctx.metadata["user_id"]="id"
+            snap=StateSnapshot(False,version=2)
+            self.assertFalse((await recovery.get(ops,ui.STATE)).exists)
+            path.write_bytes(path.read_bytes()+b'x')
+            with self.assertRaises(ValueError):
+                recovery.read(path)
+
+    async def test_auto_node_manual_review(self):
+        p = Path(__file__).resolve().parents[1]/"examples/project"
+        draft=dict(contract="predict(series)", baseline=(p/"baseline.py").read_text(),
+                   evaluator=(p/"evaluate.py").read_text(), metric="mae", bounds=[0,20],direction="minimize")
+        s=research()
+        with patch("package.plugins.research.assist.session_model",AsyncMock(return_value="test")), \
+             patch("package.plugins.research.assist.configured_model"), \
+             patch("package.plugins.research.runtime_client.model_answer",AsyncMock(return_value=dict(content=json.dumps(draft)))), \
+             patch("package.plugins.research.runtime_client.one", AsyncMock()) as probe:
+            self.assertTrue(await experiment.message(s, "自动验证节点 1", [], None))
+            probe.assert_not_awaited()
+        d=s["design"]
+        self.assertEqual(d["status"],"design")
+        self.assertFalse(d["auto"])
+        self.assertEqual(d["link"]["tree"],"a")
+        self.assertEqual(await programs.frozen(None,d),[draft["baseline"],draft["evaluator"]])
+        self.assertIn("核对基线",str(ui.checkpoint(d)))
+        self.assertTrue(ui.update(s,"draft_"+d["id"],None))
+        d.update(status="failed",step=4)
+        await experiment.message(s, "重试", [], None)
+        self.assertEqual(s["design"]["status"],"design")
+        self.assertNotEqual(d["id"],s["design"]["id"])
+        s["design"]["draft"]["baseline"]+="\nprint(0)"
+        with self.assertRaises(programs.ExperimentError):
+            await programs.frozen(None,s["design"])
+
+    def test_graph_and_canvas(self):
+        s=research()
+        self.assertTrue(ui.update(s,"tree_canvas",None))
+        self.assertNotIn("</script>Q",canvas.html(s["branches"][0]))
+        s["branches"][0]["notes"]=["shared"]
+        a=memory.project(s)
+        graph=memory.merge(a,[("s1","saved",a)])
+        self.assertEqual(len([n for n in graph["nodes"] if n["kind"]=="证据"]),1)
+        self.assertEqual(len([n for n in graph["nodes"] if n["kind"]=="问题"]),2)
+        self.assertIn(["s1/","s1/b0","研究问题"],graph["edges"])
+
+    def test_partial_does_not_change_live_record(self):
+        r=research()["branches"][0]["research"]
+        r.update(batch=["x"],calls=4,status="running")
+        copy=ideas.partial(r,3)
+        self.assertEqual((copy["calls"],copy["status"]),(7,"interrupted"))
+        self.assertEqual((r["calls"],r["status"]),(4,"running"))
+
+    def test_composer_preserves_draft_controls_without_anchor(self):
+        s = research()
+        d = experiment.create(s, "numeric")
+        d.update(kind="program", status="design", draft={"contract":"function"},
+                 metric="mae", direction="minimize", request="local")
+        self.assertNotIn("ed_yes_", str(ui.reply_main(s,"local")))
+        for key in ("local",None):
+            d["request"]=key
+            view = str(ui.composer_controls(s))
+            self.assertIn("核对基线和评估器", view)
+            self.assertIn("ed_yes_"+d["id"]+"_1",view)
+            self.assertIn("ed_stop_", view)
+
+    def test_ui_and_agent_context_share_only_verified_local_checkpoint(self):
+        ctx = NS(session_id="web_example", metadata={"user_id":""})
+        ops = NS(session_context=ctx)
+        path = recovery.location(ops, ui.STATE)
+        ctx.metadata={}
+        with patch("jiuwenswarm.server.runtime.session.session_metadata.get_session_metadata") as lookup:
+            saved = dict(user_id="", session_id=ctx.session_id, mode="agent.work.normal",channel_id="web")
+            lookup.return_value=saved
+            self.assertEqual(recovery.location(ops,ui.STATE),path)
+            lookup.assert_called_once_with(ctx.session_id,enable_writeback=False)
+            for k, v in (("team_name","other"),("session_id","other"),("user_id","bob"),("channel_id","mail")):
+                lookup.return_value=dict(saved,**{k:v})
+                self.assertIsNone(recovery.location(ops,ui.STATE))

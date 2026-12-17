@@ -1,0 +1,284 @@
+"""Contract tests for SD Desktop evidence-only .sdresearch imports."""
+import io
+import json
+from pathlib import Path
+import sys
+import tarfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from package.plugins.research import design, evidence, experiment, lab, recovery
+
+
+def unpack(state, reproduce=None):
+    raw = evidence.archive(state, "session", reproduce=reproduce)
+    with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+        records = json.load(archive.extractfile("records.json"))
+        files = {f["path"]: archive.extractfile("objects/" + f["objectPath"]).read()
+                 for f in records["sessions"][0]["workspace"]}
+    return records["artifacts"], files
+
+
+class PackageTests(unittest.TestCase):
+    def setUp(self):
+        self.state = dict(mode="tree", active=0, branches=[dict(name="Q", notes=[])])
+        self.draft = dict(metric="loss", direction="minimize", bounds=[0, 100],
+                          contract="test", baseline="def f(): return 1",
+                          evaluator="# private-grader")
+        self.hashes = [design.digest(self.draft), lab.digest(self.draft["baseline"]),
+                       lab.digest(self.draft["evaluator"])]
+
+    def record(self):
+        d = dict(kind="program", metric="loss", direction="minimize", ix=0, id="a",
+                 draft=self.draft, hashes=self.hashes, input="会话实验草案")
+        code = "def f(): return 0"
+        job = dict(id="test", winner=1, metric="loss", direction="minimize", method="puct",
+                   scorecard="card", model="test", test=[1, 0], calls=1, provider="model",
+                   nodes=[dict(index=0, text=self.draft["baseline"], sha=self.hashes[1]),
+                          dict(index=1, score=1, text=code, sha=lab.digest(code))],
+                   files=dict(zip(["会话实验草案", "baseline.py", "evaluate.py"], self.hashes)))
+        experiment.save(self.state, d, job)
+        return self.state["versions"][-1]
+
+    def test_desktop_copy_uses_raw_digest_and_utf8_size(self):
+        lab.save(self.state, "one", "研究记录")
+        raw = evidence.archive(self.state, "copy")
+        with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+            records = json.load(archive.extractfile("records.json"))
+            for row in records["sessions"][0]["workspace"]:
+                self.assertEqual(row["objectPath"], row["checksum"])
+                content = archive.extractfile("objects/" + row["objectPath"]).read()
+                self.assertEqual(row["size"], len(content))
+                self.assertNotIn("sizeBytes", row)
+            self.assertEqual(records["artifacts"][0]["versions"][0]["content"],
+                             {"hash": lab.digest("研究记录"), "size": len("研究记录".encode())})
+
+    def test_same_name_in_separate_branches(self):
+        lab.save(self.state, "a", "first", source="candidate.py")
+        lab.fork(self.state, "another")
+        self.state["active"] = 1
+        lab.save(self.state, "b", "second", source="candidate.py")
+        a, b = unpack(self.state)[0]
+        self.assertNotEqual(a["title"], b["title"])
+        self.assertNotIn("baseVersionId", b["versions"][0])
+
+    def test_native_preview_paths_and_media(self):
+        for name, kind, mime in (("x.py", "other", "text/x-python"),
+                                 ("x.PDB", "structure", "chemical/x-pdb"),
+                                 ("a.csv", "dataset", "text/csv"),
+                                 ("x.json", "json", "application/json")):
+            lab.save(self.state, name, "data", source=name)
+            items, files = unpack(self.state)
+            item = items[-1]
+            row = item["versions"][0]
+            self.assertEqual((item["kind"], row["mediaType"]), (kind, mime))
+            self.assertEqual(row["sourcePath"], f"research/version-{len(items):04d}." + name.split(".")[-1].lower())
+            self.assertEqual(files[row["sourcePath"]], b"data")
+        lab.save(self.state, "evil", "plain", source="../../not-a-path.html")
+        item = unpack(self.state)[0][-1]
+        self.assertEqual(item["versions"][0]["sourcePath"], "research/version-0005.md")
+
+    def test_catalog_attachments_match_verified_bytes(self):
+        v = self.record()
+        s = recovery.clean(self.state)
+        ordinary, _ = unpack(s)
+        self.assertFalse(any("experiment/" in a["name"] for a in ordinary))
+        artifacts, files = unpack(s, evidence.reproduction(s, v))
+        refs = {a["name"]: a["versions"][0] for a in artifacts if "experiment/" in a["name"]}
+        self.assertEqual(set(refs), {k for k in files if "experiment/" in k})
+        self.assertEqual(len(refs), 4)
+        for key,row in refs.items():
+            self.assertEqual(row["sourcePath"], key)
+            self.assertEqual(row["objectPath"], lab.digest(files[key].decode()))
+            self.assertEqual(row["content"]["size"],len(files[key]))
+
+    def test_fork_lineage_uses_actual_seed(self):
+        for i in range(3):
+            lab.save(self.state, str(i), str(i), source="x.py")
+            self.state["versions"][-1]["judgment"] = {"scorecard": "same"}
+        for n,code in [(1,"other"),(2,"0")]:
+            self.state["versions"][n]["judgment"]["baselineSource"] = {"version":1,"sha":lab.digest(code)}
+        items, _ = unpack(self.state)
+        a,b,c = items[0]["versions"]
+        self.assertNotIn("baseVersionId", b)
+        self.assertEqual(c["baseVersionId"],a["id"])
+
+    def test_artifact_numbers_and_lineage(self):
+        s = self.state
+        for turn, name in enumerate(["first.md", "other.md", "first.md"], 1):
+            lab.save(s, str(turn), "same bytes", source=name)
+        s["versions"][1]["inputs"] = [dict(id=1, sha=lab.digest("same bytes")),
+                                      dict(id=1, sha="wrong")]
+        artifacts, files = unpack(s)
+        a, b = artifacts
+        v1, v3 = a["versions"]
+        self.assertEqual([v1["version"], v3["version"], a["currentVersion"]], [1, 3, 3])
+        self.assertEqual(v1["objectPath"], v3["objectPath"])
+        self.assertEqual(v3["baseVersionId"], v1["id"])
+        self.assertEqual(b["versions"][0]["inputArtifactVersionIds"], [v1["id"]])
+        self.assertEqual(files[v3["sourcePath"]], b"same bytes")
+
+    def test_partial_text_not_imported_as_full_artifact(self):
+        lab.save(self.state, "a", "x" * 50001)
+        artifacts, files = unpack(self.state)
+        self.assertEqual(artifacts, [])
+        self.assertTrue(json.loads(files["research/history.json"])[0]["cut"])
+
+    def test_source_export_requires_selection_and_verified_hashes(self):
+        v = self.record()
+        s = recovery.clean(self.state)
+        self.assertNotIn("design", s)
+        _, files = unpack(s)
+        self.assertNotIn(b"private-grader", b"".join(files.values()))
+        verified = evidence.reproduction(s, v)
+        self.assertIsNotNone(verified)
+        _, files = unpack(s, verified)
+        self.assertEqual(files["research/experiment/evaluate.py"], b"# private-grader")
+        self.assertEqual(json.loads(files["research/experiment/run.json"])["shards"], [9, 6])
+        self.assertIsNone(evidence.reproduction(s, dict(v, text="changed")))
+        self.assertIsNone(evidence.reproduction(s, dict(v, cut=True)))
+        s["export_drafts"][self.hashes[0]]["evaluator"] += " changed"
+        self.assertIsNone(evidence.reproduction(s, v))
+
+    def test_missing_and_project_sources_do_not_offer_reproduction(self):
+        v = self.record()
+        self.assertIsNone(evidence.reproduction({}, v))
+        j = v["judgment"]
+        j["files"]["project.json"] = j["files"].pop("会话实验草案")
+        self.assertIsNone(evidence.reproduction(self.state, v))
+
+
+class ProjectPackage(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        self.manifest = json.dumps(dict(
+            baseline="src/base.py", evaluator="grader.py", objective="Measure loss",
+            metric="loss", direction="minimize", candidates=["trial.py"],
+        ))
+        self.data = {"work/run.json": self.manifest, "work/src/base.py": "base",
+                     "work/grader.py": "private-evaluator"}
+        files = {"work/run.json": lab.digest(self.manifest), "src/base.py": lab.digest("base"),
+                 "grader.py": lab.digest("private-evaluator"), "trial.py": lab.digest("trial")}
+        self.v = dict(file="candidate.py", id=3, text="trial", sha=lab.digest("trial"),
+                      judgment=dict(method="open", sample="work/run.json", files=files,
+                                    id="1"*32, test=[1, 0], winner=1, scorecard="score",
+                                    metric="loss", direction="minimize",
+                                    nodes=[dict(index=1, sha=lab.digest("trial"))]))
+        self.action = evidence.project_action(self.v)
+        async def read(path):
+            return dict(status="ready", file={"content": self.data[path]})
+        self.ops = SimpleNamespace(session=SimpleNamespace(read_file=AsyncMock(side_effect=read)))
+
+    async def test_export_only_verified_project_inputs(self):
+        self.assertTrue(self.action)
+        self.assertIsNone(evidence.reproduction({}, self.v))
+        self.ops.session.read_file.assert_not_called()
+        src, meta = await evidence.project_reproduction(self.ops, self.v, self.action)
+        self.assertEqual(self.ops.session.read_file.await_count, 3)
+        self.assertEqual(src, {"baseline.py": "base", "evaluate.py": "private-evaluator",
+                               "candidate.py": "trial"})
+        self.assertEqual(meta["shards"], [9, 6])
+        self.assertEqual(meta["manifestSha256"], lab.digest(self.manifest))
+        self.assertEqual(meta["sha256"], {k: lab.digest(v) for k,v in src.items()})
+
+    async def test_no_read_for_stale_action_and_incomplete_result(self):
+        from package.plugins.research.programs import ExperimentError
+        for v in [dict(self.v, id=1), dict(self.v, cut=True), dict(self.v, text="changed")]:
+            with self.assertRaises(ExperimentError):
+                await evidence.project_reproduction(self.ops, v, self.action)
+        self.ops.session.read_file.assert_not_called()
+
+    async def test_input_mismatch_aborts_on_first_changed_file(self):
+        from package.plugins.research.programs import ExperimentError
+        for count, path in enumerate(self.data, 1):
+            self.data[path] += "!"
+            self.ops.session.read_file.reset_mock()
+            with self.assertRaisesRegex(ExperimentError, "已变化"):
+                await evidence.project_reproduction(self.ops, self.v, self.action)
+            self.assertEqual(self.ops.session.read_file.await_count, count)
+            self.data[path] = self.data[path][:-1]
+
+    async def test_forbidden_path_never_read(self):
+        from package.plugins.research.programs import ExperimentError
+        j = self.v["judgment"]
+        j["sample"] = "../run.json"
+        j["files"][j["sample"]] = lab.digest(self.manifest)
+        self.assertIsNone(evidence.project_action(self.v))
+        with self.assertRaises(ExperimentError):
+            await evidence.project_reproduction(self.ops, self.v, self.action)
+        self.ops.session.read_file.assert_not_called()
+
+    def dataset(self):
+        from package.plugins.research import programs, datasets
+        j = self.v["judgment"]
+        table = "x,y\n" + "".join(f"{i},{i*2}\n" for i in range(40))
+        m = dict(mode="dataset_metric", objective="Predict y", baseline="src/base.py",
+                 datasetPath="samples.csv", targetColumn="y", metric="mae", direction="minimize",
+                 split=dict(rolloutShards=4, gateShards=8, testShards=2, seed=0, shardRows=2))
+        self.data["work/run.json"] = json.dumps(m)
+        self.data["work/samples.csv"] = table
+        j.update(dataset=dict(datasets.settings(m), rows=40), metric="mae")
+        j["files"].update({"work/run.json": lab.digest(self.data["work/run.json"]),
+                           "samples.csv": lab.digest(table)})
+        j["scorecard"] = programs.card(dict(j, bounds=[0, 1]), table)["hash"]
+        return evidence.project_action(self.v)
+
+    async def test_data_requires_distinct_explicit_approval(self):
+        from package.plugins.research.programs import ExperimentError
+        action = self.dataset()
+        self.assertNotEqual(action, self.action)
+        with self.assertRaises(ExperimentError):
+            await evidence.project_reproduction(self.ops, self.v, self.action)
+        self.ops.session.read_file.assert_not_called()
+        self.data["work/samples.csv"] += "41,82\n"
+        with self.assertRaisesRegex(ExperimentError,"数据集已变化"):
+            await evidence.project_reproduction(self.ops, self.v, action)
+
+    async def test_verified_data_supports_one_candidate_replay(self):
+        from package.plugins.research import programs
+        action = self.dataset()
+        src, meta = await evidence.project_reproduction(self.ops, self.v, action)
+        self.assertEqual(self.ops.session.read_file.await_count, 3)
+        self.assertEqual(src["dataset.csv"], self.data["work/samples.csv"])
+        self.assertEqual(set(src), {"baseline.py","candidate.py","dataset.csv","split.json","replay.json"})
+        plan, names, rounds, workers = programs.parse_manifest(src["replay.json"])
+        self.assertEqual((rounds,workers), (1,1))
+        self.assertEqual(names, ["baseline.py","dataset.csv","candidate.py"])
+        self.assertEqual(plan["split"], meta["dataset"]["split"])
+        self.assertEqual(len(json.loads(src["split.json"])["trainRows"]), 12)
+        self.assertEqual(meta["sha256"], {k:lab.digest(v) for k,v in src.items()})
+
+    async def test_mismatched_metadata_fails_closed(self):
+        from package.plugins.research.programs import ExperimentError
+        action = self.dataset()
+        self.v["judgment"]["dataset"]["split"]["seed"] = 42
+        with self.assertRaisesRegex(ExperimentError,"分片或评分配置"):
+            await evidence.project_reproduction(self.ops, self.v, action)
+
+    async def test_retained_baseline_has_no_duplicate_comparison(self):
+        action = self.dataset()
+        j = self.v["judgment"]
+        self.v.update(text="base",sha=lab.digest("base"))
+        j.update(winner=0, nodes=[dict(index=0, sha=lab.digest("base"))])
+        src, meta = await evidence.project_reproduction(self.ops, self.v, action)
+        self.assertNotIn("replay.json",src)
+        self.assertEqual(meta["winner"],0)
+
+    async def test_export_fork_uses_measured_seed_not_manifest_baseline(self):
+        from package.plugins.research import programs
+        action = self.dataset()
+        j = self.v["judgment"]
+        parent = dict(sha=lab.digest("previous"), datasetSha=j["files"]["samples.csv"],
+                      scorecard=j["scorecard"])
+        j["baselineSource"] = parent
+        j["nodes"].append(dict(index=0, sha=parent["sha"]))
+        seed = dict(index=0, text="previous")
+        jobs = [dict(id=j["id"], version=self.v["id"], nodes=[seed])]
+        src, meta = await evidence.project_reproduction(self.ops, self.v, action, jobs)
+        self.assertEqual(src["baseline.py"], "previous")
+        self.assertEqual(meta["baselineSource"], parent)
+        for missing in ([], [dict(jobs[0], version=5)], [dict(jobs[0], nodes=[dict(seed, text="base")])]):
+            with self.assertRaisesRegex(programs.ExperimentError, "原基线"):
+                await evidence.project_reproduction(self.ops, self.v, action, missing)

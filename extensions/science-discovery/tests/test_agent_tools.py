@@ -1,0 +1,769 @@
+import sys, json, unittest, tempfile
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from package.plugins.research import (
+    agent_tools as tools,
+    extension,
+    output_files,
+    assist,
+)
+from openjiuwen.core.common.utils.schema_utils import SchemaUtils
+
+
+class ToolCases(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.host = extension.Research()
+        self.snap = NS(exists=False, version=0)
+
+        async def save(ref, value, expected_version):
+            self.assertEqual(self.snap.version, expected_version)
+            self.snap.value = value
+            self.snap.exists = True
+            self.snap.version += 1
+
+        self.ops = NS(
+            session_context=NS(session_id="test", metadata={}),
+            state=NS(set=save, get=AsyncMock(return_value=self.snap)),
+            tool=NS(register=AsyncMock()),
+        )
+        self.turn = dict(user_query="创建一个本地实验", request_id="req")
+        self.host.inflight[self.host.sid(self.ops)] = self.turn
+
+    async def call(self, name, **kw):
+        return await tools.invoke(self.host, self.ops, name, kw)
+
+    async def test_public_literature(self):
+        record = dict(
+            rows=[
+                dict(
+                    url="https://doi.org/10.1038/nature14539",
+                    identifier="10.1038/nature14539",
+                )
+            ],
+            failed=["europepmc"],
+            query="urban heat island",
+            source="all",
+        )
+        with patch.object(
+            tools.setup_sd, "search", AsyncMock(return_value=record)
+        ) as search:
+            result = await self.call("search_literature", query="urban heat island")
+            search.assert_awaited_once_with("urban heat island", "all", 5)
+            self.assertTrue(result["saved"])
+            self.assertEqual(self.snap.value["branches"][0]["papers"], record)
+            self.assertEqual(result["failed"], ["europepmc"])
+            self.assertNotIn("paid_search", extension.ALLOWED)
+
+    async def test_invalid_queries(self):
+        with patch.object(tools.setup_sd, "search", AsyncMock()) as search:
+            for args in (
+                {"query": " "},
+                {"query": "password=1234"},
+                {"query": "heat", "source": "weird"},
+                {"query": "heat", "limit": 11},
+            ):
+                self.assertIn("error", await self.call("search_literature", **args))
+            search.assert_not_awaited()
+
+    async def test_disabled_literature(self):
+        from contextlib import asynccontextmanager
+
+        sd = tools.setup_sd
+        calls = []
+
+        async def rpc(method, args):
+            calls.append(method)
+            if method == "mcp.list":
+                return dict(
+                    items=[
+                        dict(
+                            name=sd.SERVER, connection_state="connected", enabled=False
+                        )
+                    ]
+                )
+            if method == "mcp.show":
+                return dict(
+                    item=dict(sd.spec(), enabled=False, connection_state="connected")
+                )
+            raise AssertionError(method)
+
+        @asynccontextmanager
+        async def gateway():
+            yield rpc
+
+        with patch.object(sd, "local_gateway", gateway):
+            out = await self.call("search_literature", query="urban heat island")
+            self.assertIn("未连接", out["error"])
+            self.assertEqual(calls, ["mcp.list", "mcp.show"])
+
+    async def test_native_cards(self):
+        await tools.register(self.ops)
+        cards = [v.args[0].card for v in self.ops.tool.register.await_args_list]
+        self.assertEqual(len(cards), 8)
+        self.assertIn("get_report_sources", {c.name for c in cards})
+        self.assertEqual({c.name for c in cards}, tools.NAMES)
+        for c in cards:
+            self.assertIn(c.name, extension.ALLOWED)
+        card = next(c for c in cards if c.name == "create_evolve_run")
+        parsed = SchemaUtils.format_with_schema(
+            dict(statement="优化无损压缩算法", local=True),
+            card.input_params,
+            skip_none_value=False,
+        )
+        self.assertEqual((await self.call(card.name, **parsed))["status"], "design")
+
+    async def test_inactive(self):
+        self.assertIn(
+            "error", json.loads(await tools.implementation("get_evolve_budget")())
+        )
+
+    async def test_plain_chat_lookup_lifecycle(self):
+        plan = await self.call("create_evolve_run", statement="无损压缩")
+        extension.update(self.snap.value, "pick_off", None)
+        before = json.dumps(self.snap.value)
+        stamp = self.snap.version
+        event = NS(
+            event_input=NS(
+                turn_id="after-close",
+                text="你收到一条消息：\n"
+                + json.dumps(
+                    {
+                        "type": "user input",
+                        "origin_kind": "external_user_authored",
+                        "source": "webui",
+                        "content": "请查一下刚才的进展和预算",
+                    }
+                ),
+            )
+        )
+        await self.host.start(event, self.ops, AsyncMock())
+        prompt = NS(text="原生会话")
+        for handler in (self.host.prompt, self.host.attach):
+            self.assertIs(
+                await handler(event, self.ops, AsyncMock(return_value=prompt)), prompt
+            )
+        cards = {
+            r.args[0].card.name: r.args[0].source
+            for r in self.ops.tool.register.await_args_list
+        }
+        calls = (
+            NS(
+                tool_name="get_evolve_run",
+                tool_call_id="a",
+                arguments={"runId": plan["runId"]},
+            ),
+            NS(tool_name="get_evolve_budget", tool_call_id="b", arguments="{}"),
+        )
+
+        async def execute(batch):
+            import asyncio
+
+            run, budget = await asyncio.gather(
+                cards["get_evolve_run"](**calls[0].arguments),
+                cards["get_evolve_budget"](),
+            )
+            return (
+                extension.ToolCallEventOutput("a", text=run),
+                extension.ToolCallEventOutput("b", text=budget),
+            )
+
+        run, budget = await self.host.call(NS(event_input=calls), self.ops, execute)
+        self.assertEqual(json.loads(run.text), plan)
+        self.assertEqual(json.loads(budget.text)["active"], plan)
+        self.assertIsNone(tools.BOUND.get())
+        self.assertEqual((await self.call("get_idea_research"))["status"], "not_found")
+        for name in tools.NAMES - tools.LOOKUPS:
+            self.assertIn("只能查询", (await self.call(name))["error"])
+        await self.host.complete(event, self.ops, AsyncMock())
+        self.assertNotIn(self.host.sid(self.ops), self.host.inflight)
+        self.assertIn("error", await self.call("get_evolve_budget"))
+        self.assertEqual(json.dumps(self.snap.value), before)
+        self.assertEqual(self.snap.version, stamp)
+
+    async def test_wrapped_lookup_still_uses_host_gate(self):
+        await self.call("create_evolve_run", statement="无损压缩")
+        self.turn["trace"] = []
+        target = "get_evolve_budget"
+        call = NS(
+            tool_name="tool_call",
+            tool_call_id="wrapped",
+            arguments=json.dumps(dict(name=target, args={})),
+        )
+        event = NS(event_input=(call,))
+
+        async def execute(event):
+            text = await tools.implementation(target)()
+            self.assertIn(
+                "error", json.loads(await tools.implementation("get_evolve_run")())
+            )
+            return (extension.ToolCallEventOutput("wrapped", text=text),)
+
+        response = await self.host.call(event, self.ops, execute)
+        self.assertEqual(json.loads(response[0].text)["active"]["status"], "design")
+        deny = (extension.ToolCallEventOutput("wrapped", text="host denied"),)
+        self.assertEqual(
+            await self.host.call(event, self.ops, AsyncMock(return_value=deny)), deny
+        )
+        call.arguments = dict(name=target, args={}, unexpected=True)
+        blocked = AsyncMock()
+        self.assertEqual(
+            (await self.host.call(event, self.ops, blocked))[0].text, extension.DENIED
+        )
+        blocked.assert_not_awaited()
+
+    async def test_history_after_chat_replaces_design(self):
+        plan = await self.call("create_evolve_run", statement="无损压缩")
+        d = self.snap.value["design"]
+        d.update(
+            status="done",
+            job=dict(id="worker-id", nodes=[{}, {}], holdout=dict(raw=100, size=75)),
+        )
+        prior = await self.call("get_evolve_run", runId="worker-id")
+        self.assertEqual(prior["holdout"]["ratio"], 0.75)
+        extension.experiment.create(self.snap.value, "改进文本")
+        for rid in (plan["runId"], "worker-id"):
+            self.assertEqual(await self.call("get_evolve_run", runId=rid), prior)
+        self.assertEqual(
+            (await self.call("get_evolve_run", runId="foreign"))["status"], "not_found"
+        )
+
+    async def test_scope_and_stop(self):
+        a = await self.call("create_evolve_run", statement="无损压缩", local=True)
+        self.assertTrue(a["requiresConfirmation"])
+        self.assertIn("error", await self.call("stop_evolve_run", runId=a["runId"]))
+        self.turn["user_query"] = "停止实验"
+        self.assertEqual(
+            (await self.call("stop_evolve_run", runId="someone-else"))["status"],
+            "not_found",
+        )
+        self.assertEqual(
+            (await self.call("stop_evolve_run", runId=a["runId"]))["status"],
+            "cancelled",
+        )
+        self.assertEqual((await self.call("get_evolve_run"))["status"], "cancelled")
+
+    async def test_explicit_user_budget(self):
+        plan = await self.call(
+            "create_evolve_run", statement="优化无损字节压缩算法 6 次扩展", expansions=5
+        )
+        self.assertEqual(plan["expansions"], 6)
+        self.assertTrue(plan["requiresConfirmation"])
+
+    async def test_budget(self):
+        result = await self.call(
+            "create_evolve_run", statement="改进文本", expansions=4
+        )
+        self.assertIn("error", result)
+        self.assertFalse(self.snap.exists)
+
+    async def test_direct(self):
+        self.turn["user_query"] = "直接运行本地压缩，使用 data.txt"
+        self.ops.session = NS(
+            read_file=AsyncMock(
+                return_value={"file": {"content": Path(__file__).read_text()}}
+            )
+        )
+        a = await self.call(
+            "create_evolve_run",
+            statement="无损压缩",
+            local=True,
+            expansions=2,
+            samplePath="data.txt",
+        )
+        self.assertEqual(a["status"], "queued")
+        self.assertEqual((await self.call("get_evolve_run"))["runId"], a["runId"])
+        self.assertIn(
+            "error",
+            await self.call("create_evolve_run", statement="无损压缩", local=True),
+        )
+
+    async def test_checkpoint_returns_local_step_without_tools(self):
+        downstream = AsyncMock()
+        self.turn.update(turn="load", local_reply="已接续研究")
+        step = NS(event_input=NS(turn_id="load", index=2))
+        result = await self.host.step(step, self.ops, downstream)
+        self.assertEqual((result.turn_id, result.index), ("load", 2))
+        self.assertEqual((result.answer, result.tool_uses), ("已接续研究", ()))
+        self.assertEqual(result.stop_reason, "stop")
+        tool = NS(tool_name="bash", tool_call_id="1")
+        check = await self.host.check(NS(event_input=tool), self.ops, downstream)
+        self.assertEqual(check.decision, "deny")
+        batch = await self.host.call(NS(event_input=[tool]), self.ops, downstream)
+        self.assertIn("不执行工具", batch[0].text)
+        downstream.assert_not_awaited()
+
+    async def test_normal_turn_does_not_inherit_checkpoint_response(self):
+        downstream = AsyncMock(return_value="normal")
+        event = NS(event_input=NS(turn_id="normal", index=1))
+        self.turn.update(turn="load", local_reply="已保存")
+        self.assertEqual(await self.host.step(event, self.ops, downstream), "normal")
+        self.turn.clear()
+        self.assertEqual(await self.host.step(event, self.ops, downstream), "normal")
+        self.assertEqual(downstream.await_count, 2)
+
+    async def test_preview_link_stays_local_and_preserves_experiment(self):
+        state = extension.unpack(self.snap)
+        state.update(mode="evolve", design={"id": "keep", "request":"prev", "status":"done", "step":4, "algorithm":"puct"})
+        await self.ops.state.set(None, state, expected_version=0)
+        sid = self.host.sid(self.ops)
+        self.ops.ui = NS(render=AsyncMock())
+        for i, path in enumerate(("outputs/1UBQ.pdb", "work/data.csv", "../bad.csv", "/tmp/bad.pdb")):
+            req = str(i)
+            self.host.requests[sid] = (req, extension.time.monotonic())
+            msg = {"type": "user input", "origin_kind": "external_user_authored",
+                   "source": "webui", "content": "预览文件：" + path}
+            event = NS(event_input=NS(turn_id=req, index=1, text="你收到一条消息：\n" + json.dumps(msg)))
+            await self.host.start(event, self.ops, AsyncMock())
+            downstream = AsyncMock()
+            result = await self.host.step(event, self.ops, downstream)
+            downstream.assert_not_awaited()
+            self.assertEqual(result.tool_uses, ())
+            self.assertEqual("用 SD 预览" in result.answer, i < 2)
+            now = extension.unpack(self.snap)
+            self.assertEqual((now["mode"], now["design"]["id"]), ("evolve", "keep"))
+            self.assertEqual(now.get("preview_link", {}).get("path"), path if i < 2 else None)
+            self.assertNotIn(req, now.get("outputs", {}))
+            if i < 2:
+                key = now["preview_link"]["key"]
+                self.assertIn("pvdoc_" + key, str(extension.view(extension.BAR, now)))
+                target = NS(slot_id=extension.BAR)
+                for action in ("pvdel_stale", "pvdoc_" + key, "pvdel_" + key):
+                    inp = NS(payload={"action_id": action}, target=target)
+                    await self.host.handle(NS(event_input=inp), self.ops, AsyncMock(return_value=NS(accepted=True)))
+                self.assertNotIn("preview_link", self.snap.value)
+                self.assertEqual(self.snap.value["reader"], {"output": path})
+
+    async def test_same_turn_lookups_freeze_only_with_prepared_tree(self):
+        state = extension.unpack(self.snap)
+        tools.conversation.prepare(state, "研究树：topic", [])
+        self.turn.update(prepared_tree=(0, "topic"))
+        await self.ops.state.set(None, state, 0)
+        def record(n):
+            return dict(identifier=str(n), title=f"Title {n}", source="arxiv",
+                        url=f"https://arxiv.org/abs/{n}", abstract="excerpt")
+        for i in [0, 4]:
+            result = dict(query=f"query{i}", source="all", failed=["crossref"],
+                          rows=[record(n) for n in range(i, i + 7)])
+            with patch.object(tools.setup_sd, "search", AsyncMock(return_value=result)):
+                await self.call("search_literature", query=f"query{i}")
+        with patch.object(assist, "session_model", AsyncMock(return_value="m")):
+            await self.call("create_idea_research", objective="topic", materials="summary")
+        b = self.snap.value["branches"][0]
+        data = json.loads(b["research"]["materials"])
+        self.assertEqual(data["evidence"], "summary")
+        self.assertEqual(data["retrieved"], [record(n) for n in range(10)])
+        self.assertEqual(data["lookup"]["searches"][1]["included"], [5, 6, 7, 8, 9, 10])
+        self.assertEqual(data["lookup"]["failed"], ["crossref"])
+        self.assertEqual(data["citations"], [])
+        self.assertNotIn("research", data)
+        self.assertTrue(list(extension.literature_trace(data["lookup"] | {"rows": data["retrieved"]})))
+
+    def test_paper_link_exact_host(self):
+        def link(url):
+            return str(extension.paper_link(dict(url=url)))
+        self.assertIn("打开来源", link("https://doi.org/10.1016/abc"))
+        for unsafe in ("http://doi.org/x", "https://doi.org@other.com/x",
+                       "https://doi.org.invalid/x", "javascript:void()", "https://doi.org/ a"):
+            self.assertNotIn("打开来源", link(unsafe))
+
+    async def test_prepared_tree_keeps_selected_paper(self):
+        state = extension.unpack(self.snap)
+        paper = dict(identifier="test-2", title="Quadrature", year="2020",
+                     source="arxiv", url="https://arxiv.org/abs/1203.2445")
+        state["branches"][0]["papers"] = dict(rows=[paper])
+        key = extension.paper_key(state, paper, 0)
+        self.assertTrue(extension.update(state, key, None))
+        tools.conversation.prepare(state, "/idea-tree 比较两种求积规则", [])
+        self.turn.update(prepared_tree=(0, "比较两种求积规则"))
+        await self.ops.state.set(None, state, 0)
+        with patch.object(assist, "session_model", AsyncMock(return_value="m")):
+            t = await self.call("create_idea_research", objective="改写后的求积问题")
+        self.assertEqual(t["objective"], "比较两种求积规则")
+        self.assertEqual(len(self.snap.value["branches"]), 1)
+        branch = self.snap.value["branches"][0]
+        self.assertEqual(json.loads(branch["research"]["materials"])["citations"], [paper])
+        branch.update(showResearch=True, study_error="模型达到输出上限")
+        page = str(extension.view(extension.PANEL, self.snap.value))
+        self.assertIn("模型达到输出上限", page)
+        self.assertIn("本轮未完成", page)
+        result = await self.call("get_idea_research")
+        self.assertEqual(result["status"], "interrupted")
+        self.assertEqual(result["reason"], branch["study_error"])
+
+    async def test_old_paper_button_cannot_save_new_results(self):
+        state = extension.unpack(self.snap)
+        branch = state["branches"][0]
+        key = extension.paper_key(state, dict(identifier="first", title="A"), 0)
+        branch["papers"] = dict(rows=[dict(identifier="other", title="B")])
+        for stale in (key, "savepaper_0"):
+            extension.update(state, stale, None)
+            self.assertFalse(branch["notes"])
+            self.assertIn("已更新", state["chat_note"])
+
+    async def test_prepared_tree_rejects_branch_switch(self):
+        state = extension.unpack(self.snap)
+        state["branches"].append(dict(name="other", notes=[]))
+        state["active"] = 1
+        await self.ops.state.set(None, state, 0)
+        self.turn.update(prepared_tree=(0, "已选课题"))
+        t = await self.call("create_idea_research", objective="另一个课题")
+        self.assertIn("error", t)
+        self.assertNotIn("research", self.snap.value["branches"][1])
+
+    async def test_tree(self):
+        with patch.object(assist, "session_model", AsyncMock(return_value="m")):
+            t = await self.call(
+                "create_idea_research", objective="城市气温变化", materials="样例"
+            )
+        self.assertEqual(t["status"], "awaiting_confirmation")
+        self.assertEqual(
+            (await self.call("get_idea_research"))["researchId"], t["researchId"]
+        )
+        self.assertEqual(
+            (await self.call("get_idea_research", researchId="invalid"))["status"],
+            "not_found",
+        )
+
+    async def test_attachment(self):
+        with tempfile.TemporaryDirectory() as root:
+            work = Path(root) / "work"
+            work.mkdir()
+            p = work / "water.pdb"
+            p.write_text("test")
+            ops = NS(
+                session=NS(
+                    root=AsyncMock(return_value=None),
+                    cwd=AsyncMock(return_value=str(work)),
+                )
+            )
+            state = {}
+            for raw in (str(p), [str(p)], json.dumps([str(p)])):
+                entries = output_files.paths(
+                    NS(
+                        tool_name="send_file_to_user",
+                        arguments=json.dumps(dict(abs_file_path_list=raw)),
+                    )
+                )
+                self.assertEqual(entries, [str(p)])
+                await output_files.remember(None, state, "a", entries + ["water.pdb"])
+                self.assertEqual(len(state["outputs"]["a"]), 1)
+            self.assertEqual((await output_files.read(ops, str(p)))["content"], "test")
+            self.assertIsNone(await output_files.read(ops, "../o.pdb"))
+            outside = work.parent / "o.pdb"
+            outside.write_text("no")
+            self.assertIsNone(await output_files.read(ops, str(outside)))
+            (work / "symlink.pdb").symlink_to(outside)
+            self.assertIsNone(await output_files.read(ops, "symlink.pdb"))
+
+    async def test_same_turn_sample_repair_keeps_id_and_budget(self):
+        self.turn["user_query"] = "直接运行本地压缩，使用 work/sample_zh_wiki.txt"
+        self.ops.session = NS(
+            read_file=AsyncMock(
+                side_effect=[
+                    dict(status="missing", file=None),
+                    dict(status="ready", file=dict(content="甲" * 1000)),
+                ]
+            )
+        )
+        first = await self.call(
+            "create_evolve_run",
+            statement="无损压缩",
+            local=True,
+            expansions=2,
+            samplePath="missing.txt",
+        )
+        self.assertTrue(first["needsInput"])
+        self.assertIn("找不到", first["error"])
+        corrected = await self.call(
+            "create_evolve_run",
+            samplePath="work/sample_zh_wiki.txt",
+            algorithm="openevolve",
+            expansions=9,
+        )
+        self.assertEqual(corrected["runId"], first["runId"])
+        self.assertEqual(corrected["algorithm"], "puct")
+        self.assertEqual(corrected["expansions"], 2)
+        self.assertEqual(corrected["status"], "queued")
+        self.assertFalse(corrected["needsInput"])
+        self.assertIsNone(corrected["error"])
+        duplicate = await self.call("create_evolve_run", samplePath="different.txt")
+        self.assertIn("error", duplicate)
+        self.assertEqual(self.ops.session.read_file.await_count, 2)
+
+    async def test_model_sample_does_not_skip_user_checkpoint(self):
+        self.turn["user_query"] = "开始搜索"
+        self.ops.session = NS(
+            read_file=AsyncMock(
+                return_value=dict(status="ready", file=dict(content="甲" * 1000))
+            )
+        )
+        first = await self.call("create_evolve_run", statement="无损压缩")
+        corrected = await self.call("create_evolve_run", samplePath="work/data.txt")
+        self.assertEqual(corrected["runId"], first["runId"])
+        self.assertTrue(corrected["requiresConfirmation"])
+        self.assertEqual(corrected["step"], 2)
+        self.assertEqual(corrected["evaluated"], 0)
+
+    async def test_detached_batch_reads_only_current_session(self):
+        import asyncio
+        import contextvars
+
+        plan = await self.call("create_evolve_run", statement="无损压缩")
+        extension.update(self.snap.value, "pick_off", None)
+        self.host.inflight.clear()
+        before = json.dumps(self.snap.value)
+        stamp = self.snap.version
+        run, budget, tree = "get_evolve_run", "get_evolve_budget", "get_idea_research"
+        calls = tuple(
+            NS(tool_name=n, tool_call_id=n, arguments=a)
+            for n, a in (
+                (run, {"runId": plan["runId"]}),
+                (budget, {}),
+                (tree, {}),
+                ("stop_evolve_run", {"runId": plan["runId"]}),
+            )
+        )
+        saved = []
+
+        async def batch(event):
+            saved.append(contextvars.copy_context())
+            texts = await asyncio.gather(
+                *(tools.implementation(c.tool_name)(**c.arguments) for c in calls)
+            )
+            return tuple(
+                extension.ToolCallEventOutput(c.tool_call_id, result=t, text=t)
+                for c, t in zip(calls, texts)
+            )
+
+        result = await self.host.call(NS(event_input=calls), self.ops, batch)
+        self.assertEqual(json.loads(result[0].text), plan)
+        self.assertEqual(json.loads(result[1].text)["active"], plan)
+        self.assertEqual(json.loads(result[2].text), {"status": "not_found"})
+        self.assertIn("error", json.loads(result[3].text))
+        self.assertEqual(self.snap.version, stamp)
+        self.assertEqual(json.dumps(self.snap.value), before)
+        late = await asyncio.create_task(
+            tools.implementation(budget)(), context=saved[0]
+        )
+        self.assertIn("error", json.loads(late))
+        self.assertIsNone(tools.BOUND.get())
+        self.assertFalse(self.host.inflight)
+
+    async def test_reloaded_callbacks_resolve_only_authenticated_read_results(self):
+        import asyncio
+        import contextvars
+
+        plan = await self.call("create_evolve_run", statement="无损压缩")
+        self.turn["trace"] = []
+        calls = (
+            NS(
+                tool_name="get_evolve_run",
+                tool_call_id="a",
+                arguments=json.dumps({"runId": plan["runId"]}),
+            ),
+            NS(
+                tool_name="tool_call",
+                tool_call_id="b",
+                arguments={"name": "get_evolve_budget", "args": {}},
+            ),
+            NS(
+                tool_name="get_evolve_run",
+                tool_call_id="c",
+                arguments={"runId": "foreign"},
+            ),
+            NS(tool_name="get_idea_research", tool_call_id="d", arguments={}),
+            NS(
+                tool_name="stop_evolve_run",
+                tool_call_id="e",
+                arguments={"runId": plan["runId"]},
+            ),
+        )
+
+        async def detached(event):
+            out = []
+            for c in calls:
+                cb = tools.implementation(extension.tool_target(c))
+                raw = await asyncio.create_task(cb(), context=contextvars.Context())
+                self.assertEqual(raw, tools.INACTIVE)
+                out.append(
+                    extension.ToolCallEventOutput(c.tool_call_id, result=raw, text=raw)
+                )
+            return tuple(out)
+
+        result = await self.host.call(NS(event_input=calls), self.ops, detached)
+        self.assertEqual(json.loads(result[0].text), plan)
+        self.assertEqual(json.loads(result[1].text)["active"], plan)
+        self.assertEqual(json.loads(result[2].text), {"status": "not_found"})
+        self.assertEqual(json.loads(result[3].text), {"status": "not_found"})
+        self.assertEqual(result[4].text, tools.INACTIVE)
+        for out in result:
+            self.assertEqual(out.result, out.text)
+        self.assertEqual(await self.call("get_evolve_run"), plan)
+
+    async def test_detached_lookup_rejects_bad_batch_or_missing_session(self):
+        self.host.inflight.clear()
+        call = NS(tool_name="get_evolve_run", tool_call_id="a", arguments={})
+        for case in (
+            extension.ToolCallEventOutput(
+                "a", result=tools.INACTIVE, text="host denied"
+            ),
+            extension.ToolCallEventOutput("a", result="denied", text=tools.INACTIVE),
+            extension.ToolCallEventOutput(
+                "b", result=tools.INACTIVE, text=tools.INACTIVE
+            ),
+        ):
+            self.assertEqual(
+                await self.host.call(
+                    NS(event_input=(call,)), self.ops, AsyncMock(return_value=(case,))
+                ),
+                (case,),
+            )
+        self.assertIn(
+            "error",
+            await tools.session_lookup(
+                self.ops, "get_evolve_run", {"session_id": "other"}
+            ),
+        )
+        self.ops.session_context = None
+
+        async def execute(event):
+            return await tools.implementation("get_evolve_run")()
+
+        self.assertEqual(
+            await self.host.call(NS(event_input=(call,)), self.ops, execute),
+            tools.INACTIVE,
+        )
+
+    def live_create(self):
+        import time
+
+        self.turn.update(turn="original-turn", since=time.monotonic(), trace=[])
+        return NS(
+            tool_name="create_evolve_run",
+            tool_call_id="create1",
+            arguments={
+                "statement": "无损压缩",
+                "samplePath": "work/sample_zh_wiki.txt",
+                "algorithm": "puct",
+                "expansions": 2,
+                "call_goal": "创建实验",
+            },
+        )
+
+    async def test_old_agent_uses_current_registration_before_tool_result(self):
+        from contextvars import ContextVar
+
+        call = self.live_create()
+        # A retained function keeps the old module's globals, including its
+        # ContextVar identity, after the extension is enabled again.
+        import types
+
+        fn = tools.implementation(call.tool_name)
+        old = types.FunctionType(
+            fn.__code__,
+            dict(fn.__globals__, BOUND=ContextVar(tools.BOUND.name, default=None)),
+            closure=fn.__closure__,
+        )
+
+        async def execute(event):
+            text = await old(**call.arguments)
+            self.assertNotEqual(text, tools.INACTIVE)
+            return (
+                extension.ToolCallEventOutput(
+                    call.tool_call_id, result=text, text=text
+                ),
+            )
+
+        (response,) = await self.host.call(NS(event_input=(call,)), self.ops, execute)
+        self.assertEqual(
+            json.loads(response.text)["runId"], self.snap.value["design"]["id"]
+        )
+        self.assertEqual(self.snap.version, 1)
+        self.assertEqual(await old(**call.arguments), tools.INACTIVE)
+
+    async def test_legacy_create_after_upgrade_once(self):
+        call = self.live_create()
+        call.arguments = json.dumps(call.arguments)
+        event = NS(event_input=(call,))
+        inactive = extension.ToolCallEventOutput(
+            "create1", result=tools.INACTIVE, text=tools.INACTIVE
+        )
+        execute = AsyncMock(return_value=(inactive,))
+        (created,) = await self.host.call(event, self.ops, execute)
+        plan = json.loads(created.text)
+        self.assertEqual(plan["status"], "design")
+        self.assertTrue(plan["requiresConfirmation"])
+        self.assertEqual(plan["input"], "work/sample_zh_wiki.txt")
+        self.assertEqual(plan["expansions"], 2)
+        (again,) = await self.host.call(event, self.ops, execute)
+        self.assertEqual(again, inactive)
+        self.assertEqual(self.snap.version, 1)
+
+    async def test_legacy_create_respects_host_denials_and_turn_changes(self):
+        call = self.live_create()
+        event = NS(event_input=(call,))
+        inactive = extension.ToolCallEventOutput(
+            "create1", result=tools.INACTIVE, text=tools.INACTIVE
+        )
+        for out in (
+            extension.ToolCallEventOutput(
+                "create1", result=tools.INACTIVE, text="host denied"
+            ),
+            extension.ToolCallEventOutput(
+                "create1", result="denied", text=tools.INACTIVE
+            ),
+            extension.ToolCallEventOutput(
+                "wrong", result=tools.INACTIVE, text=tools.INACTIVE
+            ),
+        ):
+            self.assertEqual(
+                await self.host.call(event, self.ops, AsyncMock(return_value=(out,))),
+                (out,),
+            )
+        for args in (
+            dict(local="true"),
+            dict(expansions=True),
+            dict(expansions=15),
+            dict(session_id="other"),
+        ):
+            call = self.live_create()
+            call.arguments.update(args)
+            self.assertEqual(
+                await self.host.call(
+                    NS(event_input=(call,)),
+                    self.ops,
+                    AsyncMock(return_value=(inactive,)),
+                ),
+                (inactive,),
+            )
+
+        async def switch(event):
+            self.host.inflight[self.host.sid(self.ops)] = dict(self.turn, turn="later")
+            return (inactive,)
+
+        self.assertEqual(await self.host.call(event, self.ops, switch), (inactive,))
+        self.assertFalse(self.snap.exists)
+
+class ExplicitLookup(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_mcp_already_called(self):
+        entry = dict(query="topic",provider="mcp_a_pubmed_search",source="pubmed", rows=[])
+        turn = dict(ix=0, mcp=entry["provider"], direct_lookup=("host","topic"), lookups=[entry])
+        state = dict(active=0, mcp=turn["mcp"])
+        args = dict(source="host",query="topic")
+        with patch.object(tools.setup_sd,"host_papers") as host, patch.object(tools.setup_sd,"search") as aggregate:
+            result = await tools.literature(None,turn,state,args)
+            self.assertTrue(result["reused"])
+            self.assertEqual(result["service"],turn["mcp"])
+            for kw in (dict(args,query="other"),dict(args,source="all")):
+                self.assertIn("error",await tools.literature(None,turn,state,kw))
+            self.assertIn("error",await tools.literature(None,turn,dict(state,mcp=None),args))
+            entry["error"]="HTTP 503"
+            result = await tools.literature(None,turn,state,args)
+            self.assertEqual(result["error"],entry["error"])
+            self.assertTrue(result["reused"])
+            self.assertEqual(len(turn["lookups"]),1)
+            host.assert_not_called()
+            aggregate.assert_not_called()

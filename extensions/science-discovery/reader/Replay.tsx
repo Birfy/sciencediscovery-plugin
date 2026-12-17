@@ -1,0 +1,76 @@
+import {useEffect,useState} from 'react';
+import {ScoreChart} from './views/evolve/ScoreChart';
+import {EvolveTree} from './views/evolve/EvolveTree';
+import {EvolveNodeList} from './views/evolve/EvolveNodeList';
+import './styles/evolve.css';
+import './replay.css';
+import {scoreScale} from './scoreScale';
+
+const pct=(n:number)=>(n*100).toFixed(1).replace(/\.0$/,'')+'%';
+export function Replay({data}){
+ const {title,run}=data, count=run.items.length;
+ const program=Boolean(run.metric && run.direction && !run.codec);
+ const scoreText=(n:number)=>program?String(n<1 && +n.toPrecision(9)===1 ? n : +n.toPrecision(9)):pct(n);
+ const name=(i:number)=>program?(list[i].index===0?"基线":"候选 #"+list[i].index):"候选 "+(i+1);
+ const [end,limit]=useState(count),[playing,play]=useState(false);
+ const [selected,select]=useState(run.selected??count-1);
+ const [compare,setCompare]=useState(false);
+ const [expanded,expand]=useState(false);
+ const [fit,setFit]=useState(true);
+ const [speed,setSpeed]=useState(1100);
+ const candidates=[];
+ const list=run.items.slice(0,end);
+ let best=0;
+ for(const [i,x] of list.entries()){
+   if(x.score>list[best].score)best=i;
+   candidates.push({nodeIndex:i,displayIndex:program?x.index:undefined,parentIndex:x.parent,depth:x.parent==null?0:candidates[x.parent].depth+1,
+     score:x.score,gateScore:program ? x.score : (x.gate??x.score),rolloutScore:x.rollout,valid:true,accepted:x.accepted??(i===best)});
+ }
+ if(run.judge&&end===count)best=run.selected;
+ const jump=(n:number)=>{limit(n);select(n-1)};
+ const pick=(n:number)=>{play(false);select(n)};
+ useEffect(()=>{
+   if(!playing)return;
+   if(end>=count){play(false);return}
+   const t=setTimeout(()=>jump(end+1),speed);
+   return ()=>clearTimeout(t)
+ },[playing,end,speed,count]);
+ const common={candidates,bestIndex:best,selectedIndex:selected,onSelect:pick};
+ const scale=program ? scoreScale(list.map(x=>x.score)) : undefined;
+ const view={...common,program,scale:fit ? scale : undefined,baselineScore:list[0].score,bestTestScore:end===count?list[best].validation:undefined};
+ const item=list[selected],parent=list[item.parent];
+ const finished=program && end===count && list[0].test!=null && list[best].test!=null;
+ const metricText=(n:number)=>String(+n.toPrecision(6));
+ const metrics=program?[
+    ["已评估候选",(end-1)+" / "+(count-1)],["搜索深度",Math.max(...candidates.map(x=>x.depth))],
+    [finished?"基线 · 留出":"基线 · 得分",finished?metricText(list[0].test):scoreText(list[0].score)],
+    [finished?"优选 · 留出":"当前最优得分",finished?metricText(list[best].test):scoreText(list[best].score)]
+ ]:
+[["候选",end+" / "+count],["搜索深度",Math.max(...candidates.map(x=>x.depth))],["基线",run.codec?list[0].size+" B":pct(list[0].score)],[run.codec?"优选字节数":run.judge?"优选得分":"最优覆盖率",run.codec?list[best].size+" B":pct(list[best].score)]];
+ return <div className="replay">
+ <div className="rp-top"><div><small>EVOLVE　/　{run.method==='puct'?'PUCT':'OpenEvolve'}</small><h2>{title.length>100 && !expanded ? title.slice(0,100)+"…" : title}</h2>
+ {title.length>100 && <button className="rp-goal" aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?"收起任务":"完整任务"}</button>}</div>
+ <button onClick={()=>pick(best)}>定位最优 ↗</button></div>
+ {program&&<small>项目评估器 · {run.metric} · {run.direction==="minimize"?"越低越好":"越高越好"}　/　留出值仅用于最终验证</small>}
+ <div className="rp-metrics">{metrics.map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
+ <div className="rp-controls"><button className="rp-go" onClick={()=>{if(!playing&&end===count)jump(1);play(!playing)}} disabled={count===1}>{playing?"暂停":"回放"}</button>
+ <input type="range" aria-label="回放进度" min={1} max={count} value={end} onChange={e=>{play(false);jump(Number(e.target.value))}}/>
+ <span>{program?end-1:end} / {program?count-1:count}</span>
+ <select aria-label="倍速" value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={2200}>0.5×</option><option value={1100}>1×</option><option value={550}>2×</option></select></div>
+ <div className="rp-card"><div className="rp-line"><b>得分演进</b><span>{run.codec?"无损 · 原始大小 / (原始大小 + 压缩大小)":program?"归一化得分越高越好":run.judge?"模型盲评 · 归一化得分":"训练词覆盖率 · 0–1"}</span></div>
+ {scale && <div className="rp-scale" role="group" aria-label="纵轴范围">
+   <button aria-pressed={fit} onClick={()=>setFit(true)}>适应数据</button>
+   <button aria-pressed={!fit} onClick={()=>setFit(false)}>完整 0–1</button>
+ </div>}
+ <ScoreChart view={view as any} onSelect={pick}/></div>
+ <div className="rp-flow"><div className="rp-card"><div className="rp-line"><b>搜索树</b><span>可拖动、缩放和选择</span></div><EvolveTree {...common}/></div>
+ <EvolveNodeList {...common}/></div>
+ <div className="rp-card rp-detail">
+ <div className="rp-line"><b>{name(selected)}　{scoreText(item.score)}</b><span>{item.parent==null?"基线":"来自"+name(item.parent)}{program&&end===count&&item.test!=null?"　留出 "+run.metric+" "+metricText(item.test):""}{item.validation!==undefined&&end===count?"　留出 "+pct(item.validation):""}</span></div>
+ {run.codec?<><p>{item.config.join(" · ")}　{item.size} B</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{item.text}</pre></>:program?<pre>{item.text}</pre>:<p>{item.text}</p>}
+ <div className="rp-tags">{run.terms.map(term=><span key={term} className={item.matched.includes(term)?"hit":""}>{term}</span>)}</div>
+ {parent&&<><button aria-expanded={compare} onClick={()=>setCompare(!compare)}>{compare?"收起父候选":"对照父候选"} · {scoreText(parent.score)}</button>{compare&&(program?<pre>{parent.text}</pre>:<p>{parent.text}</p>)}</>}
+ <a download={'candidate-'+(program?item.index:selected+1)+(run.codec||program?'.py':'.md')} href={'data:text/plain;charset=utf-8,'+encodeURIComponent(item.text)}>{run.codec||program?"下载候选程序 ↓":"保存正文 ↓"}</a>
+ </div>
+ </div>
+}

@@ -1,0 +1,212 @@
+"""Rebuild SD's local property graph from the session's immutable snapshots."""
+
+import json
+from pathlib import Path
+from .sciencediscovery_memory_graph.local_graph import Graph
+from .lab import digest
+
+
+def project(state):
+    g = Graph()
+    nodes = {}
+
+    def add(key, kind, title, detail=""):
+        if key not in nodes:
+            nodes[key] = g.create_node(
+                [kind], dict(key=key, kind=kind, title=title, detail=detail)
+            )
+        return nodes[key]
+
+    relationships = set()
+
+    def link(a, b, t):
+        triple = (a.props["key"], b.props["key"], t)
+        if triple not in relationships:
+            relationships.add(triple)
+            g.create_rel(t, a, b, {})
+
+    def publication(x):
+        # A bare numeric id is not unique across bibliographic databases.
+        identity = [x.get("source"), x["identifier"], x["url"]]
+        doi = x.get("doi") or ""
+        detail = " · ".join(filter(None, [x.get("source"), x["identifier"], doi, x["url"]]))
+        return add("p" + digest(json.dumps(identity)), "文献", x["title"], detail)
+
+    def note(s):
+        return add("e" + digest(s), "证据", s)
+
+    for i, b in enumerate(state["branches"]):
+        n = add(
+            "b" + str(i),
+            "问题",
+            f"{i + 1:02} · " + b["name"],
+            "已剪枝" if b.get("pruned") else b.get("summary", ""),
+        )
+        if i:
+            link(nodes["b" + str(b["parent"])], n, "展开")
+        for s in b["notes"]:
+            link(n, note(s), "记录")
+    previous = None
+    linked_sources = set()
+    for v in state.get("versions", []):
+        n = add(
+            "v" + str(v["id"]),
+            "成果",
+            f"v{v['id']} · " + v.get("file", v["path"][-1]),
+            v["time"] + " · " + v["sha"] + "\n" + v["text"][:360],
+        )
+        link(nodes["b" + str(v["branch"])], n, "形成")
+        if v.get("origin"):
+            origin = v["origin"]
+            link(
+                add(
+                    "s" + origin["sha"],
+                    "会话",
+                    origin["title"],
+                    origin["time"] + " · " + origin["session"] + " · " + origin["sha"],
+                ),
+                n,
+                "接续成果",
+            )
+        if previous:
+            link(previous, n, "下一版")
+        previous = n
+        if v.get("restored_from") and "v" + str(v["restored_from"]) in nodes:
+            link(n, nodes["v" + str(v["restored_from"])], "恢复自")
+        for s in v["sources"]:
+            link(n, note(s), "证据快照")
+        for i, claim in enumerate(v.get("claims", []), 1):
+            evidence = v["sources"][claim["source"] - 1]
+            if digest(evidence) != claim["sha"]:
+                continue
+            c = add(
+                f"claim{v['id']}-{i}",
+                "主张",
+                claim["text"],
+                f"v{v['id']} · 证据 {claim['source']} · 用户标注，待核查",
+            )
+            link(c, n, "出自")
+            link(note(evidence), c, "依据标注")
+        if v.get("file_input"):
+            f = v["file_input"]
+            link(add("f" + f["sha"], "输入文件", f["path"], f["sha"]), n, "分析输入")
+        for vref in v.get("inputs", []) + (
+            [v["reviewed"]] if v.get("reviewed") else []
+        ):
+            prior = nodes.get("v" + str(vref["id"]))
+            if prior:
+                link(n, prior, "输入版本")
+        for x in v.get("citations", []):
+            src = (x["identifier"] + " · " + x["title"])[:280]
+            if src in v["sources"]:
+                paper = publication(x)
+                if src not in linked_sources:
+                    linked_sources.add(src)
+                    link(paper, note(src), "题录来源")
+            link(n, publication(x), "收录证据")
+        for x in v.get("literature", {}).get("rows", []):
+            link(n, publication(x), "检索到")
+        for t in v.get("tools", []):
+            link(n, add("t" + t["name"], "工具", t["name"]), "调用记录")
+        if v.get("model"):
+            link(n, add("m" + v["model"], "模型", v["model"]), "模型")
+        research = v.get("idea")
+        if research:
+            for x in research.get("results", []):
+                hypothesis = add(
+                    "h" + research["id"] + "-" + x["id"],
+                    "假设",
+                    x["hypothesis"],
+                    str(x["score"]) + " · " + x["stages"]["aggregate"]["text"][:450],
+                )
+                link(n, hypothesis, "评估")
+                for spec in research["assessors"]:
+                    score = x["stages"][spec["id"]]
+                    link(
+                        hypothesis,
+                        add(
+                            "a" + research["id"] + "-" + x["id"] + spec["id"],
+                            "评审",
+                            spec["label"] + " · " + str(score["score"]),
+                            score["text"][:450],
+                        ),
+                        "权重 " + str(round(spec["weight"] * 100)) + "%",
+                    )
+        job = v.get("judgment")
+        if job:
+            if job.get("link"):
+                key = "h" + job["link"]["tree"] + "-" + job["link"]["node"]
+                link(add(key, "假设", job["link"]["hypothesis"]), n, "实测")
+            prefix = "j" + job["id"]
+            for x in job["nodes"]:
+                c = add(
+                    prefix + str(x["index"]),
+                    "演化",
+                    job["method"] + " #" + str(x["index"]) + " · " + str(x["score"]),
+                    x["sha"],
+                )
+                if x["index"] == job["winner"]:
+                    link(n, c, "优选")
+                if x.get("parent") is not None and prefix + str(x["parent"]) in nodes:
+                    link(nodes[prefix + str(x["parent"])], c, "变异")
+    return dict(
+        nodes=[n.props for n in nodes.values()],
+        edges=[
+            [g.nodes[r.src].props["key"], g.nodes[r.dst].props["key"], r.type]
+            for r in g.rels.values()
+        ],
+        focus=state.get("memory_center", "b0"),
+    )
+
+
+def html(state, graph=None):
+    data = json.dumps(
+        graph if graph is not None else project(state), ensure_ascii=False
+    ).replace("<", r"\u003c")
+    assets = Path(__file__).with_name("assets")
+    return (
+        """<!doctype html><html lang="zh"><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
+<style>""" + (assets / "memory.css").read_text(encoding="utf-8") + """</style>
+<header><h1>研究记忆图谱</h1><small id="stats"></small></header>
+<nav><button id="back">返回</button><button id="home">起点</button>
+<select id="kind" aria-label="节点类型"><option value="">全部类型</option></select>
+<input type="search" placeholder="查找课题、文献、编号或 DOI" id="query" aria-label="查找节点"></nav>
+<div id="matches"></div><main>
+<section><div id="plot"><svg viewBox="0 0 460 328"></svg><footer></footer></div>
+<article aria-live="polite"></article></section>
+<aside><header><b>关联记录</b><small id="count"></small></header><div id="edges"></div></aside>
+</main><script>const data=""" + data + ";\n" +
+        (assets / "memory.js").read_text(encoding="utf-8") + "</script></html>"
+    )
+
+
+def same_graph(left, right):
+    """Compare visible content, independent of navigation focus or backend version."""
+    return all(left[k] == right[k] for k in ("nodes", "edges"))
+
+
+def merge(graph, sessions):
+    """Join explicitly saved studies by exact source/evidence, never fuzzy names."""
+    nodes = {n["key"]: n for n in graph["nodes"]}
+    edges = list(graph["edges"])
+    root = "saved-studies"
+    nodes[root] = dict(key=root, title="已保存的研究", kind="项目",
+                       detail="只包括当前范围内显式保存的研究快照和当前会话。")
+    edges.append([root, "b0", "当前会话"])
+    for token, label, other in sessions:
+        prefix = token + "/"
+        keys = {}
+        for node in other["nodes"]:
+            old = node["key"]
+            key = old if node["kind"] in ("文献", "证据") else prefix + old
+            keys[old] = key
+            copy = dict(node, key=key)
+            if key != old:
+                copy["title"] = label + " · " + copy["title"]
+            nodes.setdefault(key, copy)
+        nodes[prefix] = dict(key=prefix, kind="快照", title=label, detail="手动保存")
+        edges.extend([[root, prefix, "接续记录"], [prefix, keys["b0"], "研究问题"]])
+        edges.extend([keys[a], keys[b], rel] for a, b, rel in other["edges"] if a in keys and b in keys)
+    unique = [list(edge) for edge in dict.fromkeys(map(tuple, edges))]
+    return dict(nodes=list(nodes.values()), edges=unique, focus=root)

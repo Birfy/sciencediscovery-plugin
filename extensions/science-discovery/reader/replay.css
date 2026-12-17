@@ -1,0 +1,54 @@
+.replay{--ink:#16263d;--dim:#65768a;background:#f6f8fc;min-height:100%;padding:18px 20px;color:var(--ink);font:14px/1.5 system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:12px}
+.replay *{box-sizing:border-box}
+.replay h2{margin:2px 0 0;font-size:19px;letter-spacing:-.35px;overflow-wrap:anywhere}
+.replay small,.rp-line span,.rp-controls span{font-size:12px;color:var(--dim)}
+.rp-top,.rp-line,.rp-controls,.rp-metrics{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.rp-top small{color:#2661cf;font-weight:650;letter-spacing:.6px}
+.replay button,.rp-controls select,.rp-detail a{appearance:auto;cursor:pointer;background:white;color:#264568;font:13px system-ui;border-radius:7px;border:1px solid #dce4ed;padding:6px 10px;white-space:nowrap;text-decoration:none}
+.rp-metrics{justify-content:start;gap:clamp(14px,6vw,72px)}
+.rp-metrics strong{display:block;line-height:1.3;font-size:19px;font-variant-numeric:tabular-nums}
+.rp-metrics div:last-child strong{color:#1762de}
+.rp-controls input{flex:1;min-width:30px;accent-color:#2068e6}
+.replay .rp-go{background:#195fe0;border-color:#195fe0;color:white;padding-inline:18px}
+.replay button:disabled{opacity:.55}
+.rp-card,.replay .evolve-node-list{background:white;min-width:0;border:1px solid #e0e6ee;border-radius:13px;padding:13px 15px;overflow:hidden}
+.rp-line{margin-bottom:8px;flex-wrap:wrap}
+.rp-flow{display:grid;grid-template-columns:minmax(0,1fr) 202px;gap:12px}
+.replay .evolve-tree{height:216px;min-width:0}
+.replay .evolve-node-list{height:273px;padding:7px;display:flex;flex-direction:column}
+.replay .evolve-node-rows{overflow:auto;margin:0;padding:0;list-style:none}
+.replay .evolve-node-row{display:flex;gap:6px;padding:7px 5px;border:none;width:100%;align-items:center;justify-content:space-between}
+.replay .evolve-node-row.is-selected{background:#e7f0ff;color:#1554c1}
+.replay .evolve-node-row:hover{background:#f2f6ff}
+.replay .evolve-node-list-head{border:none;background:none;padding:7px;color:#1b2e49;font-weight:650;font-size:14px}
+.replay .evolve-chart-svg{width:100%;height:auto;display:block}
+.rp-detail p{margin:6px 0 12px;overflow-wrap:anywhere;white-space:pre-wrap}
+.rp-tags{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:16px}
+.rp-tags span{font-size:12px;padding:2px 9px;border-radius:5px;color:#788699;background:#f0f3f7}
+.rp-tags .hit{background:#e6f6ef;color:#167757}
+.rp-detail a{float:right;color:#1458ca}
+@media(max-width:600px){.replay{padding:12px}.rp-flow{grid-template-columns:100%}.replay .evolve-node-list{height:auto;max-height:182px}.rp-metrics strong{font-size:16px}.rp-top h2{font-size:16px}}
+.replay .evolve-node-rank,.replay .evolve-node-best,.replay .evolve-key.is-failed{display:none}
+.replay .evolve-node-row.is-best{color:#175fd6;font-weight:650}
+.replay .evolve-node-name{flex:1;text-align:left}
+.replay .evolve-node-title{font-size:13px}
+.replay .evolve-chart-x,.replay .evolve-chart-tick,.replay .evolve-chart-x-label{font-size:13px}
+.replay .evolve-tree-viewport{align-items:center}
+.replay .evolve-chart-legend{gap:12px}
+.replay .evolve-tree-score{font-size:14px}
+.replay .evolve-chart-canvas{overflow:visible}
+.replay .evolve-chart-x-label{display:none}
+@media(max-width:480px){.rp-card{padding:12px 9px}.rp-line span{font-size:11px}.replay .evolve-chart-legend{flex-wrap:wrap}}
+
+.rp-detail pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.6 monospace}
+.rp-metrics{flex-wrap:wrap;gap:12px}
+.rp-metrics strong{font-size:clamp(14px,2.7vw,18px)}
+
+.replay .rp-goal{border:0;background:transparent;color:#1859bd;padding:2px 0;font-size:12px}
+.rp-top>div{min-width:0}
+.rp-top>button{flex:none}
+.rp-metrics{flex-wrap:wrap;row-gap:8px}
+.replay .evolve-node-score{font-variant-numeric:tabular-nums;white-space:nowrap}
+.rp-scale{display:flex;gap:2px;width:fit-content;background:#f0f3f8;border-radius:8px;padding:2px;margin-bottom:8px}
+.rp-scale button{font-size:12px;padding:4px 10px;border:0;background:transparent;color:var(--dim)}
+.rp-scale button[aria-pressed=true]{color:#145ac4;background:white;box-shadow:0 1px 3px #16263d20}

@@ -1,0 +1,96 @@
+const by = selector => document.querySelector(selector);
+const graph = new Map(data.nodes.map(n => [n.key,n]));
+const svg = by("svg"), historyStack = [];
+let focused = graph.get(data.focus) || data.nodes[0];
+function append(parent,tag,value,cls) {
+  const node = document.createElement(tag);
+  node.textContent = value;
+  if (cls) node.className = cls;
+  parent.append(node);
+  return node;
+}
+function locate(n) {
+  if (n !== focused) historyStack.push(focused);
+  by("#query").value = "";
+  by("#kind").value = "";
+  search();
+  show(n);
+  window.scrollTo(0,0);
+}
+function row(parent,relation,n) {
+  const b = append(parent,"button","","row");
+  append(b,"small",relation);
+  append(b,"span",n.title);
+  b.title = n.title;
+  b.onclick = () => locate(n);
+}
+function search() {
+  const q = by("#query").value.trim().toLowerCase(), kind = by("#kind").value;
+  const list = by("#matches");
+  list.replaceChildren();
+  if (!q && !kind) return;
+  const matches = data.nodes.filter(n => (!kind || n.kind === kind)
+      && (n.title+" "+n.detail).toLowerCase().includes(q));
+  if (!matches.length) append(list,"small","没有匹配节点");
+  matches.slice(0,60).forEach(n => row(list,n.kind,n));
+  if (matches.length > 60) append(list,"small","仅显示前 60 项，请缩小检索范围");
+}
+function draw(parent,tag,attributes,text="") {
+  const node = document.createElementNS(svg.namespaceURI,tag);
+  for (const [k,v] of Object.entries(attributes)) node.setAttribute(k,v);
+  node.textContent = text;
+  parent.append(node);
+  return node;
+}
+function dot(n,x,y,root=false) {
+  const g = draw(svg,"g",{tabindex:"0",role:"button","aria-label":n.kind+" "+n.title});
+  g.onclick = () => locate(n);
+  g.onkeydown = event => {
+    if (event.key === "Enter" || event.key === " ") {event.preventDefault();locate(n)}
+  };
+  draw(g,"title",{},n.title);
+  const tone = {文献:"#087967",证据:"#087967",成果:"#6552b7",演化:"#99530b",工具:"#566276"};
+  draw(g,"circle",{cx:x,cy:y,r:root?29:19,fill:root?"#215fce":tone[n.kind]||"#46688f"});
+  draw(g,"text",{x,y:y+4,"text-anchor":"middle",fill:"white","font-size":n.kind.length>2?10:13},n.kind);
+  const title = Array.from(n.title);
+  draw(g,"text",{x,y:y+(root?46:35),"text-anchor":"middle",fill:"var(--fg)","font-size":12},
+       title.length>9?title.slice(0,8).join("")+"…":n.title);
+}
+function show(n) {
+  focused=n;
+  by("#back").disabled=!historyStack.length;
+  svg.replaceChildren();
+  const box=by("#edges"), article=by("article");
+  box.replaceChildren();
+  article.replaceChildren();
+  append(article,"span",n.kind,"tag");
+  append(article,"b",n.title);
+  if(n.detail) append(article,"small",n.detail);
+  const nearby=new Set();
+  for(const [a,b,t] of data.edges) {
+    if (a!==n.key && b!==n.key) continue;
+    const v=graph.get(a===n.key?b:a);
+    if(!v) continue;
+    nearby.add(v);
+    row(box,(a===n.key?"→ ":"← ")+t,v);
+  }
+  by("#count").textContent=box.childElementCount+" 条";
+  if(!nearby.size) append(box,"small","该节点暂时没有关联记录");
+  const visible=Array.from(nearby).slice(0,8);
+  const points=visible.map((v,i) => {
+    const angle=i*2*Math.PI/visible.length-Math.PI/2;
+    const x=230+158*Math.cos(angle),y=153+119*Math.sin(angle);
+    draw(svg,"line",{x1:230,y1:153,x2:x,y2:y,stroke:"#a5bada","stroke-width":1.5});
+    return [v,x,y];
+  });
+  points.forEach(point => dot(...point));
+  dot(n,230,153,true);
+  by("footer").textContent=nearby.size>8?"图中显示 8 个相邻节点，全部关系见列表":"";
+}
+by("#stats").textContent=graph.size+" 个节点 · "+data.edges.length+" 条关系";
+for(const kind of new Set(data.nodes.map(n=>n.kind))) append(by("#kind"),"option",kind).value=kind;
+by("#kind").onchange=search;
+by("#query").oninput=search;
+by("#back").onclick=()=>{if(historyStack.length) show(historyStack.pop())};
+by("#home").onclick=()=>{historyStack.length=0;by("#query").value="";by("#kind").value="";search();show(graph.get(data.focus)||data.nodes[0])};
+show(focused);

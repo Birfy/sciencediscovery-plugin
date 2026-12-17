@@ -1,0 +1,1 @@
+{"mode": "test_gate", "objective": "Implement solve(x,y) returning the greatest common divisor for signed integer pairs, including zero. Return a nonnegative integer.", "entrypointPath": "solver.py", "testCmd": ["run_tests.py"], "frozenGlobs": ["run_tests.py", "cases.py"], "candidates": ["unit.py", "positive.py", "euclid.py"]}

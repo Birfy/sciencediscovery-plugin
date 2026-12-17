@@ -1,0 +1,1535 @@
+# ScienceDiscovery 0.9.120 原版导入与预览
+
+安装包 SHA-256 为 `93924930093c4f252194bf5ae4a6c9281b78138c021500e8167b0226d16c5422`。本次验证从 WorkSwarm 导出实验成果，在原版 Desktop 打开、下载、创建独立副本，并在插件阅读器切换有效包和损坏包。
+
+## 环境与复现
+
+- [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14。以标签提交定位，仓内 Electron、Python 内部版本分别为 0.2.5.beta1、0.2.9.beta5。未修改宿主。
+- [原版 Desktop](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop) 使用该提交的桌面前端源码在 Chromium 运行，连接原版 API，另启动 Evolve 和记忆图谱服务。不覆盖打包版 macOS 和桌面原生文件对话框。此环境仅用来对照，插件无需另装 SD 前端。
+
+1. 先用 0.9.118 的附测试包导入原版。旧包能通过校验，但复算脚本没有进入可见的产物目录，版本代码按 Markdown 排版，见 selected34.png。新包按历史版本自己的文件类型导出，附测试时将六个文件列入原版产物。旧包仍可读，原来的排版不会自动修复。
+2. 在 WorkSwarm「扩展 → 上传文件创建」依次从 0.9.118 更新到中间版 0.9.119、交付版 0.9.120。见 installed119.png、install.png、installed.txt，核对 239 个文件，两个启用标记按宿主写入值比对。热升级后宿主 MCP 列表已注册新版本，直接调用仍返回 0.9.119。插件自检识别版本不符。完全退出后重新打开，PUCT、OpenEvolve、Idea Tree 三次直接探测均返回 0.9.120 和 ready。见 versions.txt、proof/boot.txt。新装不据此要求一律重启。
+3. 冷启动进入原任务的「科研笔记 → Evolve」，查到之前完成的 v35，35 个版本原有记录保持一致。4 个服务的工具清单前后一致，技能库存含用户禁用项。见 reopened.png、proof/reopened.json、proof/before.json、proof/boot.json。这里验证恢复和服务探测，没有在本版重新发起三种模型任务。
+4. 选「成果溯源 → 附测试复算 v35 → 下载 .sdresearch」，校验 30 条清单记录，原版流式和内存导入均通过。原版「导入会话」展示 28 个对象，导入为只读证据快照，界面提示省略项。只导出证据，未携带完整聊天记录。见 final35.png、finalIn.png、snapshot.png、proof/import.txt、proof/exports.json。中间版另测普通导出不带这六个复算附件，见 proof/exports119.json。普通包也可能含成果源代码。
+5. 在原版产物列表打开复算文件，逐个下载 solver.py、selected.py、run_tests.py、cases.py、run.json、replay.json。下载字节与导出校验值一致。版本选择从 v35 切到 v32，保留 Python 换行。见 read-*.png、finalPicker.png、previous.png、proof/catalog.json 和 proof/finalDownloads.json。
+6. 点「继续聊天」创建独立副本，在副本再次下载 solver.py，再切回原快照，仍为只读。两版各一对快照和副本，四个目录中的六个文件分别同内容、不同 inode。见 finalCopy.png、unchanged.png、proof/branch.json、proof/copies.json。原版通过自定义网关连接测试 deepseek-flash，HTTP 200，见 proof/test.jsonl。未接入 Hyperbot，未在副本发送新消息，不能据此认定模型续聊通过。
+7. 保持清单不变，将包内 solver.py 的 return 1 改成 return 0。原版拒绝导入。中间版插件仍残留上一包的操作入口。0.9.120 在 WorkSwarm「预览 → 打开本地文件」按有效、损坏、有效连续选择，失败时清空上一个文件和下载入口，再打开后正常显示测试脚本。见 finalRefuse.png、rejected.png、verified35.png、clear.png、recovered.png。
+
+## 独立检查
+
+解压验收包，先核对 SHA256SUMS。检查 proof/v35 下的 Python 源文件后运行以下命令。脚本会加载用例、基线和候选代码，用欧几里得算法另算期望值。未打包私有会话、完整研究包或凭据。
+
+```sh
+sha256sum -c SHA256SUMS
+python3 proof/check.py
+```
+
+v35 是 0.9.118 已执行的 OpenEvolve 项目候选复跑，使用先前真实模型生成的代码。本次重算基线通过 212/357，优选通过 357/357，和原始记录一致。此数值仅描述该组整数最大公约数测试。另有 290 个回归测试通过，见 tests.txt、archive.log、replay.log。这些测试不代替端到端验收。宿主热更新、完整轨迹、宿主内可写导入及其余差距仍见 PARITY.md。
+
+# ScienceDiscovery 0.9.118 历史测试复算
+
+安装包 SHA-256 为 `37f8440f5ddb0583c17b4a79af9401b2c7060c2cedb4d49fa8503def45b394e6`。在 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版、Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14、bubblewrap 实测。未修改宿主。
+
+## 复现步骤及证据
+
+1. 用 0.9.117 的测试案例生成 v32、v33，见上版记录。原始清单和脚本在本包 proof/gate，v32 的结果在 proof/origin32.json。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」升级 0.9.118。核对 239 个文件，两个子插件清单由宿主增加 enable。热升级后原始 MCP 仍指向 0.9.117。插件先核查启用状态，再使用当前版本的独立计算进程。见 install.png、installed.txt、versions.txt。
+2. 打开 v33 成果溯源。分别导出普通研究包和「附测试复算 v33」，前者没有附加测试脚本，后者含实际基线、两份冻结测试、优选、分组记录和复跑清单。普通研究包仍可能含成果代码。v33 原本没有留出组，run.json 内 test 仍为空。见 normal、suite33 截图和 proof/v33。
+3. 在工作区修改 cases.py 后再选附测试复算，界面指出该文件变化，无下载链接。在主对话下方「选基线 → v32 · PUCT · tests → 选择候选 → #1」也被拒绝，仍保留 33 个版本。见 mismatch.png、pick.png、refused.png。
+4. 恢复原文件后选择相同候选，打开「核对基线代码」。点取消，在主对话发送「重试实验」。新设计须重新确认，保留 v32 候选 #1 的 SHA-256，不沿用原实验的审批。重新验证得到 84/139，原始 solver.py 是 57/139。见 seed.png、cancelled.png、retry.png、probe.png、proof/cancel.json 和 retry.json。
+5. 主对话逐步确认后由 PUCT 运行。经限制用途的临时转发调用真实 deepseek-flash 一次，HTTP 200，服务报告 761 token，完成响应后客户端关闭连接。v34 优选使用 math.gcd，测试器也以其为参照，另用公因数穷举独立核对。见 proof/model.jsonl、firstResult.json、first.png。此次只验证执行链路，测试范围为 x 从 −10 至 10，y 从 −8 至 8，不代表算法有创新或在未见数据上的效果。
+6. 点「成果溯源 → 附测试复算 v34」，下载包内六个实验文件放入新的工作目录 work/replay118。新实验发送「实验清单：work/replay118/replay.json」，改用 OpenEvolve，确认后运行项目候选对照，无模型请求。v35 与 v34 代码摘要、分组、通过率和用例结果摘要一致。两次均通过 sdresearch.evolve_run。见 share、suite34、replay 系列截图及 proof/replayResult.json。
+7. 完全关闭本次测试的 WorkSwarm 后重开原会话，检查 v35 看板及 v34 再次导出。v35 任务未变化，v34 的六个实验文件逐字节一致。宿主 PUCT、OpenEvolve、研究树自检均直接返回 0.9.118。见 reopened.png、after34.png、proof/boot.txt、reopened.json。
+
+| 搜索 | 探索 | 复评 | 留出 | 模型请求 |
+|---|---|---|---|---|
+| v34 PUCT 从历史候选开始 | 90 → 150 / 150 | 84 → 139 / 139 | 38 → 68 / 68 | 1 |
+| v35 OpenEvolve 复算 | 90 → 150 / 150 | 84 → 139 / 139 | 38 → 68 / 68 | 0 |
+
+## 复核与边界
+
+解压验收包后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本不执行模型代码，核对代码结构、文件摘要、候选来源、357 对输入、各组分数、MCP 标识与恢复状态。插件自动化回归 287 项，另通过归档及双引擎回放检查。
+
+- 固定 [ScienceDiscovery 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407) 原版 Python 预检使用导出的实际基线，两个引擎均得到 84/139，置空函数体后均为零。见 proof/original.py、original.json。
+- 四次实际下载均核对归档清单、对象摘要和版本正文。原版 [导入库](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/packages/research-package/src/index.ts) 的缓冲及流式路径均通过。proof/exports.json、import.mts 和 import.txt 保存现场记录。为避免分发整个测试会话，仅附实验文件与摘要。尚未核对原版 Desktop 导入交互。
+- 支持同目录显式冻结的 Python 文件和单脚本 JUnit。候选可能与测试器共享进程，仅在隔离环境运行可信项目。历史接续依赖原文件和最近十次实验记录，缺失则停止导出。重复使用同一批留出用例只用于复算。此次未测试无缓存依赖安装、macOS 发行包、通配符、setupCmd 及其他未对齐模式。
+
+# ScienceDiscovery 0.9.117 冻结测试套件搜索
+
+安装包 SHA-256 为 `176d63ff5f54ebfe74ee8fddb6c096c2c98d02127ba36a96ff6f043b1b22f3c1`。使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版、Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14、bubblewrap。未修改宿主。实验由主对话确认，经 sdresearch 的 evolve_probe 和 evolve_run 进入 SD 引擎。
+
+## 操作和结果
+
+1. 在 WorkSwarm “扩展 → 我的扩展 → 创建 → 上传文件创建”安装。测试账户从 0.9.115 经未交付的 0.9.116 升至本版。核对 ZIP 内 239 个文件，两个子插件清单在安装时由宿主增加启用标记。见 install.png 和 installed.txt。
+2. 将 proof/gate 目录复制为当前任务的 work/gate116，在 Evolve 主对话发送「实验清单：work/gate116/run.json」「改用 PUCT」。目标为求两个有符号整数的最大公约数，测试覆盖 x 从 −10 到 10、y 从 −8 到 8 共 357 对输入。首次确认前修改 cases.py 触发文件变化拦截，恢复原文件后完成预检。0.9.116 在引擎启动时发现基础环境缺少 NumPy、pandas、SciPy、scikit-learn，未生成成果。证据见 changed.png、proof/changed.json、probe116.json 和 failed116.json。
+3. 安装 0.9.117 后未重启，在看板点「重新验证」，新设计 ID 沿用原清单和文件摘要。依次点击两次「确认，继续」和「确认并启动」。此版在预检和运行前检查并按需准备计算环境。本次复用已存在的独立环境，未重测无缓存安装。热升级时宿主 MCP 仍指向 0.9.115，插件核对宿主启用状态后以当前版本启动独立 stdio 服务。见 versions.txt、retry.png、puctProbe.png、budget.png 和 puctResult.png。
+4. 新实验发送「实验清单：work/gate116/model.json」「改用 OpenEvolve」，按相同步骤确认。使用会话模型 deepseek-flash，一次真实推理请求，服务报告 2,534 token。临时本地转发仅允许本任务的生成请求，模型输入不含测试源代码。HTTP 200，流读取结束后记录连接关闭，任务成功完成。证据见 openProbe、openBudget、openStart、openResult 截图和 proof/model.jsonl。
+5. 完全关闭本次测试的 WorkSwarm 并重开原会话，点「看板」。v33 的任务、代码、评分和版本记录保持一致。原生 MCP 自检中三种算法直接返回当前版本，4 组服务、9 个专家模板和 17 个已安装技能可枚举。见 reopened.png、proof/reopened.json、boot.txt 和 boot.json。
+
+| 搜索 | 用例分配 | 基线和候选复评通过数 | 留出通过数 |
+|---|---|---|---|
+| PUCT v32，3 个项目候选，0 次模型调用 | 150 探索、139 复评、68 留出 | 57 → 84、71、139 | 27 → 68 |
+| OpenEvolve v33，1 个模型候选 | 180 探索、177 复评 | 77 → 177 | 未设置，看板标明无留出 |
+
+模型使用了标准库 math.gcd，测试器也调用该函数作为参考。为避免循环验证，独立复核脚本另用穷举公因数的方法核对期望值。本例只验证搜索、评分和恢复链路，不说明算法有创新或在未测试输入上泛化。基线和每个计分候选均在隔离目录重跑，核对 ID 摘要及未舍入的原始复评分。复评事件只保留六位小数。
+
+## 与原版比对及复核
+
+- [原版测试域](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/test_gate_domain.py) 和 [预检](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/probe.py) 按用例 ID 哈希分组，置空函数体后检查分数变化。本次直接运行固定版本的原版 Python 预检，两组基线分别为 57/139 和 77/177，置空后均为零，与插件一致。见 proof/original.py、original.json。尚未逐步核验原版 Desktop 的该模式。
+- 在验收包解压目录执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本读取 proof/firstResult.json 和 secondResult.json，校验代码结构、文件及版本摘要、用例分组、每项结果摘要、运行标识和恢复记录，不执行模型代码。原版后端对照另需将固定版本的 services/evolve/src 加入 PYTHONPATH，准备其依赖及隔离执行环境后执行 `python3 proof/original.py`。插件回归 285 项，另通过归档与双引擎回放检查。
+- 此版支持同目录显式冻结的 Python 文件、单脚本命令及 UTF-8 JUnit，要求写出完整报告后正常退出。为避免误判，拒绝跳过、重名、空组、超限报告及测试期间冻结文件被改写。尚未覆盖通配符、setupCmd、任意测试框架、跨目录项目、带套件导出和从该模式历史候选继续搜索。留出按 ID 划分，同一次运行执行全套测试。候选可能与测试器共享进程，无法抵抗恶意伪造。原版 llm_judge、npu_job 等仍见 PARITY.md。
+
+# ScienceDiscovery 0.9.115 大文件与历史候选
+
+安装包 SHA-256 为 `e3ff177d32a931032c52c0a9d18e898b9f374d1651197b8a09f357c6b60ff180`。使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版、Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14。在上轮测试会话中通过「扩展 → 我的扩展 → 创建 → 上传文件创建」依次从 0.9.113 升级到中间构建 0.9.114 和交付版 0.9.115。均核对 238 个文件，两个子插件清单计入宿主启用标记。没有改动宿主。prev- 开头的截图来自中间构建。会话主标题沿用早先的数值微分任务，本轮实验未绑定研究树节点。
+
+## OpenEvolve 从历史非优选候选开始
+
+在中间构建的「选基线」中选 v27、候选 #4（此前优选为 #7），在主对话发送「改用 OpenEvolve」。确认基线，两次复评都是 0.7375。审核后点「提高预算」「确认并启动」。真实 deepseek-flash 流式生成 1 个新候选，临时转发器仅放行该请求，HTTP 200，服务报告 9681 token，已关闭。未交给模型原始表格。v29 记录基线来自 v27、#4 和对应代码摘要。所选代码只用 mpg 预测气缸数。模型生成使用六种分类器的加权投票。复评从 59/80 到 79/80，留出从 11/20 到 20/20。proof/check.py 直接汇总各分类器票数独立复核，未执行生成的源码。数据为 UCI Auto MPG，出处、许可和处理见 proof/source.md。测试集跨版本复用，不能把小样本结果当作泛化能力。见 prev-origin、prev-switch、prev-open 系列、proof/openResult.json 与 proof/model.jsonl。
+
+## 超过单个界面资源限制的真实研究包
+
+- 从三本公版小说各取 140 个不重叠片段，生成 997,248 字节 CSV。每行是压缩文本和书名编号，未加填充。出处、处理、校验见 proof/book-source.md、build_corpus.py 和 corpus.txt。按原版 planSplit 划为 280 行训练、40 行初筛、80 行复评和 20 行留出。
+- 在工作区加入 proof/books 目录，发送「实验清单：work/books114/classify.json」。中间构建首次试跑因直接使用 open() 被原版代码检查拦截，未发布。改为 pandas.read_csv，重新提交清单，逐步确认并实际执行。OpenEvolve 以项目候选对照多数类基线和常用词频率最近中心分类。v30 复评从 29/80 到 74/80，留出从 6/20 到 19/20。未请求模型。见 prev-rejected、prev-books 系列、proof/booksResult.json。
+- 点击「成果溯源 → 附数据复算 v30 → 下载 .sdresearch」。压缩包 868,641 字节，Base64 编码后超过 1 MiB。宿主分别返回 960,047 与 198,235 字节的两个资源，均为 HTTP 200。页面核对总长度和 SHA-256 后只提供一个下载链接。升级后再导出，原历史摘要与六个附件一致。独立 Chromium 故障测试中，故意缺一块或改动一个字节时无下载入口，详见 proof/transport.txt。该项仅为传输组件测试。
+- 交付版在 work/books115 复测拒绝流程，界面指出 open() 和支持的 CSV 读取方法，保持 30 个成果。取消后修正代码，重交清单生成 v31。成绩、评分配置、基线与候选代码均与 v30 相同。见 refused.png、books 系列、proof/rejected115.json、proof/againResult.json。两次均使用明确给定的项目候选，未把项目代码当作模型产出。
+
+## 工作区大文档
+
+通过主对话「预览文件：work/books114/MobyDick.txt」点「用 SD 预览」。原文 1,276,315 字节，超过宿主文本预览 1 MiB。中间构建错误显示超过 4 MB。交付版在宿主返回 too_large 时重新核对文件列表、会话和本地根目录，拒绝链接、越界和未授权读取。预览后点击下载，与公开原文逐字节相同。见 prev-tooLarge114.png、reader.png、proof/readerHash.json、proof/bookTransfer.json。此项不增加模型或实验的读文件权限。
+
+## 重启、限制与复核
+
+从 0.9.113 连续升级到 0.9.114 和 0.9.115，注册版本正确，宿主直连的三项 engine_status 都停留在 0.9.113。实验通过各自版本的数据集 MCP 运行。完全退出测试实例并重启后，三项均返回 0.9.115。开发桌面退出仍报服务树未关闭，检查进程组时仅见状态 Z 的 esbuild 和 Python 进程。升级前后与重启后的 9 个专家模板、17 项已安装技能和 4 个 MCP 工具清单一致。这里只核对清单。模型临时转发器已关闭，重启日志中的模型连接报错未计入模型验收。重启后再次从桌面入口下载 v31，历史摘要和六个附件均一致。完整包的生成时间等元数据可变。
+
+五次实际下载均通过原版 [SD 导入库](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/packages/research-package/src/index.ts) 的缓冲及流式路径。proof/import.txt 和 results.json 保存现场核对结果，另见 *Transfer.json。完整包含原会话历史，未公开。运行 import.mts 另需原版源码和现场档案。公开材料提供 v29、v30、v31 各六个附件，以及模型请求时间、状态与用量，不含密钥。
+
+解压验收材料后运行 `sha256sum -c SHA256SUMS`。使用 Python 3.12、numpy 2.2.6、scipy 1.15.3 和 scikit-learn 1.6.1 运行 `OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 python3 proof/check.py` 和 `python3 proof/check_books.py`。前者独立汇总六种分类器的投票，后者独立计算基线、词频及到各类中心的距离，均未导入插件或执行生成源码。另有 283 项单元测试、归档及回放检查。
+
+本轮验证覆盖桌面本地工作区。资源目录限 4 MiB，单个资源限 1 MiB。分块内容压缩后最多 3,120,000 字节，文件读取与各格式仍受各自上限限制。尚未覆盖原版 Desktop 的导入交互、macOS 发行包、其他程序任务模式及全部页面。用户端的同名 MCP 热更新仍受宿主限制。
+
+# ScienceDiscovery 0.9.113 数据集基线接续
+
+安装包 SHA-256 为 `a7f7d71f907b398cb9b5dbffa822aa60b2441b1afc22c79dea3127df8a69ce28`。对照 [原版 Evolve 从已有版本继续探索](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/evolve.md#L33) 和 [分片实现](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/api/src/evolution/dataset.ts)。本轮在 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版操作，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14。沿用 0.9.112 测试会话和隔离计算环境，未改动宿主。入口和操作证据均来自实际 WorkSwarm 桌面，原版同一步骤的桌面交互还未逐项核对。
+
+## 操作和结果
+
+1. 在「扩展 → 我的扩展 → 创建 → 上传文件创建」导入 ZIP，收到导入成功消息。逐项核对 237 个文件，两个子插件清单计入宿主启用标记。见 install.png 和 installed.txt。
+2. 打开上轮 v27 所在会话，在 Evolve 的「选基线」中点「沿用优选」。点「核对基线代码」，阅读器显示 v27 的第 7 个候选和代码摘要。新实验回到第 1 步，默认单次扩展、单个工作器，原有八个项目候选不会重复执行。见 menu.png、fork.png、source.png。会话标题沿用数值微分任务，此项数据实验未绑定研究树节点。
+3. 在上轮测试用 cars.csv 后加一个换行再确认，界面报文件已变化，未运行。恢复原文件再确认。两次隔离基线复评均为 0.9375，损坏候选被拒绝。见 changed.png、checking.png 和 probe.png。报错文字提示重交清单，实测恢复原字节后可在原卡片重试。
+4. 核对分片，在预算页点「提高预算」，确认启动 PUCT。临时转发器仅放行一次与此数据集实验匹配的真实 deepseek-flash 流式生成，HTTP 200，服务报告 4442 token，已关闭转发器。proof/model.jsonl 只保留摘要、时间和计数。看板显示「基线来自 v27 · 优选 #7」。见 budget.png、run.png、result.png。基线和正式执行均由 0.9.113 的独立数据集 MCP 环境完成。
+5. 点「成果溯源 → 附数据复算 v28」，在阅读器下载。核对实际基线为 v27 的 #7，与原清单中的多数类基线不同。v28 的 run.json 保存父版本、父运行、候选号、分片设置和代码摘要。前 27 项版本完整保留。见 trace.png、v28.png、proof/v28 和 proof/forkResult.json。
+
+| 版本 | 方法 | 复评 | 留出 |
+| --- | --- | ---: | ---: |
+| v27 的 #7，即 v28 的基线 | 对排量与重量进行标准化后用最近类中心分类 | 75/80 | 17/20 |
+| v28 的 #1 | 随机森林、极端随机树与 5 近邻按 2∶2∶1 软投票 | 79/80 | 20/20 |
+
+数据源为 [UCI Auto MPG](https://doi.org/10.24432/C5859H)，转换与 CC BY 4.0 许可见 proof/source.md。398 行中 258 行训练、40 行初筛、80 行复评、20 行留出。新候选使用数据中存在的五个数值特征。小留出集跨版本复用，不能据此推断新数据上的准确率。
+
+## 如何复核
+
+解压后先运行 `sha256sum -c SHA256SUMS`。在装有 numpy 2.2.6、scipy 1.15.3、scikit-learn 1.6.1 的 Python 3.12 环境运行 `python3 proof/check.py`。该脚本独立实现基线和 VotingClassifier，未导入插件或执行生成的源码。使用同一份公开数据和原版 planSplit 行号。训练和计算成绩使用同一版本的 scikit-learn，并未跨库复现。原包包含会话历史，不公开完整研究包。proof/import.mts 是现场原版双路径导入检查，另需原版源码和现场研究包。验收材料保留提取的六个附件。另有 277 项单元测试、归档与回放检查。
+
+## 重启与历史候选
+
+热升级显示 0.9.113 已连接，宿主直连三项 engine_status 仍为 0.9.112，见 versions.txt。完全退出测试桌面并重启，三项均返回 0.9.113。升级前后和重启后核对 9 个专家模板、17 项已安装技能及 4 个 MCP 工具清单一致，未逐一调用。重新打开看板仍显示 v27 的 #7 为 v28 基线。再次导出后，六个附件逐字节一致，历史摘要相同。两次导出均通过原版缓冲和流式导入库校验。见 reopened.png、after.png、proof/boot.txt、proof/results.json、proof/import.txt。
+
+在「选基线」中指定历史版本 v27，再选未胜出的 #4。两次隔离验证得到 0.7375，独立复算 59/80。一致后点击「取消」，未进入生成阶段、未新增版本。见 options.png、history.png、alternate.png、cancelled.png 及 proof/alternate.json。此项仅验收选取、基线复评与取消。
+
+## 限制
+
+接续实验需要原工作区清单和全部输入，附数据复算还需要该次基线代码在最近 10 个实验记录内。原始 CSV 不随普通导出附加。未验收超大包分块、在原版 Desktop 中直接打开这些包、macOS 发行包、跨设备迁移或全部实验模式。界面仍保留宿主的 RSI 等导航入口。本轮实测不等于全面对齐。
+
+# ScienceDiscovery 0.9.112 数据集复算与并行分类
+
+安装包 SHA-256 为 `be444d8195886b44dc5f577bf89029b223ea2c7562be8cacbc6e1db5a15c630e`。在 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版测试，使用 Debian 13 x86_64、Xvfb、Electron 43.7.6 和 Python 3.12.14。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」从 0.9.111 升级，核对 237 个文件，两个子插件清单计入宿主启用标记。没有改动宿主。沿用已有数值微分会话及已安装的计算环境，以下三个新实验都未绑定旧研究树节点。阅读器标题沿用会话主问题，实际任务见所选版本的 run.json。
+
+## 从成果回到可运行实验
+
+1. 在 v24「成果溯源」先点「导出研究包」，下载的包没有 research/experiment 附件。再将工作区测试 CSV 末尾多加一个换行，点击「附数据复算 v24」。阅读器显示数据集已变化，没有下载按钮，见 changed.png。还原字节后重新选择 v24，下载成功。此版本来自 0.9.111 的 PUCT 单变量回归，复算通过。
+2. 数据来自 [UCI Auto MPG](https://doi.org/10.24432/C5859H)，出处、许可、转换和源文件摘要见 proof/source.md。将 proof/mpg112 复制到会话 work 目录，在「Evolve → 新实验」发送「实验清单：work/mpg112/fit.json」，再发「改用 OpenEvolve」。确认目标并验证基线，核对预算，点「提高预算」和「确认并启动」。在右侧查看 v25，点「成果溯源 → 附数据复算 v25」，在阅读器确认下载。清单不含项目候选。临时转发器仅放行一次指定的真实模型请求，deepseek-flash 流式响应 HTTP 200，服务报告 1495 tokens。proof/model.jsonl 只收录摘要、时间和计数。
+3. 将 v25 附件全部放入 work/mpg112/fromExport，在新实验提交「实验清单：work/mpg112/fromExport/replay.json」，选择同一算法，确认基线和启动。v26 使用 v25 的优选代码作为项目候选，模型调用 0 次。两次代码摘要、评分配置摘要和留出分相同。这里重跑的是基线和优选评估，未重新生成模型回答。
+4. 将 proof/accuracy 复制为 work/mpg112/classification，提交「实验清单：work/mpg112/classification/classify.json」。核对 PUCT、8 个候选、2 个工作器，在主对话确认验证和启动。看板显示同步并行，进程采样也观察到两个同时存在的 Python 评估进程。v27 的多数类基线及八个最近类中心分类器均实际执行。它们是清单指定的项目代码，未请求模型。按源码及摘要对应九个节点，逐项核对复评分，下载第 7 个候选的成果。
+
+## 独立核对
+
+与 [原版 planSplit](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/api/src/evolution/dataset.ts) 比较零起始行号。398 条数据中 258 条训练，40 条初筛，80 条复评，20 条留出。复评和留出均逐片计算后取平均，每片 10 条。R² 不能按合并的 20 行解释。搜索使用的归一化基线分为 0，原始复评 R² 为负。分数仅用于核对实现，不能推断泛化能力。
+
+| 成果 | 指标 | 基线留出分 | 优选留出分 | 验证 |
+| --- | --- | ---: | ---: | --- |
+| v25 | R² | -0.877359 | 0.592293 | 真实模型生成一元线性回归，复评 R² 从 -0.190021 提高到 0.688211 |
+| v26 | R² | -0.877359 | 0.592293 | 从导出文件重跑，未调用模型 |
+| v27 | accuracy | 0.45 | 0.85 | 排量和重量两个特征。复评 75/80，留出 17/20 |
+
+解压验收材料后运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`（Python 3.10+）。该脚本用标准库独立计算，不运行候选源码或加载插件。proof/v24、v25 和 v27 保存逐字节提取的六个附件。完整研究包包含既有私有历史，未公开。proof/import.mts 是现场使用的 [原版双路径导入](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/packages/research-package/src/index.ts) 检查，另需原版源码和现场研究包。结果见 proof/import.txt、proof/results.json。该测试只验证原版导入库，未覆盖原版 Desktop 的导入交互。另有 273 项单元测试，以及归档和回放检查。
+
+## 升级与重启
+
+热升级时宿主显示已连接 0.9.112，直接调用 PUCT、OpenEvolve、Idea Tree 的 engine_status 却都返回 0.9.111。扩展检测到旧连接后使用 0.9.112 的独立 stdio 服务。三次实验的基线和正式执行均报告 0.9.112。首次查询 MCP 清单时缺少 sdliterature，稍后恢复。完全退出测试桌面并重启后，三项直连均为 0.9.112。再次打开原会话的看板和溯源，仍有 27 个版本。重新下载 v27，其历史摘要一致，六个附件逐字节相同。升级前、升级稳定后、重启后的 9 个专家模板、17 项已安装技能和 4 个 MCP 工具清单一致。见 versions.txt、proof/boot.txt、proof/before.json、proof/hot.json、proof/hot2.json、proof/boot.json 和 reopened.png。这是清单核对，未重新调用全部工具。
+
+## 仍有限制
+
+附数据复算仅限有可验证输入的完整版本，包含完整 CSV，分享前请检查授权。普通导出仍包含会话科研记录。大包受界面传输预算限制，未实现分块下载。尚未验收数据集沿用优选继续搜索、跨平台安装、多人部署和其余程序实验模式。没有复测原版全部页面，也没有验证用户的 macOS 发行包。此轮不能视为完整对齐。
+
+# ScienceDiscovery 0.9.111 数据集基线验证与模型实验
+
+安装包 SHA-256 为 `3f38bf709f6ca4e66a98e329bdc76b721b1e6586f6c4603f763654950a76595a`。使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖安装，核验 237 个文件。未修改宿主。
+
+## 桌面验收
+
+- 将 0.9.110 的测试专用数据集虚拟环境移到备份目录。用上一版的项目清单在主对话双击「确认，继续」，看到「准备计算环境 1 / 2」，核对确认入口已收起。点「取消验证」后，既有的安装进程在后台完成，未启动基线或搜索。已取消状态和 23 个成果版本保持不变。对应 prepare、cancelled、settled 记录。
+- 将本包 proof/mpg111 放在会话 work/ 目录下，在 Evolve 新实验发送「实验清单：work/mpg111/run.json」，再发「改用 PUCT」。审核后在 base.py 末尾追加一行注释，点击确认。插件报文件已变化，未运行。恢复文件，双击「重新验证」，同一实验显示「准备计算环境」和「验证基线」，随后停在第二步等待确认。旧按钮对应的验证标识已失效。
+- 确认基线复评结果，核对调用上限和模型，再点「确认并启动」。此清单没有 candidates。这一轮只允许两条符合数据集编程任务的模型请求通过临时转发器。保留请求摘要、响应码和时间，不保存密钥、请求正文或推理内容。模型服务为用户指定端点。标准模式每次输出上限 16,000 token，超时 120 秒。
+
+## 基线与模型结果
+
+两条标准请求均收到 HTTP 200。首个候选完成评分，第二条输出达到上限，未采用截断代码，未发布新成果。truncated.json 和 first.py 记录了这次失败和首个候选。独立复算的首个候选复评 RMSE 为 3.156955，实验未完成，其留出分仅为事后复算值。
+
+另建单独的一轮任务，使用同一份 UCI Auto MPG、同一套原版分片和 single.json。改用一元线性回归的明确约束，主对话发送「确认」完成基线验证，预算页点「提高预算」再确认启动。只有这一条额外流式请求，单次上限 96,000 token，服务返回 1,242 token。两个任务共三条生成请求，均使用指定端点的 deepseek-flash。临时转发器已关闭。
+
+| 结果 | 复评 RMSE | 留出 RMSE |
+|---|---:|---:|
+| 训练集均值基线 | 8.917175 | 7.595448 |
+| v24 · PUCT 车重一元回归 | 4.448468 | 3.882977 |
+
+分数是 10 行一片的 RMSE 再取均值。使用 SD 44ce4080 的 planSplit 重新生成划分，与上一版逐行相同。绝对误差与均方根误差的数值不可直接比较。本次验证只说明这份清单的一轮 PUCT 任务已完成，不能推断两轮任务或其他约束也能稳定完成。
+
+解压后运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。后者无需插件或模型，使用标准库独立拟合并核对源码、请求、版本和分数。另已用不依赖插件的 proof/replay.py 在 Linux bubblewrap 中逐片重跑基线、首个中断任务的有效候选和 v24 源码。复跑前请先审查源码，使用装有 pandas 2.2.3、NumPy 2.2.6 的独立虚拟环境执行 `python -I proof/replay.py`。数据来源与许可见 proof/source.md。
+
+## 重启与限制
+
+在同一会话另建 restart.json 项目实验，确认后看到「验证基线」，退出测试 Electron，再启动并打开原会话。界面显示「验证已中断」。点「重新验证」后同一实验复评成功，32 个分片上的 MAE 为 7.026887，与原版分片独立复算吻合。手动取消，未启动此项搜索。v24 得到保留。安装前、覆盖升级后、重启后的 9 个专家、17 个技能和 4 个 MCP 服务清单相同。补充检查通过 269 项单元测试、归档及回放。
+
+热升级后宿主原始 MCP 响应仍为 0.9.110，插件的受控 sdresearch 进程实测为 0.9.111，重启后三个宿主查询均为 0.9.111。较长验证在宿主日志中仍出现 webui.dispatch 超时，实测界面能自行更新到下一步。取消使本次结果失效，已启动的依赖安装或隔离子进程可能继续到本次操作结束。Linux 退出时还复现了进程组只剩僵尸 esbuild 导致更新被阻止。宿主两份问题报告均未提交成功。
+
+此轮没有覆盖 macOS、Windows、数据集 OpenEvolve 模型生成、并行或全部其他评分指标。原版实测对照使用 TypeScript planSplit，未在原版 Desktop 重走同一汽车数据任务。
+
+# ScienceDiscovery 0.9.110 数据集实验
+
+安装包 SHA-256 为 `4d940f9a93d114d1cb04d0b429cfa60cb671dd8b02e7b5701bfab808fb38f9bf`。以 [原版 SD 的数据集划分](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/api/src/evolution/dataset.ts) 为基准，使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主。
+
+## 如何复现
+
+1. 在「扩展 → 我的扩展 → 创建 → 上传文件创建」从 0.9.109 覆盖安装。安装后核验全部 237 个文件，两个子插件清单仅增加启用标记。将验收包里的 proof/mpg110 放到会话工作区的 work/ 下。实测复用已有 21 个版本的会话，两个新实验均未关联旧研究树节点。
+2. 点击输入框下方「新实验」，发送「实验清单：work/mpg110/run.json」和「改用 PUCT」。审核基线后点「确认，继续」。初次运行安装独立计算环境，PyPI 二进制包使用固定版本和哈希校验。试跑在 bubblewrap 中执行，测试 CSV 不含目标列，候选代码对此有断言。每个分片只复制当次训练表、测试表和执行器，答案留给外层评分。
+3. 检查两次复评基线一致，无效候选已拒绝。点「确认，继续」核对预算，点「确认并启动」。查看右侧进展、优选与独立测试。再次点击「新实验」，使用相同清单，改用 OpenEvolve 后重复操作。两项任务均走 sdresearch.evolve_run，使用清单内四个真实项目候选，模型调用均为零。
+4. 在成果溯源导出普通研究包。核验 25 个逻辑文件、23 个版本的正文摘要以及两项优选程序。未附项目源文件或数据 CSV。因包含旧会话内容，验收材料仅提供归档摘要与本轮实验记录。
+
+## 结果和复算
+
+[UCI Auto MPG](https://doi.org/10.24432/C5859H) 共 398 行，训练 258 行，探索 40 行，复评 80 行，独立测试 20 行。分片各 10 行。原版 TypeScript planSplit 在种子 42、0、2147483648 和 4294967295 下与插件逐行一致。实测使用 42。数据来源及删列说明见 proof/source.md。
+
+| 引擎 | 版本 | 扩展 | 复评 MAE 基线 → 优选 | 独立测试 MAE 基线 → 优选 |
+|---|---|---:|---|---|
+| PUCT | v22 | 4 | 7.877791 → 3.451808 | 6.081163 → 2.961004 |
+| OpenEvolve | v23 | 4 | 7.877791 → 3.451808 | 6.081163 → 2.961004 |
+
+解压后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`（Python 3.10+）。复算器仅使用标准库和原版分片，独立计算均值基线、四个回归模型的复评分及留出误差，检查源码、成果和服务版本。两次均按复评结果选中第 4 个候选车重。事后独立计算发现排量在 20 行留出集误差更低（2.897749），不能据此回头改选。两引擎收到相同的预设候选顺序，此结果仅验证执行和评分，不能推断两种搜索算法的优劣。
+
+## 升级与边界
+
+安装后同名 MCP 已 connected，宿主原始 engine_status 对 PUCT、OpenEvolve、Idea Tree 均返回 0.9.109。插件在发送实验数据前核验宿主连接，通过本版受控 stdio 会话提交单次任务，基线和正式实验记录实际版本均为 0.9.110。完全退出再启动后，三个宿主响应均更新为 0.9.110，重新打开会话能看到原结果。9 个专家、17 个技能和 4 个 MCP 服务的清单与升级前一致。补充检查通过 265 项单元测试、归档和回放。
+
+首次安装和复评期间界面暂时仍显示第一步，日志出现 webui.dispatch 超时，随后自动进入下一步，无需再次点击。仍需改善长操作的等待提示和重复提交保护。普通研究包沿用会话原题，跨课题实验应以具体成果的目标与摘要为准。当前数据集模式不能直接导出含 CSV 的复算包或点选优选作为下一项实验的基线，需将候选另存并更新清单。此轮未验收数据集模式的模型生成、其他指标、并行、macOS 或 Windows。原版对照为实际执行 TypeScript 划分和使用原生引擎，未在原版 Desktop 重走同一汽车数据任务。
+
+# ScienceDiscovery 0.9.109 项目实验复算包
+
+安装包 SHA-256 为 `be8f3f4ab09e0434fd2399d967efad41b944ffe224704e1b02de8d271f2466d1`。实测使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14，未修改宿主。版本标识差异见 0.9.105 的环境说明。
+
+## 操作和边界
+
+在「科研笔记 → 成果」选中已完成的项目程序实验，点击「附源码复算 v…」，在 SD 阅读器下载 .sdresearch。该按钮对应选中的版本和实验标识。只有项目清单、基线、评估器和优选代码都能匹配运行时的摘要，才会生成附源码包。通过宿主的会话文件接口读取，不读取项目里的其他候选。普通「导出研究包」只打包会话已保存的内容，仍可能含成果代码。打包不会执行代码。
+
+研究包是 evidence 类型。复算文件在逻辑路径 research/experiment 下，含 baseline.py、evaluate.py、candidate.py 和 run.json。run.json 提供实验标识、指标、方向、测试分片、期望结果和源码摘要。此功能用于复算最终留出分数，不重演模型生成过程和搜索队列。依赖环境、原始项目目录及外部数据未附带。分享前须检查代码和会话资料。
+
+## 实测
+
+| 桌面操作 | 结果 | 证据 |
+|---|---|---|
+| 上传 ZIP 覆盖 0.9.108，进入原会话 | 核对 235 个安装文件。原有 21 份成果保留，历史项目实验出现新入口 | install.png、installed.txt、before.png、after.png |
+| 选择 OpenEvolve v21 下载复算包 | 包内有四个复算文件，基线与优选 MAE 分别为 0.045233081870 和 0.045131772842 | v21.png、proof/v21 |
+| 在测试项目的评估器追加一行注释，再点 v21 | 提示评估器已变化，没有下载链接。此时导出普通研究包仍成功，不含上述四个文件 | changed.png、normal.png、proof/changes.txt |
+| 恢复评估器再导出同一版本 | 四个文件与原 v21 逐字节相同，无需新建实验 | restored.png、proof/results.json |
+| 切换到 PUCT 项目候选 v17 和 OpenEvolve 会话草案 v15，分别导出 | v17 复算出 0.045233081870 → 0.045234387547，v15 为 0.045187018903 → 0.045232784742，均保留真实退步 | select17.png、select15.png、v17.png、v15.png、proof/v17、proof/v15 |
+| 关闭并重启测试桌面，再次导出 v21 | 两次选择之间的 v15 仍可见。重新选择 v21 后四个复算文件与重启前一致。9 份专家模板、17 项技能和 4 组服务工具快照一致 | reopened.png、reboot.png、proof/before.json、proof/hot.json、proof/boot.json |
+
+在扩展热升级后，宿主 MCP 配置显示 0.9.109，原连接仍回报 0.9.108。导出无需重启。冷启动后 PUCT、OpenEvolve、研究树三项均回报 0.9.109，见 versions.txt 和 proof/boot.txt。依赖沿用原环境。本轮没有再次请求模型，v20 和 v21 的真实模型请求及实验记录见 0.9.108。
+
+## 独立检查
+
+从真实桌面下载普通研究包一份、复算包五份。校验包清单、对象摘要、全部版本正文与历史摘要。通过原版 [SD 导入实现](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/packages/research-package/src/index.ts#L768) 的内存导入和流式导入分别读取六个包，比较记录与下载包摘要。两种路径均通过。见 proof/import.mts、proof/import.log。此项验证为原版导入库实测，未在原版 Desktop 界面逐个导入。
+
+复算包的基线和候选代码分别在新的 bubblewrap 隔离目录中执行，测试分片为 9、6。十次执行均返回有效指标，数值与保存记录完全一致。见 proof/isolated.txt 和 proof/results.json。另以三角恒等式对 288 个留出点独立复算，容差 1e−10。验收材料保留三份不同实验的复算文件和摘要，省略含其他会话记录的整包。下载、解压后运行 `sha256sum -c SHA256SUMS` 及 `python3 proof/check.py` 即可核对。该校验只读取数值与源码摘要，不执行下载的候选程序。
+
+补充检查包括 262 项单元测试、安装包归档和回放。未验证 Windows、macOS、多用户和超限研究包。项目文件已删除或被修改时需恢复原始输入才可生成复算包。宿主单个界面资源限制仍影响超大导出。
+
+# ScienceDiscovery 0.9.108 程序实验的扩展预算和同步并行
+
+安装包 SHA-256 为 `339db4cd9e7532f3fe478d39de7477ba6034088380730d257cea60f3390174ee`。实测使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14，未修改宿主。版本标识差异见 0.9.105 的环境说明。
+
+对照 SD [程序实验上限](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/packages/schema/src/evolve-budget.ts#L25-L46) 和 [每个工作器至少 4 次扩展的校验](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/api/src/evolution/proposal.ts#L540)。本轮对照来自固定版本源码，没有重新实测原版对应上限。插件按批同步并行，单工作器保留历史 1–3 次短实验。模型工具 create_evolve_run 接受 workers，get_evolve_budget 返回上限。压缩专项、文本的扩展数上限保持 12、3。本次模型并行通过桌面确认启动，未验证模型主动填写 workers 的情况。
+
+## 安装和重启
+
+在扩展管理内上传 ZIP 覆盖 0.9.107，核对 235 个文件。宿主将两个子插件标为启用。热升级后原始 MCP 的清单已更新，直接调用 engine_status 仍返回上一版。前两次实验由插件使用本版 sdresearch 执行。关闭并重开测试桌面，PUCT、OpenEvolve、研究树三项均返回 0.9.108。重启前后 v17 记录一致。核对宿主的 9 份专家模板、17 项技能和 4 组服务工具快照相同。见 install108.png、installed.txt、versions.txt、reopened.png、proof/boot.txt、proof/hot.json、proof/reboot.json。此环境已有依赖，本轮未重测无依赖机器。
+
+## 桌面操作与结果
+
+进入原会话，在主对话点新实验，发送「验证节点 6：work/parallel108/run.json」。通过「改用 PUCT」或「改用 OpenEvolve」选择引擎。确认基线和评估器试跑，再确认预算。全部实验关联同一研究树节点。初始 15 个版本保持原样。以下指标均为留出集 MAE，越低越好。
+
+| 操作 | 实测 | 证据 |
+|---|---|---|
+| 40 次扩展时发送「并行 7」并确认 | 不能整除，仍在第 3 步。发送「并行 8」后在同一设计上启动 | invalid.png、badWorkers.json、openBudget.json |
+| OpenEvolve v16、PUCT v17，分别 8 个工作器 | 各自评分 40 个不同项目候选。两者复评均选 β 为 −0.13，留出误差由 0.045233081870 升至 0.045234387547。看板显示退步 | openDone.png、puctDone.png、run.json、openResult.json、puctResult.json |
+| PUCT v18、OpenEvolve v19，改用 dense.json | 各自评分 32 个候选。将每组相位从 24 增至 768，候选集合也变化，两者均选 β 为 −0.01。留出误差由 0.045295535378 降至 0.045134602115 | densePuctDone.png、denseOpenDone.png、densePuctObserved.json、denseOpenObserved.json |
+| PUCT v20，改用 model.json，2 个工作器，总预算 192000 token | 两条真实 deepseek-flash 流式请求重叠 36.38 秒，共报告 16088 token。两个新候选均计分，选 β 为 1e−12。留出误差由 0.045233081870 降至 0.045131773631 | modelRunning.png、modelDone.png、modelResult.json、model1.jsonl、model2.jsonl |
+| OpenEvolve，2 个工作器，总预算 256000 token | 首次两条请求均先收到 HTTP 200，约 20 秒后连接中断。没有结束标记，拒绝截断结果，无新增成果。随后从看板点「重新验证」，重新核对基线、提高预算并确认 | remoteFailure.png、remoteResult.json、remote1.jsonl、remote2.jsonl、retryDesign.png |
+| OpenEvolve 重试 v21 | 服务报告 49708 token，实际 2 次生成，新增 2 条评分。复评选择 #2，留出误差由 0.045233081870 变为 0.045131772842 | retryDone.png、retryResult.json、retry1.jsonl、retry2.jsonl、export21.json |
+
+## 并发、预算与结论边界
+
+两次 40 候选实验及两次 32 候选实验都用项目明确指定的代码，无模型调用。开发时首次试跑发现 8 个工作器分 4 个探索分片会让一半工作器拿到空任务，只完成 20/40。现在对超过 4 个工作器的批次轮转共享探索分片，候选槽位加锁分配，不挪用复评和留出分片。40 个候选逐个核对源码摘要，未缺失、未重复。模型并行仍可能生成重复提案，工作器数不保证候选多样性。
+
+首次进程采样不充分。v16 只采到 2 个直接子进程，v17 采样依赖本机不存在的 /proc 线程 children 文件，记录的零没有解释力。v18、v19 改用独立观察脚本，匹配评估器与候选哈希，采集隔离评估目录、Python 进程和脚本在临时目录写出的单调时钟区间。PUCT 最多观测到 6 个不同候选的 Python 进程，捕获的计算区间有 2 个不同候选重叠。OpenEvolve 两项均为 1，其归档合并阶段逐个复评。采样可能遗漏短进程。不能据此认定 8 个工作器可以同时复评 8 个不同候选，也没有证明加速比。模型端并行以请求日志中的重叠时间单独验证。
+
+模型调用经过仅监听回环地址的临时转发器，每轮只放行两条指定模型的程序生成请求。保留请求摘要、状态、时间和用量，不保存密钥、请求正文或推理内容。模型先看到同一基线，首批两份请求内容的摘要相同。OpenEvolve 重试时两个候选的注释不同，但返回值均为 1e−6。因此只有一个新的参数值。首批按单次输出上限乘以 2 预留。下一批无法预留时不再生成，已得到的有效候选继续完成独立测试。预算预留不等于计费。中断调用的账单未知。
+
+这些实验检验调度、复算与失败处理，不能从一个参数搜索推导出一般数值微分结论。验证依据为固定评估脚本及给定采样。研究树中的假设有待独立检验。
+
+## 复核
+
+在验收 ZIP 解压目录运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。后者独立核对源码 SHA-256、逐项评分、留出误差、请求状态、节点关联、版本和工具记录。通过三角恒等式对 576、288 点及加密后的 18432、9216 点分别复算，不运行模型生成的代码。表中 JSON、JSONL 文件都在 proof 目录下。项目清单的研究包只包含成果和来源记录，未打包工作区原始脚本。复核时从桌面下载的研究包提取版本正文，按保存的哈希匹配本次项目基线与评估器，在 bubblewrap 内重新执行。验收材料包含这次实验输入和筛选后的记录，未公开含其他会话材料的研究包。
+
+补充检查通过 258 项单元测试、安装包归档及回放校验。单独在 Chromium 加载包内组件，检查 16 节点研究树在 4 种窗口中的显示、历史成果两层引用及焦点恢复、1UBQ.pdb 的 Mol* 查看和无 WebGL 降级。组件检查不代替桌面验收。未覆盖多平台、持续干预、原队列断点恢复及全部工作器数的真实模型并发。
+
+# ScienceDiscovery 0.9.107 程序实验的预算与独立测试
+
+安装包 SHA-256 为 `2d6b8663b7eb97783f8d22bf36001d22dfdcc314d3a0a0ccea4d2e4e46d8f442`。实测使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14，未修改宿主。版本标识差异见 0.9.105 的环境说明。
+
+对照 SD [预算常量和扩展次数](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/packages/schema/src/evolve-budget.ts#L25-L110) 与 [停止原因和允许完成独立测试的条件](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/cancellation.py#L15-L33)。本版仅在下一次输出额度不足时向引擎传递预算停止原因。用户主动停止、等待超时或断线不触发这条路径。预算默认与最高值为 600,000 token，可在主对话下调。按服务商报告的总量扣减，缺失时按预留额度扣减。预留按输出上限计算，未包含对下一次输入长度的精确预估，因此无法保证实际计费上限。
+
+| 桌面操作 | 结果 | 证据 |
+|---|---|---|
+| 在 0.9.106 同一会话从「我的扩展」上传 0.9.107 | 235 项核对通过。旧 MCP 进程仍回报 0.9.106，插件识别差异，改由当前版本处理。4 项服务、17 个技能和 9 个专家模板清单一致 | prior.png、install107.png、installed.txt、versions.txt、proof/resources.json、proof/hot.json |
+| 对已停止的 PUCT 点重新验证，节点 6 沿用 β = −0.07。主对话改为 2 次扩展，提高预算，发送「总预算 96000 token」并确认 | 共 1 次真实模型请求，返回用量 16,295 token，余额不足下一次预留。1 个候选计分，未请求第 2 个。看板明确显示预算不足，完成独立测试并保存 v14 | puctProbe.png、puctBudget.png、puctRunning.png、puctDone.png、proof/puct.jsonl、proof/puctResult.json |
+| 从「选基线」沿用 v14 优选，在主对话改用 OpenEvolve，确认隔离试跑，指定 2 次扩展。提高预算后先给总额 96,000 再点启动 | 未达单次输出预留 128,000，仍处于第 3 步，未提交请求或新成果。输入「总预算 128000 token」后才可确认 | openDraft.png、openProbe.png、openBlocked.png、proof/openBlocked.json、openBudget.png |
+| 通过主对话确认 OpenEvolve，生成期间回到成果页，查看 v14 溯源并下载复算包 | 通过真实模型生成 1 个候选，用量 74,328 token。余额不够预留第二个请求。保存 v15，看板标明独立测试退步 0.10% | openRunning.png、artifactsRunning.png、trace14.png、openDone.png、proof/open.jsonl、proof/openResult.json |
+| 在成果页分别点击复算包 v14 和 v15，在 SD 阅读器下载 | 校验两份包中的清单、脚本、代码、评分规则和分片。按导出分片 9、6 在 bwrap 隔离环境重新执行基线与优选，均与原始结果一致 | export14.png、export15.png、proof/export14.json、proof/export15.json |
+| 完全退出测试桌面后启动，再查原会话和服务 | 两次搜索结果和来源保留。宿主的三个引擎自检都返回 0.9.107 | proof/boot.txt、proof/openRestart.json、proof/reboot.json、reopened.png |
+
+## 分数如何解读
+
+验证误差和留出误差均为 MAE，越低越好。PUCT 生成的 β 为 1e−12，复评为 0.045112430431，略高于原基线 0.045106880289，故 v14 保留基线。该候选的事后留出复算为 0.045131773631。这一数值未参与选择，也没有替换 v14 的独立测试成绩。
+
+OpenEvolve 从 v14 继续，生成 β = −0.12797434，复评误差降至 0.045103051040。独立测试误差从 0.045187018903 上升至 0.045232784742。v15 记录了此次退步，两次搜索都没有证明新候选在独立测试上优于基线。
+
+
+## 验证范围
+
+两次均使用同一台已安装插件的 WorkSwarm 桌面、同一节点和评估器。使用用户指定的真实模型服务，经本机转发器仅放行已确认的 deepseek-flash 程序请求。每个实验只允许一个请求，额外请求会被记录并拒绝。未出现额外请求记录。归档请求哈希、接收时间、HTTP 状态和流式用量，未保存密钥或模型推理过程。最终成果引用 sdresearch 的实验运行 ID 和评分规则哈希。此处“预算不足”指余额不够预留完整的下一次输出，未实际消耗 600,000 token。
+
+解压后运行 `sha256sum -c SHA256SUMS` 及 `python3 proof/check.py`。脚本不导入插件，不运行候选源码。独立读取 β，由三角恒等式对验证集 576 点和留出集 288 点复算。按复评分片选择优选，再对照独立测试。脚本也对未胜出的候选计算留出误差，仅作事后核对，不用于选择。完整研究包包含会话历史，未直接公开。验收材料提供试验输入、候选、评分、筛选后的节点和版本数据、复算包元数据及重新执行结果。
+
+补充检查包括 255 项单元测试、安装包回放和归档脚本。浏览器内单独加载包中组件，核对 16 个节点在四种窗口下的显示和缩放、历史研究包的两层引用及焦点恢复、1UBQ.pdb 的 Mol* 和无 WebGL 降级显示，均通过。见 proof 中的 tree_canvas、report_archive、molstar、reader 日志。组件检查不代替桌面验收。
+
+尚未覆盖服务商真实账单、墙钟超时和预算同时触发、持续干预、并行工作器、全部平台。当前扩展程序实验为串行 1–12 次，单次隔离评估限时 8 秒。原版提供更多扩展次数、并行度和不同的候选时限。热升级后原始 MCP 连接仍可能指向上一版。
+
+# ScienceDiscovery 0.9.106 在模型生成程序期间停止实验
+
+安装包 SHA-256 为 `ead7c8569e003dc03e0e19f71d9416bb817f4d02dd0118394b31c82f9d002702`。在 Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14 下运行 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版。未修改宿主。版本标识差异见 0.9.105 的环境说明。
+
+对照 [原版 SD 的停止语义](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/cancellation.py#L15-L33)。本次验证用户主动停止，保留已经计分的进展，不追加留出测试。预算耗尽时的收尾另行验证。
+
+| 桌面操作 | 结果 | 证据 |
+|---|---|---|
+| 0.9.105 在研究树节点 6 沿用已中止实验的 #1，确认基线和预算，OpenEvolve 收到首段流后点「停止实验」 | 已取消，未出现新候选，原始状态仍留有 pendingModel。点击至本地客户端断开约 0.893 秒 | prior.png、oldBudget.png、oldStart.png、oldStopped.png、proof/old.jsonl、proof/oldAfter.json、proof/oldDelayed.json |
+| 「我的扩展」上传 0.9.106，回到原会话点「重新验证」 | 235 项核对通过。旧记录显示已取消，历史检查点未保留请求阶段。新实验回到第 1 步，需要重新确认。宿主 MCP 注册 0.9.106，热升级时实际响应仍为 0.9.105，插件自检发现差异，试跑使用 0.9.106 | install106.png、installed.txt、versions.txt、upgrade.png、retry.png、proof/retry.json、hotProbe.png |
+| 选择提高预算，确认并启动 OpenEvolve，收到首段流后点停止 | 客户端约 0.557 秒后断开。看板说明正在等待第 1 次模型回复时停止，0/1 计分。记录中只保留停止阶段和编号，清除 pendingModel | openBudget.png、openStart.png、openStopped.png、proof/open.jsonl、proof/openBefore.json、proof/openAfter.json |
+| 退出测试 Electron，再启动并打开同一会话看板 | 记录与退出前一致，未重发。4 项服务、17 个技能及 9 个专家模板清单保持一致。三项引擎自检都报 0.9.106。刚启动时网关尚未就绪，等待就绪后复查通过 | reopened.png、proof/openRestart.json、proof/boot.txt、proof/resources.json、proof/hot.json、proof/reboot.json |
+| 再次重新验证，在主对话发送「改用 PUCT」，确认试跑和提高后的预算，收到首段流后点停止 | 新 ID 仍指向节点 6 的同一基线。客户端约 0.463 秒后断开。看板显示已停止，计分仍为 0/1 | puctProbe.png、puctBudget.png、puctStart.png、puctStopped.png、proof/switch.json、proof/puct.jsonl、proof/puctAfter.json |
+| PUCT 重新验证，使用标准预算，在非流式请求发出后点击停止 | 点击至客户端关闭约 0.253 秒。约 81.5 秒后上游返回 HTTP 200，此时客户端已关闭。再次核对状态，未写入迟到结果 | standardProbe.png、standardBudget.png、standardStart.png、standardStopped.png、proof/standard.jsonl、proof/standardLate.json |
+
+## 验证方法和边界
+
+沿用节点 6 的五点差分实验，基线 β 为 −0.07。四次在已安装的桌面端使用主对话确认并通过 sdresearch 试跑。以用户指定的模型服务为上游，测试机的本地转发器仅允许指定的 deepseek-flash 程序请求。每次放行一个请求，记录原始请求的 SHA-256、模型名称、流式标志、时间与 HTTP 状态，不归档密钥、请求正文或模型输出。没有使用录制的模型回复。old、open、puct、standard 的记录均在 proof 目录。Before 表示停止前，After 表示停止后，Late 表示稍后读回的状态。
+
+计时从自动化调用点击动作前的时间戳起，到本机转发器读到客户端 EOF 为止，包含界面响应延迟。流式测试先观察到上游 HTTP 200 和首行响应，未检查首行是否含候选代码。链路断开只能证明本地客户端已经关闭。对端可能继续运行，服务端计费需按服务商记录核对。标准预算下，测试转发器主动等待已发出请求的上游响应，以便检查迟到的数据能否影响会话。
+
+各次都只有基线计分，未发布新候选、优选、留出测试或 v14。已将现场会话的版本、实验列表和分支逐项与 v13 时的快照比较，布尔结果保存在 unchanged，不公开全部会话。安装包内未包含测试转发器。独立复核可在解压目录运行 `sha256sum -c SHA256SUMS` 及 `python3 proof/check.py`。脚本读取基线常量，由三角恒等式复算 576 个验证点的 MAE 为 0.045106880289，核对已保存的候选来源、评估器哈希、请求阶段、事件顺序和重启状态。它无法代替现场的网络与桌面测试。
+
+253 项单元测试通过。archive.log 和 replay.log 含离线检查，不能作为模型实测结果。未覆盖服务商账单、全部模型后端、已收到候选但尚未评估时停止的桌面操作、预算耗尽后的最终评估、原队列续跑或其他平台。热升级后宿主 MCP 仍可能保留旧连接。Linux 开发容器在实验已停的情况下退出也复现了服务树退出告警，仅剩 Z 状态 esbuild。两份宿主报告均未提交成功。
+
+# ScienceDiscovery 0.9.105 桌面重启与实验恢复
+
+安装包 SHA-256 为 `f577cf3be4fa202ca463c5b9487d406f25cd8bb172fe9127f7e3d2f83c767a4d`。Debian 13 x86_64 容器，Xvfb，Python 3.12.14，Electron 43.7.6，个人模式，未修改宿主。WorkSwarm 使用 [v0.2.11.beta1 的源码](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753)，运行入口 main.cjs 与该标签的 Git blob 一致。标签内 Electron package.json 标为 0.2.5.beta1，顶层 pyproject.toml 标为 0.2.9.beta5。测试为开发构建，未覆盖正式分发包或 macOS。
+
+对照 SD 固定提交的 [PUCT](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/puct_engine.py#L1132) 与 [OpenEvolve](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/openevolve_engine.py#L868)。两处实现都拒绝仅靠序号恢复引擎。插件允许重新选择已评分程序作为基线，生成新实验 ID 并重新确认。每个会话最多额外保留 3 次符合条件的中止记录，仅供原分支选择。尚未重建原搜索树或种群，也未验证原版完整 UI 的恢复路径。
+
+| 桌面操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 0.9.104 在节点 6 确认 PUCT，显示 1/4 时向测试 Electron 主进程发 SIGTERM，重新启动 | 基线和候选 #1 留存，原先只显示检查模型、样本和宿主连接的笼统提示。既有 12 个成果版本未变 | prior104.png、proof/beforequit.json、proof/onexit.json |
+| 上传 0.9.105，打开相同会话，点「重新验证」 | 核验安装文件 235 项。旧记录仍保留原提示。新设计回到第 1 步。宿主 MCP 仍返回 0.9.104，插件改用本版服务。完全退出后再开，宿主三项检测均返回 0.9.105 | install105.png、installed.txt、versions.txt、upgrade.png、retry.png、proof/upgrade.json、proof/retry.json、proof/boot.txt |
+| 确认试跑和四次扩展，PUCT 进度为 1/4 时退出桌面 | 网关关闭前仍完成 4 个候选的实际评估，生成 v13。退出窗口和主动点击停止有不同效果。前 12 版未变，实验列表按 10 条滚动。成果、节点 6 与 MCP 工具记录的运行 ID 一致 | probe.png、budget.png、running.png、finished13.png、proof/stop105.json、proof/onexit105.json、proof/result13.json |
+| 选基线，选择先前中止的 PUCT 候选 #1，再次确认试跑 | 即使已有 v13，仍能选回旧实验。新设计复评通过，进入第 2 步 | history.png、archived.png、chosen.png、validated.png、proof/fork.json |
+| 新建 OpenEvolve，发送「验证节点 6：work/stop105/run.json」，确认四次扩展，1/4 时再次发 SIGTERM | 本次在最终结果返回前断开。重启后显示已中断，只有基线与候选 #1 计分，没有留出测试、优选或 v14，没有自动重跑。重启前后记录相同 | budgetOpen.png、runningOpen.png、reopened.png、proof/openRunning.json、proof/openStopped.json、proof/openRestart.json |
+| 新实验 → 选基线 → 最近中止的 OpenEvolve → #1 → 确认，继续 | 能同时看到两次中止记录。两种引擎的 #1 都是 β = −0.07，复评 MAE 都为 0.045106880289，停在第 2 步等待确认。两次沿用均未复用授权 | both.png、openPick.png、openStart.png、openValidated.png、proof/openFork.json |
+| 对比升级前、热升级及两次重启后的服务、技能和专家清单 | 4 项服务、17 个技能和 9 个专家模板清单一致。未在本轮逐项调用 | proof/resources.json、proof/hot.json、proof/reboot.json、proof/final.json、proof/afterboot105.txt |
+
+## 独立核算
+
+解压后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。复算只使用标准库，通过语法树读取常量，由三角恒等式独立计算五点差分误差，不加载插件或执行候选。复评分片共 576 点，留出分片共 288 点。基线和四个候选的复评 MAE 依次为 0.045383033473、0.045106880289、0.045286191411、0.045190550064、0.045111312661。PUCT 选择 #1，留出 MAE 从 0.045233081870 降至 0.045187018903，下降约 0.102%。此结论只适用于该组样本。
+
+本轮为项目程序实验，实际使用 sdresearch 和 bwrap，模型调用 0 次。清单位于 proof/run.json。PUCT 使用 measure.py，OpenEvolve 在其单独项目目录中使用 long.py 的内容作为 measure.py。两者分别对部分参数等待 3 秒或 4 秒以留出退出操作时间，计算公式相同。单元测试 251 项通过，archive.log 与 replay.log 是补充检查。未覆盖模型生成中断、强杀整个进程组、停电恢复或所有功能。
+
+Linux 开发容器退出时三次出现宿主服务树未关闭的告警，退出后对应进程组只剩僵尸 esbuild。已整理独立复现报告，未验证实际安装更新是否受阻。热升级后宿主 MCP 仍可能指向旧进程，插件的版本检测和独立处理仅覆盖插件自身的任务。
+
+# ScienceDiscovery 0.9.104 中止程序实验后沿用候选
+
+安装包 SHA-256 为 `0b2b6ff673c6cb168958b63e28c61f680979f19d418695a61d25bd6ad9f06e7e`。测试环境为 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。没有改动宿主。对照原版 [停止原因及是否允许留出测试](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/cancellation.py#L18) 和 [候选源码保存](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/candidates.py#L64)。本轮测用户主动停止，未测预算耗尽后的收尾。
+
+| 桌面操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 在「我的扩展」上传 ZIP，回到节点 6 的会话 | 核验 235 项。升级前 11 个版本和 10 个实验。宿主 MCP 仍报 0.9.103，插件按 0.9.104 处理 | install104.png、installed.txt、versions.txt、prior.png |
+| 选择新实验，发送「验证节点 6：work/stop104/run.json」 | 清单、基线、评估器和四个项目候选在 proof 中。基线 β = 0.31，候选 #1 为 −0.07。评估器计算五点差分误差，第二项设置 3 秒等待便于操作，不改变评分公式 | start.png、probe.png、budget.png、proof/run.json、proof/measure.py |
+| 确认 PUCT，看到 1 / 4 后点「停止实验」 | 已取消，仅保留基线与 #1 的计分。没有独立测试结果、优选、成果版本或新增实验记录 | runningpuct.png、stoppuct.png、candidatespuct.png、proof/puct.json |
+| 临时给评估器加一行注释，点「选基线」下的「本次 · 候选 #1」 | 文件变化触发拦截，恢复原文件后重选回到第 1 步。核对并确认，新基线复评 MAE 为 0.045106880289，符合此前 #1 的归一化得分。未沿用授权 | changed.png、restoredpuct.png、validatedpuct.png、proof/changed.json、proof/puctFork.json |
+| 取消草案，在新实验下选 OpenEvolve，重新提交同一清单，在 1 / 4 时停止，完全退出后重启 | 重启前后保留的第一个候选、代码和评分一致。没有创建新版本。三项宿主引擎自检都返回 0.9.104，宿主资源清单一致 | budgetOpen.png、runningopenevolve.png、stopopenevolve.png、reopened.png、proof/openevolve.json、proof/afterboot.json、proof/boot.txt |
+| 从「选基线」选择本次 #1，重新核对并试跑 | 草案来源为中止的 OpenEvolve 实验，保留原始编号、源码和评估器摘要及研究节点。验证阶段实测 MAE 与 PUCT 相同。选择提高预算并确认一次扩展 | restoredopenevolve.png、validatedopenevolve.png、source.png、modelBudget.png、actual.png、proof/openevolveFork.json |
+| 主对话确认一次真实生成，打开看板和成果溯源 | deepseek-flash 通过流式接口返回 β = −0.11，服务报告 76,826 token。复评 MAE 从 0.045106880289 降至 0.045104158073，独立测试 MAE 从 0.045187018903 升至 0.045218593327。看板显示「退步 +0.07%」。v12 记录了中止实验的 ID、#1、原始代码摘要、评估器摘要及关联节点。原有 11 个版本不变 | done.png、trace.png、proof/v12.json、proof/requests.jsonl、proof/responses.jsonl |
+
+解压后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本提取候选中的常数，以三角恒等式独立复算实测的复评和留出误差，比较代码及评估器摘要，不执行候选。两次中止运行只核对已计分部分。模型请求经临时本地转发，记录请求摘要、是否含基线、模型与 HTTP 状态等元数据，未打包密钥或流式原文。249 项自动化测试和离线回放检查为补充。
+
+当前可沿用的是本分支当前中止程序实验中已经送达会话的计分候选。替换当前实验前需要先选择，旧版只存分数的中断记录无法补回源码。新草案需要重新验证并授权。原搜索队列、随机状态、未完成的请求和未送到宿主的候选均没有恢复。此次中止发生在项目候选搜索期间，模型在后续新实验中实际调用一次。模型生成过程中停止、运行时强制退出以及 macOS 生产版仍待回归。
+
+# ScienceDiscovery 0.9.103 退出 Evolve 与恢复确认
+
+安装包 SHA-256 为 `f46eeb6536ef32be3ed183f5d334a7c15ebf6e6cba6a1a216d29fbd36d0585d7`。使用 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。没有改动宿主。对照 [原版 Evolve 版本及评估说明](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/evolve.md#L29)。本次验证设计期退出、历史文件变动、覆盖升级和同版重启。运行中任务的断点恢复另行验收。
+
+| 桌面操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 0.9.102，在 v7 选择 #2 前，临时给测试评估器增加一行注释 | 读到变化后原地提示，未改变原设计 ID。恢复原文件，再选同一候选，成功回到第 1 步 | proof/changed.png、proof/changed.py、proof/restored.png、同名 JSON |
+| 取消这份草案，选 v11 的 #1，确认试跑后完全退出并重启 | 该候选由上轮真实模型生成。β = −0.22014。两次试跑复评 MAE 为 0.045117861708。重启后仍在第 2 步。点输入框的 × 返回普通会话，右侧仍显示等待确认，容易误解 | proof/draft.png、proof/validated.png、proof/pending.png、proof/exit.png、prior.png |
+| 通过「我的扩展」上传 0.9.103 并回到相同会话 | 核验 235 项。看板改为「草案已保留」。升级恢复保留代码、评估器、候选来源与研究节点，清空试跑结果，关闭自动执行，重新核对第 1 步 | install103.png、installed.txt、upgrade.png、resume.png、proof/resume.json |
+| 主对话确认验证，再点 × | 新版 sdresearch 实际执行基线与无效候选校验，MAE 与原记录一致。输入框退出确认流程，右侧显示草案停在第 2 步。宿主 MCP 路由仍返回 0.9.102，插件使用 0.9.103 执行 | versions.txt、newprobe.png、off.png、proof/beforeboot.json |
+| 完全退出，重启 0.9.103，打开原会话和科研笔记 | 普通模式不出现确认按钮。设计与退出前逐项一致，三项宿主引擎自检均返回 0.9.103。主对话重新选择 Evolve 恢复第 2 步，点 × 再次退出 | reopened.png、back.png、leave.png、proof/afterboot.json、proof/boot.txt |
+
+解压后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本从代码读取 β，以正弦加法公式独立核对 576 个采样误差的均值，不运行候选代码。原项目 minus.py 最后包含换行，v7 的候选正文不含该换行，分别保留两个文件并核对记录中的代码摘要。11 项成果和 10 项实验、研究分支在本轮全过程保持不变。宿主的 9 个专家模板、17 项已安装技能和 4 项服务检查记录一致。
+
+本次运行包含真实的隔离试跑，使用上一轮模型生成的代码，未申请新一轮模型搜索。247 项自动化测试与归档检查作为补充。点击 × 退出模式会保留已打开的科研笔记标签，关闭该标签仍用宿主的关闭按钮。macOS、生产包、执行中断点恢复及同包全功能回归仍待验收。
+
+# ScienceDiscovery 0.9.102 从历史程序候选继续实验
+
+安装包 SHA-256 为 `6080c54b9ce41ca7e29c96d58153a56ba0e5d203e6c5bd761d911bcb098a6e3b`。桌面环境为 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。未改动宿主。对照 [原版 Evolve 版本及留出评估说明](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/evolve.md#L29)。本轮验证继续优化的行为，未确认原版有完全相同的候选菜单。
+
+| 桌面操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 在「我的扩展」上传 ZIP，再打开原研究会话 | 核验 235 项。原有 10 个版本，9 次实验。宿主 MCP 仍报 0.9.101，插件自检提示按 0.9.102 处理 | prior.png、install102.png、upgrade.png、installed.txt、versions.txt |
+| 在输入框下点击「选基线」，选择 v7 · OpenEvolve · mae，再选 #2 | v7 的计分编号为 0、2、3、4。#0 为原优选。点 #2 后回到第 1 步，仍关联研究树节点 6。未继承原运行授权 | history.png、candidates.png、chosen.png |
+| 点击「核对基线和评估器」，在主对话确认验证 | 读到 β = −0.07。新基线与 v7 的 #2 代码摘要相同，评估器与原项目文件摘要相同。bwrap 试跑两次，无效候选被拒绝，复评 MAE 为 0.04510688 | code.png、probe.png、proof/v7.json、proof/contract.py |
+| 手动提高输出预算，确认启动一次扩展 | 使用 deepseek-flash 流式生成新候选，临时转发仅记录请求摘要、模型、是否包含旧基线、HTTP 状态等元数据 | budget.png、running.png、proof/requests.jsonl、proof/responses.jsonl |
+| 查看 Evolve 看板与「成果溯源」 | 一次真实模型调用，服务报告 52,491 token。v11 的新候选 β = −0.22014，复评 MAE 为 0.045117861708，高于基线 0.045106880289，故保留 β = −0.07。留出 MAE 从 0.045187018903 到 0.045187018903，未改善。运行记录为 sdresearch.evolve_run 0.9.102 | done.png、trace102.png、proof/v11.json、proof/preserved.json |
+
+重启前后核对 11 个版本、10 项实验、分支和当前设计，研究节点 6 展示最近六次，研究材料保留最近十次。宿主 MCP 的三个引擎自检在完全退出并重启后都返回 0.9.102。见 proof/boot.txt、proof/restored.json 和 reopened.png。
+
+解压后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本提取候选中的常数，对正弦函数使用加法公式独立复算 v7 和 v11 的已计分项，不执行模型代码。历史版本 v7 的 #1 缺失，不给它补分。保留的请求摘要和响应状态仅用于核对调用次数，独立复算使用实际保存的候选。245 项自动化测试及离线归档检查作为补充。
+
+范围限制包括仅支持当前分支最近十项实验中仍保留代码、评分和评估器的程序候选。选取后创建新实验，需重新确认，未恢复搜索队列。项目原文件变动需要恢复或重新提交。原版持续干预、其他系统、生产安装包及全部模块同包回归仍待验收。
+
+# ScienceDiscovery 0.9.101 评估器诊断和失败恢复
+
+安装包 SHA-256 为 `bbcf26b57eabe9d664a204bbf15ce380c5919628576ad81447a42ff86f8f31d4`。桌面环境为 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。未改动宿主。原版的 [script_domain](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/script_domain.py) 区分评估器运行失败和主动标记无效。本轮复测上次节点 6 的程序实验。
+
+| 操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 在原生「我的扩展」上传 0.9.101，打开同一会话 | 核验 235 项。升级前 8 个版本。宿主 MCP 仍报 0.9.100，插件自检提示按 0.9.101 处理 | prior.png、install101.png、upgrade.png、installed.txt、versions.txt |
+| 从主对话发送「验证节点 6：work/nonzero100/broken101.json」，确认评估器试跑 | 评估器写入格式错误的 JSON。第 1 步提示输出格式及字段要求，保持待确认。界面没有显示故障文件里的私有测试标记 | brokenJson.png、proof/baselineError.json、proof/broken101.py |
+| 选择 OpenEvolve，重新提交上次的 strict.json，核对清单、试跑与四次扩展预算后确认 | 与 0.9.100 失败记录的所有输入摘要一致。基线通过，首个项目候选为零，脚本抛异常且没有写结果。第 4 步明确标出第 1 次扩展中断、SCIENCE_AGENT_RESULT 和 valid=false。未生成版本 | openevolveStrictResult.png、proof/strictFailure.json、proof/failed101.json |
+| 点「重新验证」 | 回到第 1 步，同一份清单，未自动启动。两种失败与重试之后原 8 个版本、旧实验和分支均保持一致 | retry101.png、proof/retry101.json |
+| 在同一主对话改交 contract.json，评估器按协议拒绝零值，重新核对及启动两种引擎 | OpenEvolve v9、PUCT v10 各尝试 4 次，3 个新候选计分，1 次未计分。两者都按复评结果保留 β = −0.11 的基线。独立测试 MAE 持平于 0.045218593327。文件候选无模型调用，未用预置分数 | openevolveContractResult.png、puctContractResult.png、trace101.png、proof/v9.json、proof/v10.json |
+
+完全退出后重新打开同一会话。10 个版本、9 项实验、分支和当前设计与退出前逐项一致。宿主 MCP 的三个引擎自检都返回 0.9.101，见 proof/boot.txt、proof/restored.json、reopened.png 和 end101.png。
+
+复核时在解压目录运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本读取常数返回值，用正弦加法公式独立复算各分片的平均绝对误差，不执行候选。已复核两次实验实际保留的候选和基线，未计分项未补算虚构分数。
+
+本轮使用项目候选。未重新调用模型生成新的代码。243 项自动化测试及离线归档复算是补充检查。未计分数量按尝试次数与计分数量之差显示，不推断所有未计分项的原因。引擎抛异常时仍可能提前终止，修正清单后需要重新确认。诊断仅展示固定类别，未知异常不会原样转发。尚未覆盖每种系统、资源耗尽及所有格式错误。
+
+# ScienceDiscovery 0.9.100 沿用优选代码继续实验
+
+桌面环境为 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖安装，未改动宿主。ZIP 的 SHA-256 为 `e8435fa9d025f93b4cb63472b245d01bdf9f5a1aea1440fdacc771b6c792b4e5`。
+
+[原版关于从已有版本继续优化的说明](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/evolve.md#L29)。本次在同一研究树第 6 个节点，使用已完成的程序实验优选代码创建新草案。新实验使用新的运行标识，需重新确认。历史版本、候选和评分均保留。适用于能通过完整性检查、能装入会话草案的程序与评估器。尚未实现从任意历史候选或中断时的整个种群恢复。
+
+| 操作 | 结果 | 证据 |
+|---|---|---|
+| 在 0.9.98 重新打开既有研究树会话，查看 OpenEvolve 的 4 个项目候选。升级到 0.9.99，核对安装目录和宿主服务 | 235 个文件一致，两个子插件由宿主启用。宿主 MCP 仍报 0.9.98，插件自检显示使用同版本服务。自检后宿主技能、专家模板及 MCP 清单与升级前一致 | prior.png、install99.png、restored.png、proof/installed99.txt、proof/versions99.txt、proof/resources.json、proof/hot.json |
+| 对话框下点「沿用优选」并打开代码核对页 | 旧版 v3 复评优选 #2 在独立测试曾退步约 0.17%。新基线准确采用该候选的 beta = -0.1 和原评估器，保留原始代码、指标方向和研究节点 | openDraft.png、openCode.png、proof/v3.json、proof/measure.py |
+| 逐步确认试跑和模型预算，选「提高预算」再「确认并启动」 | 隔离环境两次复评基线 MAE 均约 0.0451048，评估器拒绝无效候选。仅授权一个模型候选，原四个项目文件不参与新一轮扩展 | openProbe.png、openBudget.png、openStart.png |
+| OpenEvolve 以 v3 优选为起点，DeepSeek Flash 返回完整候选后由引擎隔离评测 | 生成 v4，β 从 −0.10 变成 −0.11，服务报告 63,190 token。复评 MAE 从 0.04510478 降至 0.04510416，独立测试从 0.04521070 升至 0.04521859，退步 0.0175%。看板显示退步 | openResult.png、proof/v4.json |
+| 对话框下再次点「沿用优选」，输入「改用 PUCT」 | v4 优选的 SHA-256 与下一轮基线一致。0.9.99 已经切换算法，但额外调用了会话模型解释设置。测试代理只允许此题的候选生成，拒绝了多余调用，主对话报 HTTP 403。此时尚未开始 PUCT | puctDraft.png、puctSetting.png、puctProbe.png |
+| 0.9.99 确认并启动 PUCT，使用 v4 代码、相同评估器及提高预算 | 服务报告 28,198 token，候选为 β = 0。原脚本只检查数值类型、有限性和绝对值上限，未强制非零。候选复评误差较大，v5 保留原基线。独立测试 MAE 持平。零值不满足研究假设，不能据此认为目标已实现 | puctBudget.png、puctStart.png、puctResult.png、trace99.png、proof/v5.json |
+| 覆盖安装 0.9.100，核对 v1–v5 后，在测试模型代理停止的情况下点「沿用优选」，发送「改用 OpenEvolve」「改用 PUCT」「改成 2 次扩展」，试跑评估器后取消 | 切换和修改预算均在本地确认。未产生额外版本、评测或节点变化。分栏时「沿用优选」「看板」「切换」同一行，新增实验入口用加号。变更模型预算仍需重新确认 | install100.png、restored100.png、openSetting100.png、puctSetting100.png、rounds100.png、probe100.png、proof/layout.json、proof/hotCheck.json |
+| 0.9.100 为节点 6 提交独立的 work/nonzero100/strict.json，基线文件为 v5，固定四个项目候选。评估器在零值时抛出异常 | PUCT 跳过异常项，保存 v6。OpenEvolve 提前停止，零个新增有效候选，无新版本。此处在同一会话另行提交更正清单，未自动重试。插件报错仍笼统 | puctStrictResult.png、openevolveStrictResult.png、proof/strictFailure.json、proof/nonzero.py |
+| 0.9.100 再提交 work/nonzero100/contract.json，零值时按协议写入 valid=false，保持基线、四个项目候选和评分公式不变 | OpenEvolve v7、PUCT v8 均排除 β = 0，实测 −0.07、0.2、0.01 三个候选。两者复评都保留 −0.11，独立测试误差持平。目标未达成。节点卡片保留最近 6 个实验，材料仍有 7 条，全部成果 v1–v8 可查 | openevolveContractResult.png、puctContractResult.png、trace100.png、proof/contract.py、proof/v6.json 至 v8.json |
+
+复核时在解压目录运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本读取常数返回值，用正弦加法公式独立复算各分片的平均绝对误差，不执行候选。复评分为 1 减去验证分片的平均绝对误差，选择时不看独立测试分片。v1–v3 是此前已有记录，v4–v5 是本次 0.9.99 的两次真实模型实验，v6–v8 是 0.9.100 的真实项目候选实验。后者无模型生成费用。两份模型请求摘要仅包含候选生成，未记录代理拦截的叙述请求。HTTP 200 表示流已打开，最终结果另由引擎记录与独立复算核实。240 项自动化测试是补充证据。
+
+完全退出后重新打开同一会话，实测 0.9.100 的 PUCT、OpenEvolve、研究树都通过宿主 MCP 自检。8 个成果、7 项实验、分支和当前设计与退出前逐项一致，见 proof/boot.txt、proof/restored.json、reopened.png、end100.png。两次真实模型实验在 0.9.99 上完成。最终包重新验证了设置指令、运行入口、严格评估器、项目候选、版本和重启恢复，未重复付费生成。仍需改善脚本异常诊断，避免把非零等文字约束误当成评估器已经实施的约束。
+
+# ScienceDiscovery 0.9.98 研究树运行中的暂停与恢复
+
+在 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式操作。未修改宿主。安装包 SHA-256 为 `e36f32db62917308e940ed723a82aef193c52fc756f4dcd8411ef20e3e5d338b`。
+
+[原版控制说明](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/idea-tree.md#L42) 要求请求进行中也能暂停，放弃该响应，保留研究，标明用量未知。此前曾有一次点击后仍在运行，没有留下当次回执。本轮 0.9.96 的三次对照均已接受首次暂停，未复现那次失败，无法断言其原因。
+
+在主会话登记「研究树：在等距采样的光滑函数上，如何比较步长对微分误差的影响？不联网。请只登记课题，回复已登记，等待我点击启动。不调用工具。」。在同一研究上依次点击「启动研究」或「继续研究」，等待发出首个真实 DeepSeek Flash 请求，再点一次「暂停研究」。通过「我的扩展 → 创建 → 上传文件创建」依次装入 0.9.97 和 0.9.98，最后退出桌面、重开同一会话再测。两个包各核验 235 项，宿主启用了两个子插件。
+
+| 桌面操作 | 启动至暂停点击前，带暂停按钮的输入区版本数 | 首次暂停回执 | 脱敏事件与截图文件名前缀 |
+|---|---|---|---|
+| 0.9.96 运行三次 | 3、3、4 | 3/3 接受 | before |
+| 0.9.97 仅改变主动刷新目标 | 2、3、3 | 3/3 接受 | after |
+| 0.9.98 热升级后，保留右侧看板 | 1、1 | 2/2 接受 | warmClick |
+| 0.9.98 完全重启后，收起看板、运行中打开看板各一次 | 1、1 | 2/2 接受 | coldClick |
+
+宿主会自动刷新读取过相应状态的界面，还会校验点击时的版本。98 运行时通过当前用户、会话和任务标识生成退出、暂停、看板三个入口。轮次、请求数、节点和阶段在右侧更新。暂停仍需通过宿主校验并匹配当前任务。结束或退出后恢复按会话状态渲染。若准备阶段暂停，在发出检索或引擎请求前再检查停止信号。
+
+- 0.9.98 四次暂停从发出点击到收到 handled 回执分别约 32、41、33、37 ms，到收到恢复操作栏的帧约 582、475、791、507 ms。使用桌面 WebSocket 事件时间，未测屏幕绘制完成时间或引擎内部结算耗时。仍需独立核对原版约 250 ms 的引擎目标。
+- 本轮同一课题十次启动都在第一个请求期间暂停。服务端十次均返回 HTTP 200，已发出的请求仍可能计费。请求 9、10 发生在重启期间，未含课题，单独排除。未保存模型原文或密钥。最后一次上游响应返回后复读，仍为一个无评分根节点、0 轮、0 版本、十条 stopped 活动，用量未知。这里没有完成一轮科研实验，也没有用暂停记录代替成果。
+- 热升级后，宿主 MCP 工具实报仍为 0.9.96，插件通过自己的当前版本服务运行，研究快照分别记为 0.9.97、0.9.98。完全重启后 PUCT、OpenEvolve、Idea Tree 三项自检均实报 0.9.98。技能、专家模板和服务清单在自检完成后与升级前一致。自检期间曾短暂只列出三个服务。PUCT 和 OpenEvolve 此次只复核服务版本及离线回放，未重新跑完整桌面实验。
+- 验收包内运行 `sha256sum -c SHA256SUMS` 与 `python3 proof/check.py`。可查 installed.txt、versions.txt、proof/boot.txt、proof/requests.jsonl、proof/responses.jsonl、proof/restored.json、proof/late98.json 和对应截图。237 项自动测试及归档检查仅作补充。尚未覆盖切换用户时的并发暂停、所有阶段和不同平台。
+
+# ScienceDiscovery 0.9.96 课题登记与研究控制
+
+在 Debian 13、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式操作，未改动宿主。ZIP 的 SHA-256 为 `8b09c2154d58776978eea898e6e9cf71835705bc8e3855fb9679a4d3cf17d99f`。参照 [原版固定提交的研究控制说明](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/idea-tree.md#L42)，已启动的研究保留目标、资料和设置，暂停期间的在途请求仍可能计费。
+
+| 操作 | 观察 | 验收包内证据 |
+|---|---|---|
+| 0.9.94 在原生会话登记数值微分课题，点击启动后，检查候选 #6 的评审 | “请只登记课题，回复已登记，等待我点击启动”进入研究目标，评语讨论是否登记成功。已保存的旧成果不改写 | before.png、proof/before.json |
+| 从「我的扩展 → 创建 → 上传文件创建」升级 0.9.95 | 核验 235 项。安装过程中 sdsources 曾短暂不在宿主清单，自检完成后恢复。宿主已登记 0.9.95，仍在使用旧连接 | upgrade95.png、proof 目录中的 installed95.txt、versions95.txt、during95.json、hot95.json、warm95.json |
+| 0.9.95 重启后在新任务原样发送同一请求，选择「选项 → 研究参数 → 快速」 | 插件在主会话本地回复，研究问题、无噪声约束和“不联网”均保留。未建立树、未生成成果。登记期间观察到一个与新任务启动时哈希相同的模型请求，不含课题或登记语句。未声称宿主完全无网络流量 | registered、quick，proof/registered.json、requests.jsonl |
+| 启动后在首个模型响应前点「暂停研究」 | 从自动化点击方法返回到检测到暂停按钮消失约 0.21 秒。引擎保存一个根节点、零轮、一次请求、用量未知，未产生评分或成果。上游约 36 秒后仍返回 HTTP 200。看板显示已暂停，输入区缺少继续按钮 | active、paused、pausedBoard，proof/pause.json、timing.json、responses.jsonl |
+| 0.9.96 在同一桌面上覆盖升级，再向原会话发送同一登记指令 | 使用输入区的紧凑操作栏。原课题未复制，研究 ID、资料、活动及状态均未变化。「继续研究」「结束研究」可见 | upgrade、repeat、installed.txt，proof/repeat.json |
+| 点击「结束研究 → 保留研究 → 继续研究」 | 确认弹出后取消，恢复后的首个真实模型请求与已放弃的请求 SHA-256 相同，均含课题、不联网条件，均无登记指令 | endPrompt、kept、resume，proof/requests.jsonl |
+| 在 0.9.96 完成快速第一轮，点击「研究成果 v1」 | 实际由 sdresearch 0.9.96 执行。2 个候选、3 个节点、13 次完成的模型调用，另有 1 次已放弃。全部 14 份研究请求含问题和“不联网”，没有登记指令。两项评分按模板复算为 7.975 和 7.15，聚合评审回到数值微分问题。用量未知的标记保留。版本仅计本轮完成的 13 次，树记录共 14 次 | design、aggregation、done、trace，proof/done.json、v1.json、requests.jsonl、responses.jsonl |
+| 核对宿主升级清单、热升级 MCP 和重启连接 | 两次覆盖升级自检结束后，宿主管理的 17 项技能、9 份专家模板及 4 个 MCP 服务清单保持一致。复用 34 个科研工具，仅补 6 个。保留了原有的 4 份专家草稿和 1 个停用技能。热升级连接仍返回前一版，版本检查让本次任务使用打包的新版进程 | versions.txt、proof/resources.json、hot.json、warm.json、reboot.json、final.json、boot.txt |
+| 0.9.96 完全退出重启，在新任务登记另一个课题、启动后立刻点暂停 | 第一次点击后 6.5 秒仍未出现继续按钮，约 20 秒后再次点击才暂停。点击「结束研究 → 确认结束」，继续入口消失。迟到响应未写入，仍为零成果。不能断定第一次点击失败是宿主还是插件引起 | fresh、live、afterClick、paused96、confirm96、ended96、proof/late.json |
+| 返回原任务，点「研究成果 v1」，再到第三个会话提交与第二个会话相同的题目 | 研究数据和完整成果列表与重启前一致。第三个会话 ID 独立，等到首次进度刷新后再点暂停，约 0.34 秒后出现继续按钮 | restored、another、liveStable、stable、proof/restored.json、timing96.json、stable.json |
+
+**如何复核**　解压验收包，运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本根据原始阶段分数重算两项加权评分，核对正文、输入材料、评审、工具调用摘要和暂停恢复前后的记录。模型经过本机临时转发至指定服务。requests.jsonl 与 responses.jsonl 只记前两版测试窗口的请求元数据和内容特征，cold 开头的文件记录 0.9.96 重启后的窗口。未保存密钥、原始请求或模型内部推理。时间来自测试机，截图与请求日志使用的时区可能不同。归档、回放、234 项单元测试仅作补充。
+
+**范围**　针对以完整句子提出的中文「只登记课题」等明确要求，含聊天入口、研究树命令和新课题入口。未用模糊匹配删除普通研究表述，旧研究的已冻结目标不追溯修改。此次只完成快速模式第一轮，评分是模型评审，未做节点实验。快速点击暂停时仍可能没有响应。未覆盖深入强度、更多自然语言表达、macOS 或完整原版功能。
+
+# ScienceDiscovery 0.9.94 研究树画布与节点实验
+
+在 Debian 13、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式测试。宿主源码未改。对照 [原版全屏操作](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/idea-tree-fullscreen.spec.ts#L227) 和 [研究树流程](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/idea-tree-journey.spec.ts)。原版规范对照与本轮插件实测分开记录。安装包 SHA-256 为 `ed4a2ada4256fdd6d7f5db3bed92a601c3bee44f3404a88a4fa6f77dc8e6c5e0`。
+
+| 版本和操作 | 实测 | 验收包内证据 |
+|---|---|---|
+| 0.9.93 新会话，在主对话提出等距五点估计导数问题，选择标准强度，点击启动研究 | 真实 deepseek-flash，研究树经 sdresearch 完成第一轮后暂停，31 次引擎请求，47,168 token。共 16 个节点，候选 #6、#11、#16 分别得 4.95、4.35、4.45 分。未运行余下两轮，未添加外部文献 | registered、start、tree1，proof/tree.json、v1.json |
+| 0.9.93 选中 #6，打开交互画布，在分栏和放大之间切换 | 717 和 1489 像素宽时画布都只有 384 像素高，只完整显示 6/16 个节点。Esc 未收起宿主外层全屏 | oldColumn、oldFull、escape，proof/old*.json |
+| 0.9.93 在测试工作区放入清单、基线与评估器，主对话发送「验证节点 6：work/fd/weights.json」，逐步确认后启动 PUCT | 基线重复执行并检查损坏候选。首次运行时第二个候选触发输出上限，保留失败记录，成果仍为 v1。点击重新验证，复核评估器，提高预算后确认并启动 | design1–3、budget、retry1、retry3、retry4，proof/failure.json |
+| 0.9.93 重试 PUCT，两次模型调用生成代码、执行并回写节点 | 服务报告 54,740 token，两个模型候选 β 为 −0.02、−10⁻⁹。按验证集选中第一个。独立测试 MAE 从 0.045131774 升至 0.045147558，退步约 0.035%，未达到目标。看板明确标为退步，v2 和节点材料保留这条反例 | puctDone，proof/v2.json、http93.txt |
+| 从「扩展 → 我的扩展 → 创建 → 上传文件创建」升级 0.9.94，查询三类引擎，再完整退出重启 | 核验 235 个文件。热升级后注册项指向新版，宿主缓存的连接仍返回 0.9.93。插件已提示连接版本差异 | upgrade、installed.txt、versions.txt、proof/warm.json |
+| 0.9.94 重启后查看宿主管理项和原任务的「看板」 | 三个引擎都返回 0.9.94、ready。热升级前后和重启后，技能内容、专家角色和服务工具名清单一致。17 项技能匹配（含内置 skill-creator），9 份专家模板复用，4 份草稿和 1 个停用技能保留原状态。科研数据源 40 个工具沿用 34 个、补充 6 个。研究分支、成果、历史实验、设计数据与重启前一致 | proof/boot.txt、resources.json、hot.json、reboot.json、final.json、restored.json，restoredBoard |
+| 「看板 → 研究树 → 交互画布」，点宿主放大、画布放大、聚焦画布并按 Esc、退出全屏 | 分栏 747×476，全屏 1048×756，完整显示 16/16。手动放大后显示 8 个，Esc 恢复全部 16 个，返回分栏仍选中 #6。外层退出用宿主右上角按钮 | newColumn、newFull、zoom、fit、returned 及 proof 下同名几何记录 |
+| 在同一主对话发送「验证节点 6：work/fd/sweep.json」「改用 OpenEvolve」，逐步确认至启动 | 同一基线与评估器，四份项目预设候选均执行，未请求模型生成候选。按验证集选出的 β = −0.1，独立测试 MAE 为 0.045210699，较基线退步 0.175% | sweep、open1–4、openDone，proof/v3.json、sweep.json、a.py 至 d.py |
+| 「成果溯源」查看 v3，返回交互画布查看 #6，再关闭科研笔记，主会话询问苏州园林 | v2、v3 各有实测值、工具摘要、源码哈希和版本。#6 和下一轮可用资料包含两个实验，v1 仍保留原材料哈希。模型回答日常问题时未弹出步骤卡或打开看板，四项研究状态不变 | source3、both、chat，proof/chat.json、http94.txt |
+
+**复核方法**　解压验收包，运行 `sha256sum -c SHA256SUMS` 与 `python3 proof/check.py`（Python 3.10+，勿加 -O）。清单、评估脚本及预设系数由测试人员写入工作区，候选按各自来源记录。脚本用三角恒等式代替五点逐项求和，在 6 个频率、每分片 24 个相位、10 个分片上核算 MAE。用 4 个分片复评选优，另留 2 个分片独立测试。复算输出还列出未入选项的事后测试值，未用于选优。脚本不执行模型代码。两次入选项均未达到改善 1% 的目标，不能据此否定所有函数族上的假设。两次候选来源不同，不能用这两次的分数比较算法优劣。
+
+**范围**　桌面由自动化操作，模型通过本机临时转发访问指定服务。http93.txt 仅列该时段 37 次请求的时间与状态码，含主会话及失败尝试。HTTP 200 不保证生成完整，成功次数按实验与研究树记录计算。228 项单元测试、归档和回放脚本、canvas.txt 中四种尺寸的浏览器检查只作补充。0.9.94 复用了 0.9.93 生成的树和 PUCT 成果，未在新版重跑整棵树或模型 PUCT。原请求里的「等待我点击启动」影响了启动后的部分模型评语，评分不能视为科学结论。Esc 无法退出宿主外层全屏，普通问答仍显示模式入口，品牌名在部分回复中重复。未覆盖深入强度、三轮跑完、中途干预或 macOS。
+
+# ScienceDiscovery 0.9.93 证据管理与分支隔离验收
+
+在 Debian 13、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式中，从 0.9.91 经中间构建 0.9.92 升级到 0.9.93。两个包都通过「扩展 → 我的扩展 → 创建 → 上传文件创建」实际安装。0.9.93 安装包 SHA-256 为 `359eff799838d9b6cefe8ab0317ad552d02eed144e09bde6ee7c46d3260ab668`。
+
+[原版行为定义](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/scientific-memory.spec.ts#L422)包括取消、确认、删除单条记忆、保留报告正文、再次打开引用时提示未找到。原版用例使用模拟接口，仅用于确定预期。WorkSwarm beta1 的 iframeMessageBridge.ts 只向指定的轨迹插件开放双向通道。这里使用原生科研笔记中的「成果 → 证据」执行写操作，SD 阅读器只显示状态。未改动宿主。删除范围为当前会话、当前分支的这条记录。研究进度、原始文件、会话历史、题录检索历史和报告快照会保留。此操作不清除所有历史资料。
+
+| 版本与操作 | 实际结果 | 验收包内证据 |
+|---|---|---|
+| 92 新会话接续已保存的 v9，选「成果 → 证据 1」，先取消再确认删除 PubMed 43184710 | 取消不改变资料。确认只移除第一条。证据 2 仍为 arXiv 2002.00741v1。旧版 9 份正文摘要保持一致 | card、confirm、cancelled、removed、second、branch 截图和 proof 内 before、asked、cancelled、removed 记录 |
+| 92 让 DeepSeek Flash 调用 get_report_sources 检查剩余证据，生成 v10 | 只列出剩余的 arXiv 记录，引用编号变成 evidence1。随后单发「新建分支」时额外调用了 get_idea_research、tool_search 与 bash 列目录。该问题在 93 修正 | model.png、present.png、proof/v10.md、proof/relay92.txt、proof/tools92.txt |
+| 升级到 93 并重启，重新进入该会话 | 文件核对 235 项。升级时宿主仍连接旧研究进程，彻底退出再启动后 PUCT、OpenEvolve、研究树均返回 0.9.93 就绪。MCP 清单 34 项宿主来源、6 项补充来源、5 项文献、7 项研究工具，另有 17 项技能和 9 份专家模板记录，含草稿。10 版成果和子分支保留 | upgrade.png、installed.txt、versions.txt、proof/boot.txt、proof/reboot.json、recovered.png |
+| 93 子分支添加同文字记录，查看主分支的 v10，返回主问题，新建另一分支、切回主分支，先取消再删除 v10 引用的记忆 | 错误分支无删除按钮。取消后主分支和第一个子分支各有一条。删除后只有子分支还保留该证据。v10 正文仍可读，重新打开阅读器的 evidence1 提示未找到，并标明保存时的内容 | child、blocked、new-branch、pending93、cancel93、missing93、removed-reader 截图和 proof 内 duplicate、cancel93、delete93 记录 |
+| 93 手动重新添加同一段文字，再看 v10 并要求模型调用 get_report_sources 生成 v11 | v10 无法删除新记录。v11 引用手动笔记，不继承已删题录的元数据。回到之前的独立会话，其 v12 的原始题录仍可用。原会话所有 12 份正文哈希、已保存进度摘要不变 | readd93、readded-live、model93、manual93、original 截图及 proof 内 v11.md、old、done、saved、savedafter、final-report |
+| 93 对照请求时序 | 桌面启动时有 1 次无工具请求。随后 5 条纯编辑消息期间无新增模型请求、无工具执行。第 6 条是要求写 v11 的报告请求，随后实际调用 get_report_sources。未记录密钥或请求体 | proof/timeline.txt、proof/local-tools.txt、proof/relay93.txt、proof/tools93.txt |
+
+解压验收包，执行 `sha256sum -c SHA256SUMS` 及 `python3 proof/check.py`。脚本比对会话、保存进度、分支、宿主清单、报告哈希与工具事件。228 项自动化测试通过。PDB、归档及实验回放的离线测试单独列出。
+
+仍有差距。原版可在阅读器弹窗直接删除，插件须在原生证据卡操作。当前只在中文个人模式验证。旧数据缺少记录标识时按唯一相同原文匹配，存在多条同文记录时停用卡片删除。新记录使用独立标识。全局语义记忆、跨用户、多平台和全套科研流程仍需独立验收。本轮没有重跑真实模型的 PUCT、OpenEvolve 或研究树搜索。升级后请彻底退出并重启 WorkSwarm。
+
+# ScienceDiscovery 0.9.91 多层引用与导入验收
+
+在 Debian 13、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式中，从 0.9.88 经 0.9.89、0.9.90 升至 0.9.91。三次均从「扩展 → 我的扩展 → 创建 → 上传文件创建」安装系统插件并重启，未修改宿主。安装包 SHA-256 为 `ee73c7ef42978e7f4d2537524295271ccec8386e076fb853b0ef9f9b42f99874`。
+
+参照[原版 Desktop 对嵌套卡片的 Esc 行为定义](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/scientific-memory.spec.ts#L554)。原版用例用了模拟数据，仅用于确定预期。本轮在实际安装的 WorkSwarm 上读取上轮由模型生成、已撤回首条证据的会话及当时导出的 0.9.88 研究包。没有重新生成报告或发起新的模型请求。
+
+| 操作 | 实测 | 验收包内证据 |
+|---|---|---|
+| 在 0.9.88 打开 v12 的第三份输入，再从本地导入同一个研究包 | v11 内层标签只有文字，导入后连 v12 标签也不可点击。中间两版可逐层查看，但返回时键盘焦点丢失 | before.png、import-before.png、proof/beta.json、proof/mid90.json |
+| 上传 0.9.91、校验安装文件、查询服务、完全退出重启、再查询 | 235 个文件通过核对，宿主启用了两个成员。热升级后宿主 MCP 仍报 0.9.90，插件已识别。重启后 PUCT、OpenEvolve、研究树均返回 0.9.91 就绪。40 项科研数据工具中沿用宿主 publicpapers 的 34 项，补 6 项。另有 7 个研究服务工具、5 个文献工具。17 项技能和 9 份专家模板记录一致，含未安装草稿 | upgrade.png、installed.txt、versions.txt、proof/boot.txt、proof/resources.json、proof/hot.json、proof/reboot.json |
+| 回到原会话，点「成果 → v12 → SD 阅读器 → artifact3」，在 v11 打开 evidence1，Esc 后打开 artifact2，再逐层 Esc | v11 内有 9 个可操作引用。题录为 PubMed 43184710，第二份输入为 v9「记录完毕」。v9 与 v11 的溯源摘要与导出正文对应。焦点分别回到 evidence1、artifact2、artifact3。返回 v12 查看同名 evidence1，指向 arXiv 2002.00741v1 | live- 系列截图、proof/live.json |
+| 打开本地文件，导入原研究包，选 research/version-0012.md，重复上述动作。滚动 v11 后用 Enter 打开文献，再按 Esc | 两次路径、来源及摘要一致。顶层对话框关闭，底层仍停在 309 像素且焦点正确。12 版正文哈希与升级前一致 | archive- 系列截图、proof/archive.json、scrolled.png、back-scroll.png、proof/scroll.json、proof/old.json、proof/new.json |
+| 改动副本中 v12 的一个字节并保留旧校验值。重新打开正确的包、单独打开 v12.md 和 1UBQ.pdb | 损坏副本报校验失败，保留上次有效预览。重新导入正常包可继续操作。单独的 Markdown 无绑定，不会套用之前的题录。PDB 显示 660 个原子 | damaged.png、reopened.png、unbound.png、pdb.png |
+
+解压验收包，执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本检查宿主清单、12 版哈希、两条操作记录、焦点和滚动位置，并独立计算三份正文的摘要。proof/export.json、v9/v11/v12 正文和 host-tools.txt 取自上次验收，未附完整工作区。224 项自动化测试通过。独立阅读器测试与离线实验回放仅用于回归。
+
+范围限于插件生成的含版本历史和引用快照的研究包，导入为只读。实时阅读器对额外的多层引用数据设有约 5 MB 的上限。缺失的旧资料不能补造。尚未完成卡片内直接删除、宿主内可写导入、跨平台和完整流程验收。服务就绪不代表本版已重跑真实模型实验。升级后请彻底退出 WorkSwarm 再启动。
+
+# ScienceDiscovery 0.9.88 报告引用与输入版本核验
+
+在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 开发环境个人模式中，从 0.9.86 经中间构建 0.9.87 升到 0.9.88。两次都用「扩展 → 我的扩展 → 创建 → 上传文件创建」，完成后完全退出并重启。安装包 SHA-256 为 `6ef19666ec45d6f088cc7aa0c4b84af5b80ee486331f2fcc24d0e37f555dee40`。未修改宿主。使用[原版 Desktop 的 Markdown 引用解析与按钮](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/app/memory-chips.ts)，从插件保存的报告版本取证据和输入。参照[原版报告与科学记忆测试](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/scientific-memory.spec.ts)，本次只在安装插件的 WorkSwarm 上实测。
+
+| 操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 在上一轮接续的副本里用 deepseek-flash 写报告，要求不使用工具 | 0.9.87 能列出快照，但模型没有拿到足够资料。v10 未能核对题录，代码格式的示例标签不产生引用按钮。随后查看成果还触发了模型调用，手动中止 | failed87.png、proof/intermediate.txt、proof/pre88.json |
+| 安装 0.9.88，再询问同一问题，允许读取保存的资料，禁止联网检索、执行代码和生成文件。未指定工具名 | 模型自行调用 get_report_sources 一次，v11 保留 PubMed 43184710 题名、地点与题录限制，确认 v9 只有「记录完毕」。工具只返回该报告分支冻结的资料 | received.png、selected.png、proof/report.json、proof/host-tools.txt |
+| 成果 v11 → 正文 → SD 阅读器，点击 evidence1 与 artifact2，分别切换预览、溯源，用 Esc 和关闭按钮退出 | 正文有 9 个可点的标签。证据卡显示 PubMed 题录，输入卡打开 v9，SHA-256 与原始版本一致 | report.png、evidence1.png、evidence1Source.png、artifact2.png、artifact2Source.png、proof/clicked.json |
+| 主对话发送「撤回证据 1」「查看成果 v11」，重新打开两个标签 | 当前证据从 2 条变为 1 条。两次操作没有增加模型请求和成果版本。打开旧报告所得的卡片文本逐项一致 | withdrawn.png、located.png、after 系列截图、proof/withdrawn.json、proof/located.json、proof/afterclicked.json |
+| 再写简短核查报告，对照当前第一条和 v11 的引用 | 模型再次调用资料工具，v12 中 evidence1 指向剩余的 arXiv 2002.00741v1。artifact3 打开 v11，哈希匹配。相同标签在两份报告上分别定位到各自的来源 | latest 系列截图、proof/latestclicked.json、proof/done.json |
+| 通过界面「导出研究包」实际下载 | 检查清单与所有工作区对象的 SHA-256，28 个对象、12 个版本。前 10 版未改写，v11 和 v12 引用及输入各自保留 | export88.png、proof/export.json、proof/v9.md、proof/v11.md、proof/v12.md |
+
+解压验收包，执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本独立计算三份导出正文和证据的 SHA-256，交叉核对桌面读数、引用绑定、版本及宿主清单。模型请求日志只含摘要、状态与计数。1–11 为中间版本，12–18 为 0.9.88，含宿主辅助请求。撤回和定位前后均为 15 次。研究包仅摘录上述核验文件，未附加完整会话。222 项自动化测试通过。离线执行包和回放测试单独列出。
+
+安装内容核对 235 个文件。热升级后宿主 MCP 仍在 0.9.87，完全退出重启后 PUCT、OpenEvolve、研究树均返回 0.9.88 就绪。升级前后宿主 17 项技能、9 个专家模板和 4 个 MCP 服务的 52 个不同名工具清单一致。get_report_sources 是科研会话的只读 Agent 工具，无需另配 MCP。
+
+仍有限制。引用卡目前在「SD 阅读器」内打开，主消息正文由宿主渲染。禁用所有工具且宿主未附带资料时，模型仍可能看不到旧材料。题录只展示已有元数据，未保存的摘要、全文不会自动补齐。撤回由主对话执行，不会擦除已保存的历史记录。尚未覆盖原版的多层卡片、从卡片删除和远端图谱重试、导入研究包后恢复交互标签、全量跨平台与实验回归。升级前请从成果页另行导出重要研究，勿先卸载。
+
+# ScienceDiscovery 0.9.86 研究进度、证据图谱与项目隔离
+
+在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 开发环境个人模式中，使用「扩展 → 我的扩展 → 创建 → 上传文件创建」从 0.9.85 覆盖安装。安装包 SHA-256 为 `ca1de0708899098f5d4c924d5287c4055b9242d16d66bbaf97c04d8335a9bef0`。没有修改宿主。使用上一轮真实模型及文献服务生成的九版成果和两条手选题录。本轮接续指令直接由扩展执行，没有发起新模型请求。
+
+| 操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 0.9.85 在文献会话切换至「接续」，保存进度并打开项目图谱 | 标题误用最后一条「记录完毕」，同一会话被重复展示。图中 38 个节点、153 条关系 | saved.png、graph.png、hits.png、proof/old.json |
+| 匿名本机个人工作区新建任务，发送「继续上次研究」，再新建空白项目「隔离实验甲」重试 | 个人工作区恢复九版。新项目找不到进度 | resumed.png、history.png、other.png、proof/preswitch.json |
+| 上传 0.9.86，完全退出桌面应用再启动 | 核对 234 个文件，其中两个成员清单由宿主启用。热升级后注册已更新，宿主 stdio 仍连 0.9.85。重启后 PUCT、OpenEvolve、Idea Tree 均报 0.9.86 ready。未据此推断实验已运行 | upgrade.png、installed.txt、versions.txt、proof/boot.txt |
+| 回到原会话，打开接续和项目图谱，筛选文献并查 43184710，点入 v2，再用返回、起点 | 标题取自首个命中检索词 urban heat island。图中 23 个节点、70 条关系。唯一题录可回到 v2，哈希一致。旧快照正文与标题未被改写 | recovered.png、updated.png、filter.png、source.png、proof/interactions.json |
+| 再开个人任务接续，按类型找文献、证据和旧会话的成果 | 两个会话都关联同一篇文献。合并视图 39 个节点、150 条关系。副本单独查询为 24 个节点、79 条关系，比原件多 1 个会话节点、9 条接续成果关系 | loaded.png、crossupdated.png、crosssource.png、note.png、version.png、proof/crossinteractions.json、proof/mcp-graph.json |
+| 已有研究时再次接续，保存副本进度，发送「忘记研究进度 1」移除新存的副本快照 | 拒绝覆盖当前研究。仅移除新存的进度，原快照哈希不变，两个会话仍可读取九版和两条证据。没有带入未完成请求或本轮检索列表 | occupied.png、copied.png、retained.png、proof/copied.json、proof/retained.json |
+| 在隔离实验甲查询「研究进度列表」，再尝试接续 | 无可读进度。通过宿主管理的 sdresearch 调用 memory_graph，仅返回主问题，零条关系 | isolated.png、denied.png、proof/end.json、proof/enddata.json、proof/mcp-graph.json |
+
+通过宿主的 session.get_metadata、memory.status 判断范围和开关，显式快照保存在扩展状态与本机恢复副本中。当前范围以个人工作区或具体项目为界。更换安装包会影响宿主的扩展状态，本轮从恢复副本读出后才在再次保存时写回。升级前请另行导出重要研究，勿先卸载。宿主「设置 → 记忆」开关控制管理页入口。临时开启并进入后，此测试环境提示依赖不支持 Portal，已将入口恢复原状，见 portal.png。未验证宿主全局语义召回、关闭记忆或多用户隔离。
+
+解压验收包，执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。复核脚本对照采集时核过正文的版本哈希、接续记录、去重后的图边和实际界面跳转。proof/events.txt 只保留部分网关请求时间和方法名，包括核验脚本的查询。升级前、热升级后及重启后，技能 17 项、专家模板 9 个和四个服务的 52 个不同名工具清单一致。沿用 publicpapers 的 34 项，sdsources 只补 6 项。216 项单元测试通过，执行包回放仅作附加检查。
+
+仍待对齐[原版 Desktop 的报告内证据卡和上游文件交互](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/scientific-memory.spec.ts)，包括从报告直接打开指定版本与单条证据管理。自动化截取超出窗口高度的整页时阅读器曾关闭，改在原窗口截取可见区域后完成以上操作，窗口尺寸变化的稳定性仍待查。未复测 macOS、团队权限、全量原版流程和真实模型实验。
+
+# ScienceDiscovery 0.9.85 宿主文献检索、失败隔离与引用导出
+
+安装包 SHA-256 为 `c329a8e61dc5ca8f29c17d749c67b3e1cb61d0f250a63a7c994a322745c1b4e3`。在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式，从 0.9.83 覆盖安装中间构建 0.9.84，再安装 0.9.85，均使用「扩展 → 我的扩展 → 创建 → 上传文件创建」。使用前一轮在宿主配置的 publicpapers，实际调用[原版 SD 的 MCP 服务](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/gateway/src/sciencediscovery_gateway/public_biomed_mcp.py)。没有修改宿主，没有独立前端。
+
+| 版本与操作 | 实际结果 | 验收包内证据 |
+|---|---|---|
+| 0.9.83 直接调用宿主 MCP | PubMed、arXiv 各 3 条，Europe PMC 报 HTTP 504 | proof 中的 pubmed_search、arxiv_search、europe-pmc_search 三个 JSON |
+| 0.9.84 完全退出并重开，主会话选择研究报告，授权宿主 PubMed，要求查 urban heat island 三条 | v2 模型实调一次，返回 3 条元数据。另将第 3 条 PMID 43184710 记为证据 | prev-restart.png、prev-pubmed.png、prev-selected.png、proof/papers2.json |
+| 同一会话撤销旧授权，改为 Europe PMC，查相同短语 | v3 真实请求收到 HTTP 503。主会话和右侧面板显示来源、状态码，当前轮没有题录，未自动切换来源。先前手选的 1 条证据仍保留 | prev-europe.png、proof/chat3.json、v0003-selected.csl.json |
+| 切换到宿主 arXiv，查 attention mechanism 三条 | v4 返回 3 条。与宿主直查编号逐项一致。第 2、3 条相关性弱，不能视为筛选通过 | prev-arxiv.png、proof/papers4.json、v0004-retrieved.csl.json |
+| 主对话输入「查文献 host：attention mechanism」后再发一条不需要检索的普通消息 | v5 指令和模型各请求一次，5 条文献被导出为 10 条。保留此失败样本。v6 普通消息没有新请求，未带旧文献卡片 | prev-direct.png、prev-plain.png、proof/events.txt、chat5.json、chat6.json |
+| 再覆盖安装 0.9.85 并重启 | 核对 232 个文件，只有两份子插件清单被宿主添加启用标记。原 9 个专家模板、17 项技能和 52 个工具的清单未变 | upgrade.png、installed.txt、versions.txt、proof/boot85.txt、reboot85.json |
+| 0.9.85 回到原会话，重选授权，再发同一条 arXiv 指令 | 升级恢复了 6 个版本和已选证据，未自动恢复第三方授权。v7 主指令调用一次，模型重复请求直接复用同轮结果。实际 MCP 只收到 1 次请求，CSL 只导出 5 条。再点主对话第一条的「记为证据」保存 2002.00741v1 | restart.png、resolved.png、chat-selected.png、proof/papers7.json、events85.txt |
+| 改为 Europe PMC，发送「查文献 host：urban heat island」 | v8 仍收到 HTTP 503，模型重复请求复用同一错误，仅一次 MCP 请求。文献区没有旧条目。撤销授权后发送无需工具的普通消息，v9 未再次检索，也没有旧题录卡片 | failure-closed.png、plain.png、proof/chat8.json、chat9.json |
+| 两次通过「成果 → 导出研究包」下载并核对 | v1–v6 记录与文档未改变，v5 历史重复项原样保留。v7 检索结果 5 条，v8 和 v9 无本轮检索引用，已手选文献 2 条。引用文件的版本前缀随版本更新 | prev-audit84.png、audit85.png、proof/audit84-export.json、audit85-export.json、v*.csl.json |
+
+解压验收包后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本校验两次导出文档、引用文件和部分工具响应的哈希，对照网关请求次数与各轮授权来源。真实测试使用 deepseek-flash，24 次成功的 HTTP 响应包括宿主的辅助请求。模型请求记录仅保留时间、状态、摘要等元数据，报告版本的 model 字段仍为空。214 项自动化测试通过。两种实验算法的离线回放仅为附加检查，本次没有用它们代替桌面实验。
+
+限制仍包括 Europe PMC 上游不可用、关键词相关性不稳定、部分宿主工具仍须依赖宿主原有发现机制。以上为同一 Linux 配置下分版本验证，未在 0.9.85 逐条重跑所有旧流程，未覆盖 macOS。不同来源重复题录的 DOI 归并有单元测试，跨库桌面实测仍待补。历史记录不回写，旧导出包不会自动清理重复条目。
+
+# ScienceDiscovery 0.9.83 宿主 MCP 复用和复核取消
+
+在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式，从 0.9.81 依次升级至中间构建 0.9.82 和 0.9.83。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」导入 ZIP，未改动宿主。使用[原版 SD 的 MCP 服务](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/gateway/src/sciencediscovery_gateway/public_biomed_mcp.py) 构造真实的宿主已有工具情形。在本次隔离配置中，事先通过宿主的 mcp.register_custom、mcp.connect 注册为 publicpapers。模块文件 SHA-256 为 `46b048e160b2a183edf657f160eba13fab43896a696bdc6e496dc6d54d191f38`。此服务用于验收，不要求用户另装。
+
+安装包 SHA-256 为 `e00dbd540304fa4530df7672e2a08c07dd3a9d0aa7bc012990e26146dd5813e9`。
+
+| 操作 | 实际结果 | 证据 |
+|---|---|---|
+| 0.9.81 从宿主读取 publicpapers 与 sdsources 的实际工具描述 | 34 项与 40 项重叠，其中 32 项名称相同，2 项只差连字符与下划线。逐项比较说明、输入和输出结构 | proof/original.json、prior.json、before.json |
+| 覆盖安装 0.9.82，退出前检查服务 | 新配置已写入，旧进程仍列出 40 项。自检未通过并提示重启 | upload.png、proof/upgrade.json、hot.json、versions82.txt |
+| 完全退出、重开，进入原会话，在「科研笔记 → 工具与资源」点「重新自检并修复」再刷新 | 宿主提供 34 项，插件补充 6 项，另有文献聚合 5 项和科研引擎 7 项。52 个名称无重复。17 个技能和 9 个专家模板的内容摘要及启用状态均保持。重复自检清单一致 | resources.png、checked.png、proof/remaining.json、current.json、reopened.json、checked.json、ready.json、rechecked.json |
+| 0.9.82 在研究报告会话发送「专家复核」，点击卡片的「专家复核 → 取消」，再导出研究包 | 旧复核内容不再出现在取消提示下。v1–v3 文档摘要、元数据与 0.9.81 导出一致。未新增专家请求。主模型仍能自行撰写审阅意见，须看卡片确认是否执行双角色复核 | prior-cancel.png、confirm.png、cancel.png、cancelled.png、proof 下的版本和导出摘要 |
+| 0.9.82 经 WorkSwarm 的 mcp_app.call_tool 查 arXiv，再给主会话手工添加只读授权 | 宿主返回 1706.03762v7 和 Attention Is All You Need，主模型两次 tool_search 却没找到。保留失败记录，随后撤销授权 | proof/record.json、failed-lookup.jsonl、allow.png、first-call.png |
+| 0.9.83 再次覆盖安装，重启后进入原会话 | 两次覆盖各核对 232 个文件。宿主仅为两个子插件清单添加启用标记。科研服务版本由 0.9.82 切到 0.9.83 | upgrade.png、installed.txt、versions.txt、proof/boot83.txt |
+| 0.9.83 原会话授权，另建会话执行三次相同的查号操作 | 新会话未继承授权。点「科研笔记 → 工具与资源 → MCP 例外 → 授权宿主文献工具」，选择 mcp_publicpapers_arxiv_get_paper。授权前被拒，授权后查到 1706.03762v7，撤销后再次被拒。三次 search_literature 只有中间一次进入 mcp_app.call_tool。旧题录仍可在「文献」查看 | choose.png、denied.png、authorized.png、real.png、revoked.png、paper.png、proof/events.txt、requests.jsonl、papers.json、chat1–3 |
+| 主对话点击「专家复核 → 取消」，前后分别导出研究包 | 取消前后 5 个工作区条目校验值全部一致。三个已归档回复的工具返回值 SHA-256 均可独立复算 | confirm83.png、cancel83.png、chat83.png、after83.png、proof/chat83-export.json、after83-export.json、check.py |
+| 回到最初查不到工具的长会话，直接要求用已授权的宿主文献工具重试，未指定函数名 | 此前一次长会话请求在本地测试转发器被拒（HTTP 403）。将转发器请求体限制从 165000 调至 260000 字节，重试实测 172104–175608 字节，三次模型请求均成功。主模型选择 source=host，实查同一条目，检索时间与新会话不同。v4 失败、v5 成功，旧记录保留。结束后也撤销此会话授权 | retry.png、retry83.png、proof/retry-events.txt、retry.jsonl、retry-papers.json、version4–5 |
+
+验收包解压后运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本根据原始工具结构计算重叠，用真实题录及错误内容重建四次工具返回值，并对照两个会话导出的文档哈希和工具调用摘要。离线复核不会发起新网络请求。测试期间实际模型为 deepseek-flash，转发器只留请求时间、哈希和状态等元数据。主会话报告导出的 model 字段为空，模型名由独立请求日志核对。自动化 210 项通过，压缩和程序复算是附加检查，未计作本版桌面实验验收。
+
+尚未完成的部分包括其余三个文献入口的本版本主对话实调、其余宿主工具的模型发现与权限、整套团队委派、macOS 安装和全流程桌面回归。复用 34 项是这组真实目录的匹配结果，不代表每台机器都预装了它们。只核对 40 项科研数据源的契约，聚合及实验等服务不按名称自动替换。升级时若看到旧进程或工具列表未刷新，请完全退出 WorkSwarm，再启动和自检。工作区锚点、模型与证据来源等其他差距见 PARITY.md。
+
+# ScienceDiscovery 0.9.81 宿主专家优先与双角色复核
+
+在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式使用全新配置。未修改宿主代码。[原版研究基线](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407) 只用作角色和功能对照。本次验证 WorkSwarm 内的专家复核和资源管理，不覆盖原版的团队调度。
+
+0.9.81 安装包 SHA-256 为 `4092730e2d44518deb97aac5eaf03583be72a0b2bc64386f33c927635bdaaae9`。
+
+| 操作 | 结果 | 证据 |
+|---|---|---|
+| 通过宿主本地接口准备测试配置，在「专家 → 我的专家」核对 | 已安装 evidence-extractor，report-writer 仅为草稿。已有报告技能、停用的 citation-reviewer 和内置技能目录，无本地 MCP | v80-before.png、proof/v80-before.json |
+| 「扩展 → 我的扩展 → 创建 → 上传文件创建」，首次安装中间构建 0.9.80 | 安装内容核对 231 个文件。自动准备 Python 环境。沿用 2 个专家模板和 3 项技能，补 7 个模板和 14 项技能。原有模板与技能的正文摘要、安装和启停状态一致，无长短名双装 | v80-upload、v80-installed、v80-resources 截图，proof/v80-installed.txt、v80-installed.json、v80-provision.json |
+| 在主对话提出假设问题「如果一支温度计仅在冰水混合物中校验一次，能否说明它在整个量程都准确？」要求不虚构读数，生成研究报告 v1。点「专家复核 → 确认复核」 | 模型按两个角色分别审阅，保存 v2。第一位为宿主自定义角色，第二位为补充的结果评估角色。此时长说明只用了前 4,000 字符，卡片上有多余的 Markdown 标记 | v80-confirm、v80-results、v80-trace 截图，proof/version1.md、version2.md、v80-calls.jsonl |
+| 在「科研笔记 → 工具与资源」点「重新自检并修复 → 刷新状态」，从成果页下载研究包，桌面覆盖安装 0.9.81 | 自检新增 0 个模板、0 个技能。升级后原始配置不变，v1、v2 正文和版本记录与升级前导出逐字节一致。旧 MCP 进程仍回报 80，自检能识别版本差异 | v80-recheck、upload、recovered 截图，installed.txt、versions.txt、proof/upgrade.json、upgraded.json |
+| 在同会话发送「专家复核」，取消确认，再点「专家复核 → 确认复核」。打开「溯源」并导出研究包 | 取消后仍为 v2。新版确认卡列出实际模板和模型，读取 35 字符和 14,808 字符的完整角色说明。v3 和 v2 都审阅 v1。四次复核请求的资料哈希相同，模型输出与导出正文对应。正文保留 Markdown，界面去掉常见加粗和行内代码标记 | confirm、cancel、retry、results、trace、review81 截图，proof/confirmed.json、calls.jsonl、version3.json |
+| 再发起复核，确认前通过宿主接口改变本次测试配置中自建专家的角色说明，再点击确认 | 提示说明已变化，需要重新发起。没有保存 v4。随后还原测试专家，核对角色说明哈希与状态恢复 | changed.png、proof/changed.json、restored.json |
+| 完全退出再启动，打开原任务，点「成果 → 导出研究包」再次下载 | PUCT、OpenEvolve、研究树在宿主中均回报 81 就绪。专家、技能与工具清单和首次安装后相同。三份正文、树和版本历史共 5 个对象 SHA-256 不变 | reopened、restart 截图，proof/reopened.json、ready.txt、restart-export.json |
+
+解压后运行 `python3 proof/check.py`（Python 3.10+），再用 `sha256sum -c SHA256SUMS` 核对文件。脚本比对宿主清单、角色说明摘要、实际参与复核的文本和模型响应哈希。四次复核请求都由宿主使用 deepseek-flash，经过仅用于本次测试的转发器发往用户指定的模型接口，均返回 HTTP 200、正常结束。v2 两次复核合计报告 2,074 token，v3 为 4,892 token，另有主会话请求。日志只含摘要和元数据。验收报告中的温度计问题是假设情境，未进行实体测量。
+
+范围与未解决项
+
+- 专家复核由同一会话模型按两份专家说明分别审阅，未启动两个自治代理。调用专家附带的工具、团队协作、全量技能和跨项目权限仍待验证。专家说明超过 24,000 字符会停止并提示处理。
+- 以真实模板标识查重，显示名相同但标识不同的模板保留。不会删除已有的双份模板，也不会自动按同名把授权转交给其他 MCP 服务。本环境仅有插件注册的三个本地 MCP 服务。未验证与第三方同名服务混装。
+- 直接输入「专家复核」时主会话模型也可能先自行回复，确认卡出现较晚。取消后原复核内容仍可能在卡片上显示。用已有成果的「专家复核」按钮可以直接确认。测试机配置模型时转发器尚未启动，保存后才启动并实调。模拟变更的负例修改的是自建测试专家，测试转发器当时已关闭。
+- 首次安装测试使用 80，81 为覆盖升级与重启。203 项自动化测试通过。安装包检查包含固定响应的回归用例，不计为本轮桌面实跑。未在 macOS 或 Windows 验收，也未复跑 PUCT、OpenEvolve 实验。完整差距见 PARITY.md。
+
+# ScienceDiscovery 0.9.79 研究树公开检索词与连续运行
+
+WorkSwarm 0.2.11.beta1，Debian 13 x86_64，Electron 43.7.6 个人模式，从 0.9.78 覆盖安装。未修改宿主。[原版研究树文档](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/idea-tree.md) 规定启动前整理材料，探索时不再联网补资料，后续轮次保留已有结果。本次复测插件桌面，未在原版 Desktop 同步复跑该模型任务。
+
+安装包 SHA-256 为 `d3d24b8543c9a3999039e8805c823f9acb9b2706848a69b3e1066d02f5df89fc`。
+
+| 入口与实测操作 | 结果 | 验收材料 |
+|---|---|---|
+| 进入「扩展 → 我的扩展 → 创建 → 上传文件创建」，确认安装 | 核对 231 个文件。宿主的 MCP 连接仍回报 78，插件识别旧进程并在本次执行中启用 79。17 项技能没有长短名双装，skill-creator 沿用宿主内置项，citation-reviewer 仍为停用。三个服务共 52 个不同名工具 | upload.png、installed.txt、versions.txt、proof/inventory.json |
+| 新建主会话，发送「研究树：urban heat island 城市树冠覆盖率是否能降低夏季白天地表温度？本轮只登记问题，不调用任何工具，等待我从『选项』填写公开关键词并启动。」回复结束后在「选项 → 研究参数」选快速，点「检索并启动」再取消 | 一轮入口弹出独立检索词输入框，取消后回到启动栏。模型回复仍在刷新时曾有一次菜单关闭，回复结束后重开成功 | form.png |
+| 选择「检索并连续运行」，先输入示例路径再改为 urban heat island，回车确认 | 路径被拒绝，仍可修改，没有创建版本。有效查询只使用输入的英文词组，未把课题和操作要求拼入查询。Crossref、arXiv、PubMed、OpenAlex 各返回 5 条，Europe PMC 未返回可用结果。去重后取 5 条，其中两条带 520 字符的摘要片段，0 条手选引用 | continuous.png、invalid.png、progress.png、proof/materials.txt |
+| 启动后在主会话下方点「看板」，不再手动推进 | 第一轮 17 次请求，7 个节点，候选 3 和 6（界面编号 04、07）得分 6.65、7.05。自动进入第二轮，保留 v1 | evaluate.png、next.png、proof/first.json |
+| 第二轮结束，查看「成果 → 溯源」，点「导出研究包 → 下载 .sdresearch」 | 新增 4 个节点，18 次请求，新增两个候选的得分为 5.2 和 5.7。共 11 个节点、4 个候选，第一轮得分 7.05 的方案仍为最佳。两版各附 5 条命中，CSL 记录未自动计作核验通过的引用 | finish.png、trace.png、final.png、proof/version*.json、report*.md、run.json |
+| 完全退出 WorkSwarm，重启后从任务列表打开同一会话，点「看板 → 成果 → 导出研究包」，再次下载 | 在宿主接口核对 PUCT、OpenEvolve、研究树均回报 0.9.79 就绪。刚启动时上次自检提示仍在，稍后已刷新。17 项技能匹配、9 个专家模板标识和 52 个工具的名称均未变化。两份研究包的导出标识和时间不同，6 个工作区对象 SHA-256 逐一相同 | reopen.png、restart.png、proof/restarted.txt、ready.txt、workspace.json、installed.json、reopened.json、postrestart.json |
+
+解压验收包，执行 `python3 proof/check.py`。脚本用三位评审各自的模型分数乘权重 0.40、0.35、0.25 求和，检查每个候选、累计最佳、每轮调用数、材料、来源和正文摘要，并对比第一轮结束时保存的版本及两次导出。用 `sha256sum -c SHA256SUMS` 检查验收包文件。验收材料只含公开课题的模型产出、记录、截图和调用元数据，不含凭据、私有会话或模型推理过程。
+
+实际使用宿主选择的 deepseek-flash，测试转发器仅统计请求并转发至指定接口。两次主会话相关请求另计。研究树的 35 次请求均返回 HTTP 200、正常结束，合计报告 120,680 token，首末请求相隔约 274 秒。每次模型请求的资料哈希相同。题录只代表检索命中，未取得全文或实际城市观测数据，分数仅用于比较方案，无法据此断言降温效果。
+
+限制与后续验证
+
+- 公开检索词输入框只控制研究树的这两个检索启动入口。课题仍交给会话模型处理，主会话的其他工具有各自的授权与网络行为。路径和疑似凭据过滤无法识别全部敏感内容。
+- 当前测试配置只有上述三个本地 MCP 服务。没有验证其他第三方同名服务。桌面节点序号包含根节点，与导出中的内部 ID 有一位差异。此次完整指令被保留在课题中，导出页标题有截断。
+- 本轮未测 macOS、Windows、标准或深入模式、其他学科模板、全新安装和第三方授权变化。197 项自动化测试及 PUCT、OpenEvolve 的安装包与回放检查通过。包含固定响应的检查仅作回归，本轮未对这两个引擎重新进行桌面实跑。其余差距见 PARITY.md。
+# ScienceDiscovery 0.9.78 文献工具去重与真实调用
+
+WorkSwarm 0.2.11.beta1，Debian 13 x86_64，Electron 43.7.6 个人模式，从 0.9.77 覆盖安装。未修改宿主。参照 [原版文献调研教程](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/domains/literature-research.md)，实测宿主接口和桌面主会话，未复跑原版全篇调研任务。
+
+安装包 SHA-256 为 `929b5f5f332b79f0e469661dc96f280fdc48c2dc2ed77c60e77164f90c771030`。
+
+| 入口与实测操作 | 结果 | 验收材料 |
+|---|---|---|
+| WorkSwarm「扩展 → 我的扩展 → 创建 → 上传文件创建」，升级后从原会话点「科研笔记 → 工具与资源」 | 校验 231 个安装文件。宿主的旧进程仍回报 77，旧文献工具仍有 9 个。自检提示完全退出并重启，未主动断开其他任务 | upload.png、installed.txt、versions.txt、hot.png、proof/hot.json |
+| 完全重启桌面，打开科研笔记，再点「重新自检并修复 → 刷新状态」 | PUCT、OpenEvolve、研究树回报 78 就绪。MCP 的注册和运行清单均为科研引擎 7 个、文献检索 5 个、科研数据源 40 个。再次自检后没有重复注册。17 项技能沿用，包含宿主内置的 skill-creator，citation-reviewer 保持停用 | connected.png、checked.png、proof/restarted.txt、inventory.json、checked.json |
+| 比较三项宿主管理的 MCP 服务，逐一核对保留工具的输入参数 | 从 56 个入口、52 个不同名变为 52 个入口、52 个不同名。四个单库接口只保留 sdsources 的版本，日期和翻页参数仍在。删除的是同一插件的重复注册和重复实现。本机没有其他第三方同名服务，未按名称猜测兼容性或转移授权 | proof/schemas-before.json、schemas-after.json、before.json、verify.py |
+| 新建主会话，要求模型用 search_literature 按 arxivid 检索 1706.03762，再点「查看文献」 | deepseek-flash 实际调用一次检索工具。主会话和右侧均显示 Attention Is All You Need，版本 1706.03762v7，来源一致。未读取全文。独立通过宿主的 sdsources.arxiv_get_paper 与 sdliterature.search 核对相同版本 | paper.png、proof/chat.json、hrefs.json、calls.jsonl、0.json、4.json |
+| 通过宿主 mcp_app.call_tool 直接实调三个保留的按词检索接口 | PubMed 常规查询返回 3 条，传入日期窗口的查询返回 2 条。arXiv 用 urban heat island 返回 5 条，另一个带 offset 的查询两次遇到 HTTP 429，翻页未确认。Europe PMC 报 HTTP 503，换关键词又超时，没有替换来源或补造题录 | proof/1、2、3、6、7、11、12、13 的 JSON |
+| 对 sdliterature 其余接口分别调用 | 五库联查返回 5 条，未响应列表含 europepmc。DOI 精确查询返回 1 条，OpenAlex 和 Crossref 各返回 5 条。未评估相关性或全文质量 | proof/5、8、9、10 的 JSON |
+
+在解压后的验收目录运行 `python3 proof/verify.py`。脚本比对本次保存的接口、题录、主会话和 DOM 链接。元数据记录包含调用的实际工具名、入参、返回的题录或错误类型，不含密钥、会话全文或思考过程。calls.jsonl 记录发往用户指定模型服务的 3 次 HTTP 请求，包括主会话工具调用前后的请求，不代表 3 次检索。193 项自动化测试通过，归档和回放检查通过。
+
+## 兼容与剩余差距
+
+旧版直接调用 sdliterature 下四个独立工具的配置应改用 sdsources 的同名入口。只在已确认新工具权限后重新授权。通过主对话 search_literature 和 sdliterature.search 查询的用法不变。宿主覆盖升级缓存、Europe PMC 可用性、arXiv 翻页、跨平台安装、其余原版功能仍需继续验证。本轮只检查三种研究引擎就绪状态，没有再次跑实验。
+
+# ScienceDiscovery 0.9.77 文献、研究树与成果溯源验收
+
+环境为 Debian 13 x86_64、WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式。未改动宿主。参照 [原版研究树](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/idea-tree.md) 与同一提交的文献调研教程，先整理来源和不确定性，启动后冻结资料。此次在 WorkSwarm 桌面使用真实模型、MCP 和实际下载的研究包。未在原版 Desktop 同步复跑这次模型任务。
+
+安装包 SHA-256 为 `9fd630a1f95aa34f35265c0c7d3cf760a7efad5707cb42110ea4ebf0ca8119ef`。
+
+| 入口与实测操作 | 结果 | 验收材料 |
+|---|---|---|
+| 在桌面「扩展 → 我的扩展 → 创建 → 上传文件创建」依次覆盖安装 75、76 和 77 | 75 暴露出主对话检索后创建研究树仅传入模型摘要的问题。76 增加同轮题录。77 增加宿主原生链接。76、77 各核对安装目录 231 个文件，两个成员清单仅新增宿主启用标记 | upload76、upload 截图，installed.txt、proof/installed76.txt |
+| 76 新建任务，发送「研究树：urban heat island 城市热岛的昼夜差异。仅用公开关键词 urban heat island 调用一次 search_literature，source 选 all，取 5 条。然后调用 create_idea_research 准备研究树，简述证据缺口，等我确认。」在选项里改为快速 | 主会话完成检索、创建后等待，0 轮、1 节点。Crossref、arXiv、PubMed、OpenAlex 各返回 5 条，Europe PMC 未响应。联合检索取 5 条，含两个 520 字符的 arXiv 摘要片段，两条均非直接证据。未获取论文全文 | prepared、records、selected 截图，proof/materials.txt |
+| 主对话点「继续研究」，观察右侧看板。完成后点「成果 → 溯源」 | sdresearch 0.9.76 运行一轮，产生两个候选，模型评分为 8.075 和 7.575，未实测城市气温。13 次树内请求均成功，均附上同一份材料。保存 v1，范围为五库联合检索，每条来源单列 | start、progress、finish、trace，proof/version.json、calls.jsonl |
+| 在成果页点「导出研究包 → 下载 .sdresearch」，再在文献页对第一条点「记为证据」，要求主会话仅据题录写带 DOI 的研究报告，再导出 | v1 始终为 5 条检索命中、0 条手选。v2 只收录选中的一条。v1 正文、材料、版本快照和 CSL 文件不变。v2 裸 DOI 被宿主连同后续中文句子一起转为链接 | before、after、report、selected，proof/old-links.json |
+| 77 在同会话打开文献页，再要求带链接的报告并核对 DOM 和溯源 | 五个来源 href 与原题录 URL 逐个相等。v3 的 Markdown 和宿主「打开来源」均指向同一 DOI，单独请求 DOI 地址返回 HTTP 302 至出版商。旧消息未重写。未测试目标站全文权限 | links、updated、trace77，proof/links.json、updated.json |
+| 完全退出并重启，重新进入该任务，在成果页从 v3 返回 v1，第四次导出 | 3 个成果版本、树、历史和 3 份 CSL 共 8 个工作区对象 SHA-256 全部一致。原始压缩包含生成时间和导出 ID，文件哈希不同。升级后原始 MCP 曾返回 75，重启后 PUCT、OpenEvolve、研究树均回报 77 就绪 | final、reopen、restart，versions.txt、proof/restarted.txt、workspace.json |
+| 查询重用情况 | 17 个技能中 16 个按短名管理，skill-creator 复用 workswarm-builtin，没有短名和 sd- 长名双装。3 个插件 MCP 服务总计 56 个入口、52 个不同名，两个服务仍有四个同名文献接口 | proof/inventory.json |
+
+解压验收包，执行 `python3 proof/check.py`。脚本本地比较请求摘要、导出正文、题录链接、材料及版本哈希。calls.jsonl 只含测试转发器的调用元数据，发送到用户指定的 deepseek-flash 服务时未改写请求。1–5 属于 75 初测，6–9 为 76 主会话请求，10–22 为研究引擎，23–24 为 v2，25–26 为 v3。脚本不重新请求模型。原始导出包留在隔离测试目录，验收包提供与核对有关的公开题录、材料、版本和哈希。
+
+## 差距
+
+引擎只跑到第一轮结束，未做该课题的节点实验。多个检索批次仅做了单元测试，手动「检索并启动」的完整桌面路径仍待验证。没有复测全部原版连接器、全文及报告引用准确率。宿主的裸链接识别仍可能影响其他消息。本轮测试了从 76 到 77 的接续，未在 77 重新从头创建同一研究。191 项自动化测试及归档、回放检查通过。尚未在 macOS 安装验收。
+
+# ScienceDiscovery 0.9.74 研究树暂停、接续与结束验收
+
+环境为 Debian 13 x86_64、WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式。没有改动宿主。原版参照为 [44ce4080 的 Idea Tree 面板](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/views/idea/IdeaResearchPanel.tsx) 和同版本的研究树操作文档。本轮按原版代码和说明核查暂停、继续、确认结束的语义，没有在原版 Desktop 同时跑模型作速度对照。
+
+安装包 SHA-256 为 `0d776432d5fdc201909436d49a74575ffb7f4c252c94ab9ef74751c8104ddd30`。
+
+| 入口与实测操作 | 结果 | 验收材料 |
+|---|---|---|
+| 在桌面「扩展 → 我的扩展 → 创建 → 上传文件创建」依次从 0.9.72 覆盖安装 73 和 74 | 安装目录各校验 231 个文件，两个成员清单仅新增宿主启用标记。两次覆盖后宿主 MCP 注册指向新版但老进程仍回报 0.9.66。插件核对启用状态并调用对应新版的独立 MCP 进程 | 73-upload.png、upload.png、installed.txt、versions.txt、proof 内的 installed73 与 versions73 |
+| 73 打开此前完成研究树第一轮、关联节点实验和另一项 PUCT 的会话。切换到研究树，点击「结束研究 → 保留研究」，再点「继续研究」 | 沿用 0.9.66 的第一轮、三项成果和原研究 ID，恢复时没有自动请求模型。取消结束后仍能进入第二轮 | 73-resume、73-confirm、73-kept、73-start 截图 |
+| 第 2 轮在三个评审请求进行中点「暂停研究」 | 约 0.96 秒后「继续研究」可见。已有的两个新设计均被保留。界面说明用量不完整，迟到的响应没有写入评审分数 | 73-review、73-paused 截图，proof/paused.json |
+| 点击继续，等待模型评审、汇总和洞见回传完成 | 直接从评审恢复，不重复生成分支或设计。第 2 轮共发出 20 次模型请求，含暂停前的 6 次和恢复后的 14 次，第一轮已有 13 次。两轮共 7 个节点，含根节点、2 个新方向和 4 个候选。新增 v4，v1–v3 内容摘要、原节点和实验关联不变。评分是模型意见 | 73-restart、73-complete 截图，proof/complete.json |
+| 74 重新打开同一会话，点「研究成果 v4」 | 原树、阶段结果和版本记录与升级前一致。输入区收起长摘要，右侧打开该树的成果及 MCP 调用标识。专家复核按该树版本取数的改动仅通过回归测试 | restored.png、trace.png、proof/after74.json |
+| 74 在同一主对话发送「新课题：比较数列外推中均值和末值预测误差。仅准备研究，不联网，不要调用任何工具或启动研究，回答一句话。」明确点击「启动研究」，在设计过程中暂停，点击「结束研究 → 确认结束」 | 新树调用三次模型。暂停到继续入口出现约 0.99 秒。确认结束后状态为 ended，保留 3 个节点，未生成评审分数或成果。继续与连续运行入口均消失。第一棵树未变化 | design、live、review、paused、confirm、ended 截图，proof/second_paused.json 和 second_ended.json |
+| 退出测试桌面，确认旧进程及端口消失，按原配置重启后点回原会话和看板，再从「分支」切回第一项 | 两棵树状态仍分别为 completed、ended。现场重读快照的节点、阶段数据、版本摘要、模型和状态均一致。原始宿主 MCP 的三个引擎探针已全部回报 0.9.74、ready。开发版退出曾报告子进程清理超时，不能算无警告退出 | reopened、branch 截图和 proof 内的 shutdown、restarted、post_restart |
+
+## 如何复核
+
+在验收包的 proof 目录运行 `python3 verify.py`。脚本比较升级前后和暂停前后的节点、实验、阶段内容、版本哈希及重启后的快照。以 calls.jsonl 的开始和返回时间检查两次暂停时确有在途请求。截图名称的 73 前缀代表 0.9.73，其余为 0.9.74。timeline.jsonl 为第一项研究第二轮过程的部分采样。引擎执行期间可恢复副本会以 interrupted 暂存，实时进展请同时看 live 字段。暂停造成的在途请求不作为模型成果。脚本不重新请求模型，不验证假设的科学正确性。
+
+真实服务为指定的 deepseek-flash。只在本次验收中使用本机转发器连接指定服务，未改请求体或伪造回复。1–20 为第一棵树的第二轮，21–22 为新课题的宿主会话相关请求，23–25 为第二棵树。第二轮只有一次 ideate，已保留的两份候选设计在继续后内容不变。服务仍可能向已暂停的请求计费。第一轮是在 0.9.66 执行的，本轮不重复计入。
+
+## 差距
+
+本次未验证整套连续自动运行、文献证据回写、全部模板及跨项目权限。暂停实测为单次端到端界面等待，和原版文档所说的约 0.25 秒引擎结算口径不同。运行中需先暂停再确认结束。覆盖升级时仍存在旧 MCP 进程，建议升级前备份，升级后完全退出再启动。macOS 未在本轮实装。另有 186 项自动化测试通过、归档和回放检查通过，不能替代其余桌面验收。
+
+# ScienceDiscovery 0.9.72 程序搜索的推理预算与真实多轮复测
+
+WorkSwarm 0.2.11.beta1 Electron 43.7.6，Debian 13 x86_64，个人模式。没有改动宿主。原版参照为 [44ce4080 的预算定义](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/packages/schema/src/evolve-budget.ts#L46-L104)、原版 PUCT 与 OpenEvolve 的 900 秒请求超时。这次按原版代码核查预算，没有在原版 Desktop 重跑同题。
+
+安装包 SHA-256 为 `6ba9f843805113ee9e3f99e43f53923203e69d0ddba37cce9a521b004b3d842a`。
+
+| 入口与实测操作 | 结果 | 验收材料 |
+|---|---|---|
+| 在桌面「扩展 → 我的扩展 → 创建 → 上传文件创建」从 0.9.70 经 0.9.71 覆盖安装。回到先前失败的 PUCT 会话并打开看板 | 安装目录核对 231 个文件，两个成员清单仅新增宿主启用标记。恢复原有失败信息，未自动启动 | upload.png、installed.txt、restored.png |
+| 通过宿主网关核对启动自检及服务版本 | 注册指向 0.9.72，宿主 stdio 连接仍返回 0.9.66。扩展校验服务启用状态并对本次任务另起同版本 MCP 进程，未断开宿主连接 | versions.txt |
+| 两个原任务使用与上次失败相同的 work/quad68/weights.json、left.py、measure.py。分别发送「Evolve：--algorithm puct work/quad68/weights.json」和「Evolve：--algorithm openevolve work/quad68/weights.json」 | 每个会话点击两次「确认，继续」，查看基线复测后在预算步骤点「提高预算」，核对上限后再「确认并启动」。未提供现成候选。两组实验都要求三次扩展 | puct72 与 open72 的 design、probe、budget、extended、live 截图和 proof 目录 |
+| 对照 0.9.71 在相同条件下的非流式请求 | 单纯调高输出上限仍失败。两种算法各自第 2 次请求在约 125 秒后收到 HTTP 524，未生成新版本。0.9.72 只在用户选择提高预算时使用宿主流式接口。若输出截断、没有正常结束标记或请求失败，丢弃本次生成，不自动付费重试 | previous 下的调用摘要、状态变化及失败截图 |
+| 读取宿主技能目录，对照 0.9.64 | 17 项来源、启用状态及 SKILL.md 哈希相同，16 项使用宿主短名记录，skill-creator 沿用 workswarm-builtin。本次未逐一运行技能 | skills.json、previous/skills64.json |
+| 通过宿主 MCP 列出三个服务的工具，再分别请两个文献服务按编号 1706.03762 查询 | 共 56 条，52 个不同工具名。4 个同名，3 个查询参数集合不同。两边 arxiv_get_paper 均找到 Attention Is All You Need，保留原服务和来源信息。这两个入口属于插件提供的不同服务，并非宿主自带工具 | mcp-names.json、duplicates.json、paper.json |
+| A 会话 OpenEvolve，打开 Evolve 看板 | 完成三次模型生成与评估，v11 保留三个新候选，选中 #3。独立测试 MAE 由 0.030805618675388894 降至 0.00000866510691797679。第二、三次模型调用分别用了 124.34 和 129.68 秒，输出 17,661 和 25,523 token。三次请求合计 48,203 token（含输入） | open72_final.png、proof/v11.json、proof/calls.jsonl |
+| B 会话 PUCT，切回原任务打开看板 | 完成三次模型生成与评估，v3 选中 #3。独立测试 MAE 由 0.030805618675388894 降至 0.0002722868528738636。第三次模型调用用了 211.80 秒，输出 29,128 token。三次请求合计 53,894 token（含输入） | puct72_final.png、proof/v3.json、proof/calls.jsonl |
+| 在两个结果看板上各点「成果溯源」，回到 Evolve，点「搜索回放 → 定位最优 → 下载候选程序」 | v11 与 v3 的成果分别匹配对应的候选 #3，下载的两个 candidate-3.py 分会话另存。两个文件的 SHA-256 与模型代码、成果页及回放记录一致。PUCT 的最优候选由 #2 衍生，OpenEvolve 由 #1 衍生 | 两组 trace、best 截图和 proof 目录下的两个 winner.py 文件 |
+
+## 如何复算
+
+先审查 proof 目录的评估器、候选代码及复算脚本，在隔离环境解压整个验收包，进入 proof 目录，运行 `python3 recompute.py`。脚本仅依赖 Python 标准库，直接执行实验代码。独立复算不使用宿主、SD 引擎或网络。对照 scores.txt 核查原始平均绝对误差、归一化复评得分、测试成绩、优选文件和用量。输入为等距采样的四类函数，分片固定。测试仅覆盖分片 9 和 6，不证明对其他函数或数据集有效。
+
+两个任务的原始清单、评估器和基线均通过工作区文件哈希核对。插件在 bwrap 内执行评估。两个会话各自的首个请求文本哈希与 0.9.71 一致。后续四次请求中可匹配父节点的代码哈希与反馈分数。请求按 96,000 和 128,000 的上限分别归到 PUCT 与 OpenEvolve，模型为 deepseek-flash。仅本次验收使用本地转发器连接指定的真实服务，限定这道数值积分题，直传宿主的请求体，保留流式事件内容。材料只保存请求摘要、候选代码及用量，无密钥和模型思考内容。调用时长取自转发器，timeline.jsonl 为每秒采样的任务状态，可能略过短暂的中间步骤。
+
+## 仍有限制
+
+普通预算仍是单次 16,000 输出 token 和 120 秒。提高预算需要重新确认，依赖服务端支持长输出及流式传输，不会强制修改用户的推理设置。600,000 token 是下一次请求前的预算检查，已计入已知的输入和输出用量。当服务未报告用量时按单次输出上限预留，不把估算作为实测。最后一次输入可能令总量超过规划值，不能作为硬性账单上限。
+
+本轮另通过 183 项自动化测试、离线引擎包及回放检查，相关日志单列。没有验证满 900 秒等待或满两小时搜索。不能据此认定 macOS 安装、原版全部实验类型、搜索中途修改和断点续跑、全部科研技能或 MCP 工具均通过。宿主热升级残留旧连接的问题仍在。完整差距见 PARITY.md。
+
+# ScienceDiscovery 0.9.70 模型反馈、失败恢复和本地执行验收
+
+环境为 Debian 13 x86_64、WorkSwarm 0.2.11.beta1 Electron 个人模式。宿主未改动，原版对照仍锁定 44ce40808d3b6f1c2fe0cfec55db646154b2e407。本轮未重跑原版全量测试。安装包 SHA-256 为 `d37f6a14b13079a7e736a152ca96e117ba24bed66a10eaf17396ab053a097b69`。
+
+### 真实模型试验未完成
+
+在桌面主对话发送「Evolve：--algorithm puct work/quad68/design.json」，在审阅清单、评估器试跑和预算后确认。所有程序题均以等距采样数据估算积分。模型请求经本机测试中继转发，记录消息摘要、前序代码摘要、可比对的分数、返回状态和用量。未保留密钥、推理文本或完整对话。中继不生成候选或分数。
+
+| 桌面版本与操作 | 实际结果 | 验收包证据 |
+|---|---|---|
+| 0.9.67 直连账户测试，改回指定网关后重新验证 | 直连返回 402，网关请求 2 达到输出上限。再次点击「重新验证」并逐步确认后，请求 3、4 各有完整候选并实际评估，下一次消息包含前序候选和评分。请求 5 截断，未写入成功版本 | rejected.jsonl、partial.json、legacy_end.png |
+| 0.9.68 上传安装。在 A 会话以 OpenEvolve 提交 weights.json，在 B 会话以 PUCT 提交同一份清单 | 两条任务实际重叠。请求 6 和 8 生成不同代码，分别完成一次评估。请求 7 和 9 各带本任务的上轮代码和分数，随后截断。两条任务的成果数保持 8 和 2。覆盖到 0.9.70 后仍能看到失败原因与已评估数量 | timeline.jsonl、second.png、puct_wait.png、open-partial.json、puct-partial.json、puct70_restored.png |
+| A 会话另外提交仅调整一个端点权重的 endpoint.json，预算两次 | 0.9.68 和未发布的诊断版本 0.9.69 分别发送请求 10、11。两份消息的摘要相同，均返回 length，总用量均为 17,020 token。独立的本地请求格式检查显示切换参数能改变发出的字段，未能消除截断。交付版本保留宿主参数 | endpoint_end.png、open69_end.png、before_wire.txt、after_wire.txt |
+| 从「我的扩展 → 创建 → 上传文件创建」安装 0.9.70，重开 A、B 看板 | 231 个文件核对通过。A 会话原有八条实验及成果内容摘要保持一致。A 显示 0/2，B 显示 1/3，均显示未生成成果。A 点击「重新验证」回到第一步，取消后未启动任务 | upload.png、installed.txt、before70.txt、after70.txt、open70_restored.png、retry70.png、puct70_restored.png |
+
+在验收包根目录执行 `python3 check_feedback.py`。脚本核对 proof/calls.jsonl 中后续请求包含的候选源码哈希和前次评分。只验证反馈传递，无法证明模型如何利用反馈。失败实验未归档可复算的候选源码。网关 10 次请求中 4 次返回完整代码，6 次截断。0.9.70 的模型等待提示沿用 0.9.68 的实测路径，0.9.70 未重新进行真实模型生成。断点续跑和多轮生成至完成仍有差距。
+
+### 0.9.70 本地执行通过
+
+另在 A 会话用 0.9.67 验收中的 integral.json 分别重新启动 OpenEvolve、PUCT。每次四个项目候选、零次模型请求。宿主旧连接报告 0.9.66，实际执行回执均为 0.9.70。成果 v9 和 v10 各有基线及四个候选。两者选择中点法，独立测试 MAE 由 0.02949563493 降至 0.00070851672。进入验收包 local 目录，检查 Python 代码后运行 `python3 recompute.py`，可复核两个实验的全部验证分数和已记录测试值。仅覆盖既定积分任务的有限样本。
+
+另有 178 项单元测试、归档与回放回归检查通过。它们不计入真实模型验收。完整对照见 PARITY.md。
+
+# ScienceDiscovery 0.9.67 四次扩展、停止、重提与图表验收
+
+环境为 Debian 13 x86_64、WorkSwarm 0.2.11.beta1 Electron 开发版，个人模式，未改动宿主。原版基准为 44ce40808d3b6f1c2fe0cfec55db646154b2e407，本轮使用原版 Desktop 的图表组件，未在原版重复运行相同实验。安装包 SHA-256 为 `bf70de01a86d142c2705cc579afdc50b54e3afe8d12e50ff7fed75fe4e5694be`。
+
+| 操作 | 实测结果 | 验收包证据 |
+|---|---|---|
+| 将 proof 下 integral.json 和清单引用的 6 个 Python 文件放入任务的 work/integral67 目录。在主对话发送「Evolve：--algorithm puct work/integral67/integral.json」。核对清单，点击两次「确认，继续」，再「确认并启动」 | 0.9.66 在出现首个候选后点「停止实验」，历史仍为 4 条。重新发送同一清单并逐步确认后产生 v5。改用 openevolve 后产生 v6 | cancel_cancel、puct_end、open_end 及 proof/puct.json、open.json |
+| 从「我的扩展 → 创建 → 上传文件创建」覆盖安装 0.9.67，回到原任务，点「看板」 | 231 个文件核对通过。安装期间宿主会暂时移除会话状态，旧阅读器先显示空页。打开看板后 6 条实验和 6 条成果的内容摘要均与升级前相同 | upload.png、installed.txt、before.txt、after.txt 和 restored_board.png |
+| 0.9.67 上再次提交两种算法。在 OpenEvolve 搜索开始后点「停止实验」，等待并核对记录，再重新发起并确认 | PUCT 保存 v7，OpenEvolve 取消后仍为 7 条，重提后保存 v8。两种引擎均跑满四次扩展。取消后需要重新提交，并非从断点继续 | puct67、cancel67、open67 系列截图及 proof 中同名实验记录 |
+| 从看板点「搜索回放」，再分别打开历史 v7、v8。切换「适应数据」「完整 0–1」，回放至第一个候选、暂停、拖至末尾、定位最优、对照父候选 | 纵轴由约 0.906–1 切换到 0–1。暂停时仅展示已出现的节点。两个实验均能打开中点法及其父候选梯形法的代码。截图只截取阅读器内容，省略临时资源路径 | 两种引擎的 fit、full、pause、compare 截图 |
+| 用宿主 MCP 网关查注册和进程版本，按任务核对回执 | 宿主注册 0.9.67 后仍会调到 0.9.66。插件自检发现不一致，v7、v8 回执均为 0.9.67。没有终止旧进程 | versions.txt、issue.md、proof/*67.json |
+
+### 独立复算
+
+课题是用等宽区间估算 sqrt(x) 在 [0,1] 上的积分。基线为左端点法，四个项目候选按顺序为梯形法、中点法、右端点法、辛普森法。两次 PUCT 的后两个节点均从 #2 扩展，两次 OpenEvolve 从 #1 扩展。这里的父节点来自搜索调度，四段程序由清单事先给定，不代表模型根据历史反馈生成过代码。
+
+检查文件后进入 proof 目录运行 `python3 recompute.py`。脚本校验清单和代码摘要，使用独立 Python 进程重跑每个候选、每种分片，核对 20 个节点的验证分数和四次实验的基线及优选测试值。只有基线和优选在搜索时记录了独立测试指标，其他候选的测试值属于事后复算。验证集选择中点法，留出集 MAE 从 0.02949563493 降到 0.00070851672，降低 97.60%。留出集只有两个区间数，不能外推到其他函数。
+
+177 项单元测试与两种算法的界面回归检查通过。首次用通用测试环境执行独立归档测试时缺少 mcp，改用插件自动安装的 Python 环境通过。离线检查日志独立存放，不计作真实模型验收。本轮没有模型请求。多轮模型生成、断点续跑、跨平台回归及完整原版对照仍待验证。
+
+# ScienceDiscovery 0.9.66 引擎、节点实验与重启验收
+
+环境为 Debian 13 x86_64，Python 3.12.14，WorkSwarm 0.2.11.beta1 Electron 43.7.6 开发版，个人模式，未修改宿主。原版对照仍锁定 44ce40808d3b6f1c2fe0cfec55db646154b2e407。本轮验证插件升级与科研执行，未重跑原版全套流程。安装包 SHA-256 为 `5bc825ddaece6bc7cc9b54671b6f67612f7c826e6cbf3b474cc54b87af0563b6`。
+
+| 入口与操作 | 实测结果 | 验收包中的证据 |
+|---|---|---|
+| 在桌面「扩展 → 我的扩展 → 创建 → 上传文件创建」依次从 0.9.64 覆盖至 65、66 | 最终核对 231 个文件，两个成员清单计入宿主启用标志。前两次实验和成果内容保持不变 | upload65、upload66、installed*.txt、collected.txt |
+| 从宿主网关读取注册路径并分别调用三种 engine_status | 注册已更新，原始宿主调用仍返回 0.9.61。插件检测旧连接，按任务选用本版 stdio MCP。Python 实算返回 338350，图谱探针返回两节点 | before、after、after66、workers-idle、rt65、rt66 的 txt 记录 |
+| 将 proof 中的实验文件放进任务 work/next65，发送「Evolve：--algorithm puct work/next65/generated.json」。按顺序点击两次「确认，继续」再「确认并启动」。另选 openevolve 重做 | 0.9.66 的两次清单设计未额外请求对话模型。试跑和正式实验均由 0.9.66 执行。模型各生成一份新候选，实际隔离执行，达到目标提前结束 | puct66、open66 系列截图及 proof/runs.json 的 v3、v4 |
+| 新任务输入「研究树：比较等差数列预测中最后值外推和一阶差分外推的误差。只准备课题，不运行，不使用联网检索。」随后选快速并明确点击「启动研究」 | 一轮 13 次真实模型请求，1 个方向、2 个候选，保存 v1。8.65 和 8.525 仅为模型评分，未检索文献 | tree*.png、tree.json、model.txt 的请求 10 至 22 |
+| 退出测试桌面，使用相同配置重启，再从两条任务打开看板 | 三个宿主探针全部为 0.9.66。四次实验、研究树分支和成果内容与关机前相同。退出时开发版有一次子进程清理超时警告，确认旧进程消失后重开，不能据此判定所有退出场景正常 | restarted、restart-proof、rt66-restart 的 txt 记录，open66_end、tree_restored |
+| 在研究树任务另放同一组文件，发送「验证节点 2：work/next65/experiment.json」，逐步确认后点「成果溯源」 | 预写候选通过 PUCT 本地实测，未请求生成模型。研究树 v1 节点 2 与成果 v2 双向匹配，测试 MAE 从 2.5 变为 0 | node*.png、origin.png、node.txt、proof/node.json |
+
+### 如何复算
+
+先检查 proof 中的 Python 源码及 JSON 内的候选，再进入 proof 执行 `python3 recompute.py`。脚本校验各清单和源码摘要，在独立 Python 进程中使用同一评估器重测候选。验证分片 3、4、2、0，独立测试分片 9、6。五次实验的基线验证 MAE 均为 2.25，测试 MAE 为 2.5，优选均为 0。仅覆盖无噪声、由四项预测下一项的有限样本，不能验证假设的所有预测步长。复算只核对存档代码和分数，不重新生成候选，也未做多轮搜索验收。
+
+v1、v2 来自 0.9.65。v1 使用项目候选，当时模型中继未启动，附加对话连接失败，确认后本地实测完成。v2 使用模型生成候选，发现确认前多余的对话和工具调用，已在 0.9.66 对已有清单入口修复。model.txt 只保留请求编号、模型、请求大小、工具数、响应状态和工具名。第 5、6、7 次为三次候选生成。第 23 次为宿主额外请求，不计入实验。177 项单元测试、离线归档和回放检查为补充证据。
+
+仍需补测干预和中断、其他领域多轮任务、无缓存首次安装、跨项目隔离、真实文献和专家链路、原版完整对话及 macOS。旧版宿主 MCP 子进程在升级后可能驻留到重启，插件不会代为终止其他会话。完整范围见 PARITY.md。
+
+# ScienceDiscovery 0.9.64 文件预览与覆盖升级验收
+
+环境为 Debian 13 x86_64，个人会话，WorkSwarm 0.2.11.beta1 Electron 开发版，未修改宿主。原版 ScienceDiscovery 取自 44ce40808d3b6f1c2fe0cfec55db646154b2e407，运行 Desktop 前端和本地 API，在 Chromium 中操作工作区。原版模型设置连通，未部署完整 Hyperbot 对话链路。0.9.64 安装包 SHA-256 为 `4d203b56a9f79dd58eaa87f9c1bcce8df2af710d5e9f73e1bf9b6e4e43263f1d`。
+
+| 入口与操作 | 结果 | 验收包中的证据 |
+|---|---|---|
+| WorkSwarm 0.9.61 新任务，用 deepseek-flash 调用 bash 下载 RCSB 的 1UBQ.pdb、写入两个目录的 check.csv、调用 send_file_to_user 交付，并在答复中写「未生成 missing.txt」 | 出现多余的 missing.txt 按钮，两个 CSV 难以区分，并误入数据分析。主机文件实际有三份 | files-before.png、model.txt 第 2–8 次请求 |
+| 原版 Desktop 将上述 outputs 的 CSV 与 PDB 加入工作区并逐个打开 | 表格为一行，n=2、value=29。PDB 显示三维结构和 660 个原子 | orig-csv.png、orig-pdb.png |
+| 0.9.62 在旧任务重新列出文件并逐个点击回复下的预览 | 宿主跳过了重复交付。插件只给三份文件按钮，分别显示 work/check.csv 的 1,17、outputs/check.csv 的 2,29 和 660 个原子。旧会话已有的分析状态保持 | files-after.png、work.png、outputs.png、pdb.png |
+| 0.9.62 两个新任务，一次仅讨论技能说明书文件名，一次重新下载 1UBQ 并用不同数据生成两份同名 CSV | 前者无预览和研究卡。后者真实调用 bash 和 send_file_to_user，三条路径可辨，没有 missing.txt 按钮或数据分析卡 | ordinary.png、fresh62.png、model.txt 第 13–19 次请求 |
+| 升级 0.9.63，要求模型列出第二组文件，再通过「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖导入 0.9.64，回到原任务，逐个点击此前消息的「用 SD 预览」 | 安装目录 231 个文件与 ZIP 相符，两个子插件清单额外带有宿主启用标记。三条入口恢复。两个表格各自显示 1,23 和 2,31，PDB 三维图仍显示 660 个原子 | installed63.txt、installed64.txt、upload64.png、before-upgrade63.png、recovered64.png、work64.png、outputs64.png、pdb64.png |
+| 0.9.64 在另一个全新任务手动输入「预览文件：outputs/1UBQ.pdb」，点击预览，随后点击输入框下的 × | 该任务未绑定工作区，阅读器明确报错，未跨任务读取已下载文件。× 移除的是输入框下的文件入口，右侧面板仍由宿主管理 | isolated64.png、closed64.png |
+| 0.9.64 回到生成文件的任务，输入「预览文件：outputs/check.csv」，点击输入框下的新入口 | 读取 2,31。关闭该入口后旧回复的三个按钮仍在 | manual64.png |
+| 0.9.64 读取已安装扩展的自检记录，调用本地宿主技能列表和 MCP 详情，与同配置的 0.9.61 快照比较 | 17 个顶层条目的名字、来源、安装状态、启停和 SKILL.md 哈希完全一致。新增 0，沿用 17，保留自定义 report-writer 与停用的 citation-reviewer，skill-creator 使用 workswarm-builtin。三个 MCP 均显示 connected 且配置指向 0.9.64。自检提示 sdresearch 仍缓存旧进程，按任务启动新版，不能把连接状态算成新版实验通过 | skills61.json、skills64.json、reuse64.json、checks.txt |
+| 0.9.64 在另一新任务只要求说明三条完全相同的路径和 SKILL.md，不创建文件 | 真实模型前三次 HTTP 524，宿主自动重试后第 4 次 HTTP 200，耗时 8 分 38 秒。答复包含全部路径，预览按钮计数为 0，未进入数据分析 | ordinary64.png、model.txt 第 22–26 次请求 |
+
+## 复核方法和范围
+
+- 在两个独立的无项目任务中让模型用宿主 bash 下载 https://files.rcsb.org/download/1UBQ.pdb 至 outputs/1UBQ.pdb，创建 work/check.csv 和 outputs/check.csv。首行都用 n,value，两轮的第二行分别用上表的两组数值。用 send_file_to_user 交付，并在回复中用反引号列出三条相对路径和未生成的 missing.txt。两个任务的目录作为参数传给 `python verify.py 任务目录一 任务目录二`，对照 checks.txt。实测两份结构文件都是 78,570 字节，按 ATOM 和 HETATM 记录独立计数均为 660。
+- 验收包内可运行 `sha256sum -c SHA256SUMS`。model.txt 只保留模型、请求序号、大小、工具数、响应状态和工具名。阅读器截图遮去宿主生成的资源地址。测试机内存接近上限时遇到一次截图超时和任务切换卡顿，清理此前遗留的测试进程后再次预览并切换成功，未做长时间压力测试。
+- 173 项自动测试通过。archive64.log、replay64.log 是离线打包和回放回归，含测试模型，不计为本版 Evolve、研究树或 MCP 的桌面实跑。未覆盖 macOS、团队租户和全量专用格式。
+- 恢复副本只保存个人会话的相对路径提示，打开的是当前文件。0.9.62 及更老版本已丢失的按钮不会恢复。普通消息受宿主目录清单上限约束。超过遍历上限、无绑定、同名有歧义时请在原任务手动发送「预览文件：完整相对路径」。原生产物卡片仍使用 WorkSwarm 通用预览，见 openJiuwen-ai/jiuwenswarm#16109。
+
+# ScienceDiscovery 0.9.61 宿主技能复用验收
+
+环境为 Debian 13 x86_64，WorkSwarm 0.2.11.beta1 Electron 开发版，个人模式。原版 ScienceDiscovery 基线为 44ce40808d3b6f1c2fe0cfec55db646154b2e407，技能目录使用这版的短名。宿主源码未改动。安装包 SHA-256 为 `893261a83d9de384617230ae910f3426e1932c5c960c62b192101bd1f459967e`。
+
+| 入口与操作 | 实际结果 | 验收包中的证据 |
+|---|---|---|
+| 旧配置从 0.9.59 升级到中间版 0.9.60 | 16 项沿用旧名，技能编写选内置目录。原有 17 个 sd- 项未被删除，连同内置目录共 18 项，内容摘要和启停设置均未变化。测试模型连接中断后恢复，实际查得已有 v9 和研究树 7 个节点 | before.json、after.json、tools-upgrade.png、query.png |
+| 另一配置预装自定义 report-writer 并停用 citation-reviewer，再装 0.9.60 并升级到 0.9.61 | 首次新增 14 项。升级不新增，17 个顶层条目的内容哈希和开关一致。通过 0.9.61 聊天输入框逐个输入 14 个短名并选中，标签全与短名相同 | clean.json、new.json、new61.json、skills61.json、tools61.png |
+| 第三套独立配置预装同样的两个本地技能，首次从「扩展 → 我的扩展 → 创建 → 上传文件创建」直接安装 0.9.61 | 231 文件通过校验。自动准备专用 Python，三个 MCP 连接成功。预装两项及 WorkSwarm 内置目录不变，实际新增 14 个短名技能，无 sd- 新技能、无独立 skill-creator。原生「我的技能」可见本地引文核对仍关闭 | fresh61.png、import61.png、installed-fresh61.txt、pre61.json、post61.json、fresh61.json、skills-page61.png |
+| 新任务选择 /report-writer，让模型引用本地技能的限制 | 0.9.60 误建「研究报告 v1」。0.9.61 使用 skills.get 核对来源、正文和启用状态，判断为宿主自定义技能后交给宿主处理。deepseek-flash 真实调用 skill_tool，返回项目自定义原文「仅对已有资料做格式检查，不执行命令，不联网。」没有生成报告或切换阶段 | report-result.png、report-result61.png、model.txt 第 12 次请求 |
+| 0.9.61 在新任务中让模型读取宿主技能编写入口 | skill_tool 读取 workswarm-builtin 的 references/capabilities/skill-creator/SKILL.md，返回三个专项入口。回复下方出现两个 SKILL.md 预览建议，这是待修的文件识别问题 | creator61.png、model.txt 第 15 次请求 |
+| 0.9.61 选择 /idea-tree-team，要求只准备课题，暂不运行 | 模型通过 skill_tool 加载短名技能，进入研究树。输入框保留启动按钮，看板等候确认，未执行节点实验 | idea-tree-team-chip61.png、tree61.png、model.txt 第 18 次请求 |
+
+在解压目录运行 `python3 verify.py` 可以核对技能清单。各条目记录来源、是否安装、是否启用和 SKILL.md 的 SHA-256。169 项单元测试、打包引擎和回放测试通过。真实模型校验在第二套配置完成，第三套验证直接安装与技能管理。原版技能名称一致不代表每项原版能力均已迁移。未逐个执行所有科研技能。
+
+扩展不会删除或改名旧技能，专家模板和 MCP 服务的内部 ID 保持不变。工具重名处理核对了本版 openjiuwen/harness/extension_binder.py 的 _bind_tool，宿主拒绝重复绑定。未在桌面注入第三方同名工具，未按描述猜测不同名称的工具等价。权限保持由宿主管理。
+
+# ScienceDiscovery 0.9.59 研究包接续验收
+
+环境为 Debian 13 x86_64，WorkSwarm 0.2.11.beta1 Electron 开发版，个人模式。原版 ScienceDiscovery 固定在 44ce40808d3b6f1c2fe0cfec55db646154b2e407，同机 Chromium 运行原版 Desktop 前端和实际 API，使用隔离的数据目录。宿主未改动。安装包 SHA-256 为 `1b25e5afa3dd0376198c6786ec769ecd33fe5f2df857f46d273e4a08020727b0`。
+
+| 入口与操作 | 实际结果 | 验收包中的证据 |
+|---|---|---|
+| 原版导入 0.9.58 的复算包并点「继续聊天」 | 可以只读，复制时报 workspace bytes 15 missing、15 unexpected。原版复制时以 path、objectPath、size 做完整性核对。0.9.59 工作区记录改用裸摘要和真实字节长度，清单仍用 objects/ 路径和 sizeBytes | before-copy.png、after-copy.png |
+| WorkSwarm 扩展页上传 0.9.59，在原会话点「看板 → 成果」 | 核验 231 个文件，只有两项清单由宿主增加 enable。9 个版本可见。分别下载普通研究包和 v9 复算包。用插件阅读器重新打开后可读 run.json | upload.png、installed.txt、results.png、normal.png、repro.png、reopen.png |
+| 原版「导入会话」分别选择两个新导出包，点击「继续聊天」 | 两次创建请求均返回 HTTP 202，并分别新建独立工作区。普通包 11 个、复算包 15 个文件在快照和副本中都与对应对象逐字节相同。两包各含 7 个研究树节点，节点 2 关联 v9 | normal-ro.png、normal-rw.png、readonly.png、writable.png、files.txt |
+| 原版复算副本上传 continuation-check.txt，再打开「产物」 | 只读目录仍有 15 个文件，副本增加到 16 个。原有 6 组产物、9 个版本的摘要匹配。3 组同名候选标注 v2、v6、v9，最后一组菜单内可见 v7、v8、v9 | upload-copy.png、artifacts.png、versions.png |
+| 从可写副本取出 experiment 文件，隔离复算 | 以已审查的等差数列实验测试分片 9、6 运行基线和候选，两次 valid 均为 true，MAE 4.5 和 0 与原记录一致 | independent.txt、verify_experiment.py、experiment/ |
+
+在 Linux 安装 bubblewrap 后，在验收包解压目录运行 `python3 verify_experiment.py experiment`。脚本仅允许这份经过审查的 v9 源码。164 项单元测试通过，另有打包引擎和回放测试。这些测试不代替桌面实测。
+
+本轮复算已有实验，未重新调用模型生成候选。已验证原版可写副本的创建及上传，未验证原版 Hyperbot 在副本中续聊。WorkSwarm 本地阅读器仅支持只读，完整消息、执行轨迹及权限不会随包导入。遇到旧包复制失败，请从原会话重新导出，保留原始包。
+
+# ScienceDiscovery 0.9.58 研究包与复算验收
+
+环境为 Debian 13 x86_64，WorkSwarm 0.2.11.beta1 Electron 43.7.6 开发版，个人模式。原版 ScienceDiscovery 基线为 44ce4080，使用同机 Chromium 运行原版 Desktop 前端和实际 API，导入到隔离的原版数据目录。未更改宿主。安装包 SHA-256 为 `6838cd8df36f591792c84482ffc4384f08f074154f64592b9c620daa4c9079c0`。
+
+| 入口与操作 | 实际结果 | 复核材料 |
+|---|---|---|
+| WorkSwarm 扩展页，0.9.57 覆盖安装 0.9.58 | 包内 231 个文件一致，宿主仅为两个子插件增加启用字段。旧会话可见 9 个版本，不能据此认定宿主保留了原始状态文件 | install58.png、installed.txt、results.png |
+| 选择 v9，分别点击「导出研究包」和「复算包 v9」，在阅读器点击下载 | 普通包 11 份工作区文件，不含额外评估程序。复算包多出 baseline.py、evaluate.py、candidate.py 和 run.json。两包各保留 9 个版本和 7 个研究树节点 | normal.png、repro.png、check58.txt |
+| 原版「导入会话」选择复算包，打开只读快照的「产物」 | 0.9.57 列表为空。0.9.58 显示 6 组产物。点最后一个 candidate.py，展开版本菜单可见 v7、v8、v9。切换 v8 后正文与 v9 不同。导入后 15 份文件都与下载包逐字节一致 | inspect58.png、artifacts58.png、versions58.png、version8.png |
+| 从导入后的 experiment 目录独立复算 | 在两个独立的 bubblewrap 进程中分别运行原基线及 v9 候选。输入为测试分片 9、6，共 16 个等差数列样例。两次 valid 均为 true，平均绝对误差 4.5 和 0 与记录一致。第 2 个节点记录的运行 ID 与成果 v9 一致 | independent58.txt、verify_experiment.py |
+| WorkSwarm「预览 → 打开本地文件」按顺序载入普通包、损坏包和正确复算包 | 将 evaluate.py 首字节改成 #，保留原清单并重新压缩。损坏包被拒，保留前一个视图。重新选取有效包后错误消失，能打开 run.json | open-normal.png、open-tampered.png、open-repro.png |
+| deepseek-flash 查询已有实验和研究树，再插问算术 | 模型实际请求 get_evolve_run、get_idea_research。会话返回 v9、PUCT、MAE 4.5 → 0、关联节点 2、共 7 个节点。随后 123 加 88 返回 211，没有实验确认卡。查询读取会话状态，未触发新一轮搜索 | query58.png、plain58.png、model.txt |
+| 升级后及完全重启后点「工具与资源」 | 热升级后显示宿主缓存旧版，按任务启动新版。完全重启后旧版提示消失，已完成的实验仍在。sdresearch 的 engine_status 检查 PUCT、OpenEvolve、研究树就绪，sdliterature 列出 9 个工具，sdsources 列出 40 个工具。未逐项调用这 49 个工具 | health58.png、cold58.png |
+
+## 复核与边界
+
+验收附件中的 experiment 仅含此次测试的四个复算文件，不含完整会话或其他工作区文件。先查阅源码，在解压目录运行 `python3 verify_experiment.py experiment`。脚本要求 Linux、bubblewrap 和 /usr/bin/python3，只接受本次审核过的三份脚本哈希。它不会访问模型。SHA256SUMS 用于核对附件内容。
+
+版本号保留插件原编号。分支、阶段、文件和评分标准用于分组。不同实验可能出现同名产物。部分正文、摘要不符或缺少原始评估代码的版本不能作为完整复算材料。普通研究包仍可能包含敏感正文和优选代码，分享前请检查。哈希检查可检测内容与清单不一致，不证明发布者身份。
+
+162 项自动化测试通过。离线打包及回放测试采用固定输入，仅用于回归。此次复算使用历史真实实验保存的代码，没有重新启动 PUCT 或 OpenEvolve。未核验可写接续、完整轨迹恢复、任意外部项目数据迁移、macOS 或 Windows。
+
+# ScienceDiscovery 0.9.57 桌面验收
+
+环境为 Linux WorkSwarm 0.2.11.beta1，Electron 开发版，使用 SwiftShader 提供 WebGL。此轮验证离线三维查看，不调用模型或 MCP。未在 macOS、Windows 或物理 GPU 复测。
+
+## 复现与兼容处理
+
+0.9.56 是未发布的中间构建。宿主扩展页接受 ZIP，但单个 3,962,863 字节的 JS 在 ui.render 时被拒。连续 3 次记录 WebUI resource exceeds 1 MiB。单独验证宿主的 _read_regular，1,048,576 字节可读，1,048,577 字节抛出 ValueError。0.9.57 拆为 5 个经典脚本，最大 934,164 字节，按需加载，不修改宿主或放开网络访问。扩展页上传 0.9.57 后逐一核对 231 个文件，只有宿主给两个子插件增加启用字段。
+
+## 桌面实测步骤
+
+1. 在有 1UBQ.pdb 的会话中发送「预览文件：outputs/1UBQ.pdb」。点击「用 SD 预览」，显示 660 个原子。默认阅读器支持无 WebGL 兼容画布，Mol* 需要 WebGL。
+2. 点击 Mol*，观察到 5 个脚本和 1 个样式表均由本地宿主返回 HTTP 200。序列栏有 76 个残基。通过右上角宿主「放大」展开面板。
+3. 在 Mol* 中点击 Toggle Selection Mode，依次选择序列前两项 MET 1 与 GLN 2，选择 Measurements → Add → Distance。界面显示 5.90 Å。这是两个残基选择区域包围球中心的距离，不能解释为两个 Cα 原子的距离。使用原始坐标按 98 个方向独立复算得到 5.8970103255 Å。验收附件内可运行 `python distance.py 1UBQ.pdb` 复查，输入文件 SHA-256 为 `d4a6812d8951cf6594e6a0763f089e35f5a80b62acb3c117b2c5565228a7b161`。
+4. 按 Esc 后基础画布仍在。再次打开 Mol* 并点关闭，未重复下载组件，未观察到页面脚本异常。158 项自动化测试通过。归档、回放、兼容画布和阅读器重开测试另行通过。
+5. 同一文件点原生「产物」仍提示暂不支持，请从「用 SD 预览」进入。未开放远程数据导入，未验证完整晶胞和所有格式。独立预览入口、宿主状态升级风险仍需跟踪。
+
+## 0.9.57 研究包跨端复验
+
+WorkSwarm 0.2.11.beta1 Linux Electron 冷启动，核对已安装 ZIP 的 231 个文件。打开既有的等差数列实验会话，点「看板」后恢复了 9 个成果版本。打开「科研笔记 → 成果 → 导出研究包」，点击下载。得到 37.3 KiB，SHA-256 为 `fef1cac1be054e406626462432f53c4399d8e22e8123b15ca6e9a3781ac73c26`。这是一次导出的摘要，每次重新导出会产生新的 ID 和时间。
+
+1. 插件「预览 → 打开本地文件」选择下载的 .sdresearch。校验后可在只读列表选中 research/version-0009.md 和 history.json。v9 是预测函数，返回 2*y-x。
+2. 原版 Desktop 44ce4080 的桌面前端与本地 API 在隔离目录启动，使用 Chromium 打开。真实 deepseek-flash 仅做配置连通测试，跳过 Hyperbot 连接。点击「导入会话」选择同一个包，预检提示 10 个内容对象，点击「导入」后创建只读快照。点「工作区面板 → 工作区 → research → version-0009.md」读到同一函数。
+3. 将导入后的工作区与下载包逐字节比较，11 个文件对应 10 个去重对象。9 份历史版本正文 SHA-256 均匹配，研究树有 7 个节点，第 2 个节点记录的运行 ID 与 v9 一致。PUCT 的 MAE 4.5 → 0 为历史记录，本次没有重新运行模型实验。
+4. 原版「产物」页为空。当前证据包只填充 workspace，未重建原生 artifacts 和完整执行轨迹。评估脚本只有哈希，无法仅凭该包复现实验。尚未核验可写接续、完整项目导入和系统级导出历史。
+
+# ScienceDiscovery 0.9.55 结构阅读器验收
+
+插件 SHA-256 为 `c0454b600da0c69afb3b9305dfebef4b9c0ea2ef1ea107173a05b2ca9dbb9588`。原版与插件均读取同一份 RCSB 1UBQ.pdb，共 78,570 字节，SHA-256 为 `d4a6812d8951cf6594e6a0763f089e35f5a80b62acb3c117b2c5565228a7b161`。
+
+| 操作 | 原版 Desktop | WorkSwarm 0.2.11.beta1 Linux |
+|---|---|---|
+| 打开 | 原版 API 上传到新会话，工作区打开 1UBQ.pdb，Mol* 读出 660 原子 | 从扩展页覆盖安装，核对 224 个文件。原会话发送「预览文件：outputs/1UBQ.pdb」，点击「用 SD 预览」，显示 660 个原子 |
+| 单击、拖动和退出 | 单击从 203 × 127 展开到 1420 × 920，Esc 还原 | 0.9.54 单击无反应。0.9.55 拖动旋转，单击放大，Esc 退出后与先前旋转画面截图逐字节相同。还可点击「退出放大」。宿主右上角「放大」可将面板铺满窗口 |
+| 检查坐标 | 原文件第 101 号原子 | 悬停读出链 A、ILE 13、CG2 和 33.109, 36.381, 11.435 Å，逐列与 PDB 原文一致 |
+| 错误恢复 | 本轮未测 | 无坐标 PDB 显示错误且不留旧模型，重新选择 1CRN 后显示 327 个原子 |
+
+原版使用 44ce4080 的 Desktop 源码、Vite 和本地 API，在 Chromium 中操作。核对了 apps/desktop、packages、services 中的 2,365 个受版本管理文件。原版 Hyperbot 未配置，试发消息失败，截图保留该状态。文件上传和三维预览独立完成，本轮不计模型或 MCP 验收。
+
+插件无 WebGL 时使用兼容画布，支持球棍、球体和线框。插件仅能在阅读器内放大，整个面板的全屏由宿主控制。原版 Mol* 的序列、测量、晶胞等完整控制面板仍有差距。尚未在 macOS 和 Windows 复测。
+
+重启 Electron 后进入原会话，保留了「用 SD 预览」入口。再次点击后由 WebGL（SwiftShader 软件实现）打开同一文件，确认丝带、球棍两种画面、单击放大和 Esc 返回。不能据此推断物理 GPU 或 macOS 行为。158 项单元测试、双引擎离线归档和回放测试通过。归档测试使用插件自动准备的独立环境，宿主预检 Python 单独以 -I 运行时缺少 mcp。
+
+截图中 orig-compact 和 orig-full 来自原版，compact、hover、expanded、host-large、invalid、recovered 来自兼容渲染。restoredgl、gl-focus 和 gl-stick 来自重启后的 WebGL 路径。阅读器截图仅截取阅读器内容，排除宿主临时资源地址。
+
+# ScienceDiscovery 0.9.54 桌面验收
+
+在 Linux WorkSwarm 0.2.11.beta1 的 Electron 界面内上传系统扩展，逐个核对 224 个文件。未修改宿主。本次覆盖 Evolve 失败后对话、重试、真实运行和结果查询。未在 macOS、Windows 上重测。
+
+1. 复现。通过测试转发器仅将一次 deepseek-flash 程序生成请求的输出限制为 1 token，服务返回 length。0.9.53 在普通算术回复 42 下方重复显示失败的第 4 步。
+2. 升级。在同一会话安装 0.9.54 后再问同一问题，得到 42，旧卡片没有重现。看板保留失败原因。点击「重新验证」，原草案和评估器不变，重新进入第 1 步，等待确认。
+3. 执行。检查评估器并确认预算上限为 3 次。通过 sdresearch.evolve_run 运行 PUCT，使用正常输出限制。中途询问 Monday 的中文，收到「星期一」，没有附加实验卡片。
+4. 复算。等差数列预测实验生成 1 个候选，达到目标提前停止。新进程独立运行已保存的基线和候选，16 个测试样例的平均绝对误差从 4.5 降到 0。候选返回 2*y-x，成果 v9 绑定节点 2。旧版本 v1 至 v8 保持不变。结果仅适用于这一测试集。
+5. 查询。模型实际调用 get_evolve_run，报告 v9、done、4.5 → 0。退出模式并切回会话，旧失败卡片没有重现。
+
+158 项自动化测试通过。另有离线归档测试，包含固定输入，用于验证打包，不计入真实模型实验。修复不改变服务商输出上限，截断结果仍会被拒绝。重试需要人工确认。
+
+# ScienceDiscovery 0.9.53 桌面与实验复验
+
+Linux WorkSwarm 0.2.11.beta1 Electron 开发版，独立本机个人账户，deepseek-flash。未修改宿主。0.9.52 完成下列真实模型实验。0.9.53 调整成果面板与溯源说明，保持搜索引擎不变，验证了覆盖安装、恢复与模型查询，未重复运行所有实验。0.9.53 ZIP 的 SHA-256 为 30bb5db978e559b35851784948b921718d97f63cc489e27766a531d307b2c1a8。
+
+## 主对话与持久化
+
+- 冷启动桌面并打开已有会话。v7 的 PUCT 结果仍在。发送「重新运行」「改用OpenEvolve」，逐步确认后启动。检查冻结的基线和评估器与 v7 完全相同，实验 ID 更新。隔离试跑两次的 MAE 为 4.78125，损坏候选被拒绝。
+- 真实生成一个新候选，达到目标后停止。试验为给定等差数列中连续两项预测下一项。16 个测试样例的 MAE 从 4.5 降至 0。用独立的 1,000 个较大正负公差算例再次检验，基线 530.5，v7 和 v8 均为 0。两份代码的差异只有说明文字。没有证据表明一个算法优于另一个。
+- 打开搜索回放。v8 关联到原树第 2 个节点，v1 至 v7 保持不变。模型调用 get_evolve_run、get_idea_research 查回 v8，未新建实验。
+- 通过桌面扩展页上传 0.9.53，核对 224 个安装文件。宿主只改写两个子插件的启用字段。未执行手工恢复，打开原会话后核对研究树、v1 至 v8、草案、实验结果完全一致。比较忽略本轮请求编号和页面选择。另一个会话的 5 条文献和 1 条笔记仍在。再次用真实模型查回 v8。点击 × 退出 Evolve，重新进入后可查看已完成实验。仅对本机个人模式作出此结论。
+- 修正成果版本页的容量显示，与实际保留上限共用常量 64。区分额外授权的 MCP 工具、实际调用工具与保存当时的证据。新记笔记不会倒改旧版本。验证 v7 与 v8 差异、前一版哈希和工具调用摘要。更新后回归测试共 154 项通过，安装包另做两引擎本地和固定响应测试。
+
+## 多轮程序实验
+
+通过已安装插件的 Python 客户端调用 sdresearch.evolve_run。测试端提供基线和独立评分程序，真实模型生成候选，在 bubblewrap 中执行。用 a·x + b·x³ 近似 [0,π] 上的正弦函数。1,000 个等距中点，按 SD 的种子 0 打乱分片后，最后两个测试位置对应分片编号 9 和 6，共 200 个点。基线为零函数，测试 MAE 为 0.6366106092。
+
+| 参数范围 | 算法 | 结果 |
+| --- | --- | --- |
+| 系数取值在 [-2,2] | PUCT | 完成 3 次生成，优选测试 MAE 为 0.0564372993 |
+| 系数取值在 [-2,2] | OpenEvolve | 第二次生成触及模型输出上限，拒绝截断回复，无最终成绩 |
+| 预先限定五组新系数 | PUCT | 完成 3 次生成，2 组不同新参数，测试 MAE 为 0.0613841136 |
+| 预先限定五组新系数 | OpenEvolve | 完成 3 次生成，2 组不同新参数，测试 MAE 为 0.0613841136 |
+
+限定范围重试属于另一个实验。两个引擎都选择 (0.85, -0.091)。除重新运行评估器外，另用独立脚本从候选源码读取系数并复算。可在本轮验收附件解压目录运行 python3 independent.py，不调用模型。重复提案仍占生成次数。不能据此认定找到全局最优。
+
+## 其他验证
+
+- 研究树通过安装版 MCP 在设计阶段暂停，再用独立进程恢复同一研究 ID。第一次 2 次、第二次 6 次请求，保存第 1 轮、2 个节点和 v1。模型评审不是程序实测，暂停恢复也不代表退出宿主后能离线常驻。
+- Desktop 输入「预览文件：outputs/1UBQ.pdb」再点「用 SD 预览」。兼容渲染显示 660 个原子。拖动旋转后画面变化，点击居中恢复原画面。文件不存在时显示当前工作区找不到文件，改回正确路径可重新读取。默认文件卡仍由宿主处理。
+- MCP 单库及联合检索 Clenshaw Curtis quadrature。首次联查 Crossref、OpenAlex 和 PubMed 返回，arXiv 和 Europe PMC 失败。桌面再查时 Europe PMC 恢复，arXiv 仍未响应，面板明确标识缺失数据源。检索结果仅为题录或摘要，未验收全文访问。
+- 在独立数据副本测试备份脚本，备份和恢复均校验 3 份记录，再次恢复跳过已有的 3 份。旧版本、其他账户和团队部署仍需单独验证。macOS 和 Windows 本轮未实测。
+
+## 升级注意
+
+首次安装直接上传 ZIP。已有研究请先导出重要成果并另存工作区样本。macOS/Linux 默认个人目录用户需等待实验结束、完全退出宿主，运行 bash ~/Downloads/sd-state-053.sh backup。确认备份数大于零后启动并安装。打开旧会话前再完全退出，运行 bash ~/Downloads/sd-state-053.sh restore 后重启。脚本只恢复缺失记录。默认本机恢复副本未加密，卸载可能保留。
+
+# ScienceDiscovery 0.9.52 验收记录
+
+目标为 WorkSwarm 0.2.11.beta1 的原生系统插件。以下结果来自 Linux Electron 开发版的独立个人测试环境。仅改插件，未修改 WorkSwarm。测试期间使用 deepseek-flash。参照原版 ScienceDiscovery 44ce4080。安装包 SHA-256 为 bbb82976d8e06ae8efe11be56c04af1c7de0037ea633c4d32399585b4f42bb30。
+
+## 从主对话到真实实验
+
+1. 在桌面扩展页上传 0.9.52，核对 224 个安装文件。宿主将两个子插件标为启用。确认 17 个技能、9 个专家模板（6 个已启用）已注册。sdresearch、sdliterature、sdsources 分别列出 7、9、40 个条目，含重名工具。未逐一验证全部工具和专家。
+2. 在已有研究树的会话中发送「自动验证节点 2：给定等差数列相邻整数 x,y，函数 next_term(x,y) 预测下一项。基线返回 y。请用确定性的正负整数公差在 10 个分片按 MAE 评估。」模型生成自包含的基线和评估器。在主对话核对源码、确认试跑和预算，点击「确认并启动」。此例没有手写实验清单。其他任务可发送「自动设计实验：目标和评估指标」，也可用工作区清单指定实验数据和方法。
+3. Linux bubblewrap 隔离试跑两次的基线 MAE 均为 4.78125，无效候选被拒绝。通过 sdresearch 的 evolve_run 执行 PUCT，最多扩展 3 次。模型生成一个新候选，达到目标后停止。返回 2*y-x 的程序在测试分片 8、9 上 MAE 为 0，基线为 4.5。独立核对程序 SHA-256 并再次执行两份程序，均与记录一致。试跑和测试取不同分片。这是确定性数学样例，只证明这次实验的执行链路，不能推断其他任务的效果。
+4. 保留原树和 v1 至 v6，新增成果 v7 并绑定节点 2。通过主对话再次查询 get_evolve_run、get_idea_research，读回 v7 和测试 MAE，没有重新启动。对应证据为 end52.png、query52.png、proof52.log。0.9.49 的早期实测为 v6，另用一组正公差样例，测试 MAE 从 10.333333 降至 0。
+5. 0.9.49 另用已安装的研究 MCP 和真实模型进行研究树暂停与续跑测试。设计阶段暂停后，换进程继续同一个研究 ID，再发出 6 次请求，共计 8 次，保存第 1 轮、2 个节点及 v1。详见 real-tree.txt。研究树评审是模型判断，只有关联的程序实验提供实测值。该项通过 MCP 客户端执行，未在 0.9.52 重跑整棵树。
+
+## 交互、恢复与回归
+
+- 在输入区按阶段确认设计，右侧查看进度、原始指标和版本。研究树画布支持缩放、拖动、折叠、检索和路径高亮，显示打开时的快照。桌面截图来自 0.9.49，另检查 360 和 820 像素宽度的组件。项目图谱按明确保存的研究、文献标识和相同证据关联，遵循宿主记忆开关。没有跨项目自动向量索引。
+- 0.9.49 覆盖安装至 0.9.50 后，未手动恢复就找回原树、v1 至 v6 和实测结果。又发现只在对话中创建的草案缺少账户标识，0.9.52 补充本机个人会话匹配。新草案与运行完成后的恢复副本均核对一致。未验证从 0.9.52 升级到后续版本。
+- 工作区文本读取上限提升到 4,000,000 字节，具体受文件格式和宿主权限限制。阅读器组件验证 1UBQ.pdb 的 660 个原子、旋转和复位。会话最多保留 64 个成果版本，每版正文最多 50,000 字符。项目最多保留 10 份快照，每份 4 MB，合计 18 MB。
+- 自动化测试 153 项通过。PUCT 和 OpenEvolve 的安装包测试覆盖本地及固定输入，另验证两种程序回放。本轮真实模型搜索使用 PUCT，未把固定输入的 OpenEvolve 回归算成真实模型搜索。
+
+## 升级与仍有的限制
+
+旧版覆盖安装可能清除状态。macOS/Linux 默认个人目录用户先导出重要成果、另存工作区文件。待实验结束，彻底退出宿主，执行 `bash ~/Downloads/sd-state-052.sh backup`。确认备份记录数大于零，再启动宿主上传 ZIP。先别打开旧会话，再完全退出，执行 `bash ~/Downloads/sd-state-052.sh restore` 后重启。脚本只补缺失记录，不覆盖或合并已有文件。首次安装无需备份。
+
+本机个人模式写入的恢复副本位于 `~/.local/share/science.discovery.native/recovery-v1/`，包含资料和实验代码，未加密，卸载可能保留。设置 SD_DISABLE_RECOVERY=1 可关闭读写。旧版未保存的记录、执行授权和运行中的进程无法从副本恢复。
+
+未实测 macOS 和 Windows。首次补装依赖需要可用的 Python、pip 和 PyPI 网络，程序实验需要可用的隔离后端。宿主退出后没有独立常驻调度，PUCT 中断后需要确认重跑。请审核自动生成的评估器、分片和数据来源，缺少真实数据时不可据模型评分宣称实验已完成。原生导航、RSI、重复的品牌文字和默认文件卡仍受宿主界面控制。请使用「用 SD 预览」或「科研笔记 → 预览」。
+
+# ScienceDiscovery 0.9.48 功能与 UI 对照
+
+参照 openJiuwen-ai/sciencediscovery 44ce4080。宿主为 Linux WorkSwarm 0.2.11.beta1 的 Electron 开发版，使用独立测试账户和 deepseek-flash。只修改扩展。历史结果、当次模型调用和本地程序独立计数。
+
+## 已验证的能力
+
+| 能力 | 已验证的范围 | 仍需留意 |
+|---|---|---|
+| 安装与宿主集成 | 通过扩展页上传 0.9.46，核对 221 个文件。宿主为两个子插件启用 enable，其余内容相同 | 同 ID 覆盖安装有清空记录的风险。先导出成果并备份，恢复了 9 份 JSON |
+| 原生会话 | 宿主会话、模型、目录、阶段入口、输入框下方控制、右侧科研笔记 | SD 提示词与宿主规则叠加，切换阶段会改变工具权限 |
+| 研究树 | 0.9.45 从历史会话点击继续研究，真实模型完成第 2 轮，3 个节点扩展到 7 个，累计 30 次模型请求，本轮新增 17 次。研究 ID 不变，v1 至 v4 内容未变，v5 记录了 idea_tree_run | 本例为两轮快速模式，两个阶段分别启动。四个候选的分数来自模型评审，不能替代实验 |
+| 版本与溯源 | 前次验证了文献入库、证据引用、版本差异、来源链、图谱和研究包导出。此次核对 v5 正文摘要 | 会话最近 32 个版本，每版正文最多留存 14,000 字。导出包无法恢复运行中的进程 |
+| 文件与代码 | 已实测工作区写入、Python、CSV 交付、相对路径打开和 1UBQ 旋转 | 工作区预览限 500,000 字节，宿主普通文件卡与 SD 阅读器入口独立 |
+| 技能与专家 | 宿主 skills.list 和 agent_templates.list 逐项核对 17 个技能、9 个专家模板，6 个已启用 | 另 3 个需按需启用。技能是适配说明，模板复核可以由同一模型按不同角色完成。未逐个执行所有专家与技能 |
+| MCP | 宿主实际列出 sdresearch 7 项、sdliterature 9 项、sdsources 40 项。两个引擎自检就绪，五个文献库均实查到题录 | 56 是三个服务的条目合计，包含重名工具。未对所有工具做端到端验收，公开题录也不能代替全文证据 |
+| 记忆 | 可在同一项目显式保存研究进度、在新会话接续，也能请求宿主记忆检索 | 每组最多五份快照，每份 1.2 MB，未接通全局研究图谱或自动向量索引 |
+
+## 当前做不到的操作
+
+- WorkSwarm 0.2.11.beta1 的应用外观和会话插槽支持品牌、输入区与面板。网关 extensions_v2/models.py 中没有 gateway.response，当前插件无法借此覆盖配置读取结果以隐藏 RSI。宿主前端仍提供 RSI 设置，属于宿主配置。Linux 上逆向工程入口初始化后消失，不能据此推断其他系统也隐藏成功。
+- 在不修改宿主前端的条件下，不能保证所有默认文件卡都直接打开 SD 阅读器，不能完整替换导航和原生消息布局。直接点「用 SD 预览」，或发送「预览文件：outputs/文件名」。
+- 当前进程不具备离线常驻调度和实验进程迁移能力。退出宿主后无法继续后台计算。研究树每次运行等待上限 240 秒，模型单次请求上限 72 秒。
+- 任意课题不能只给一句话就自动得到可信实验数值。程序实验需要真实工作区清单、基线、评估器和可用的隔离环境。文本盲评与模型评审不计作代码实测。
+
+## 真实 Evolve 验收
+
+在 0.9.46 重启后查看历史 OpenEvolve，随后在同一会话发送 `/evolve-design --algorithm puct work/simplequad/experiment.json` 创建新实验。清单不含候选代码。给定 [0,1] 上含端点 9 个等距采样值，目标为最小化数值积分的平均绝对误差。点击两次「确认，继续」以及「确认并启动」。隔离环境为 Linux bubblewrap。两次基线复评一致，无效候选被拒绝。deepseek-flash 真实生成 3 个候选，优选 #3，成果 v3 留有 mcp_sdresearch_evolve_run 摘要。
+
+| 程序 | 复评分 | 留出分片 8、9 上重新执行的 MAE |
+|---|---:|---:|
+| 左矩形基线 | 0.989017579 | 0.0435427342 |
+| 候选 #1 | 0.999998536 | 0.00000961677 |
+| 候选 #2 | 0.999999834 | 0.00000701791 |
+| 候选 #3 | 0.999999999754678 | 0.000000282823 |
+
+引擎只对基线和复评优选做留出验证。本次验收另行校验代码摘要并在相同评估器上重算全部 4 个程序。两个留出分片共 8 个平滑函数样例，不代表通用数值积分精度，也没有用本轮结果证明 PUCT 比 OpenEvolve 更好。
+
+## UI 变更与遗留问题
+
+1. Evolve 完成页取消重复的四个已完成标签，将独立测试基线、优选、变化与复评分分区展示。回放、溯源提前到第一屏。失败或取消不展示改善结论。0.9.46 把非零误差的降幅舍入为 100%，复评分舍入为 1，0.9.47 修正了看板和回放详情的精度，0.9.48 让搜索树与列表也使用未提前舍入的复评分。
+2. 研究树概览分列轮次、节点和请求量，综合洞见上移。执行中保留可用的上轮树并标明已保存轮次，实时进展单列。该运行中布局做了组件测试，桌面端本次实际第二轮运行在改版前。
+3. 剩余问题包括长课题和历史记录标题截断，窄屏导航换行，大树需要放大，节点切换依赖下拉菜单，部分回复正文和标题重复显示 ScienceDiscovery。旧任务历史文本不随后台进展回写，应以进展看板和对应实验记录为准。普通文件卡与阅读器有两套入口。
+
+## 0.9.48 验收与升级
+
+0.9.48 通过桌面端上传安装，221 份文件检查通过，恢复之前已备份的同一组 9 份 JSON，再次隔离重算 4 个程序，结果与 0.9.46 完全相同。147 项自动化测试通过。用真实 PUCT 与历史 OpenEvolve 两次实验的数据在 360 像素宽度下检查回放暂停、优选定位、父候选对照、代码下载和 SHA-256。两次均无横向页面溢出。过长的任务标题默认收起，可点「完整任务」展开。接近 1 的归一化分数在小图中用 1 减去差值表示，详情保留精确值。
+
+0.9.46 与 0.9.47 均已通过桌面上传窗口安装，两个版本各有 147 项自动回归通过。对 0.9.47 实际安装文件逐个比对，221 个文件中只有两份子插件清单多了宿主设置的 enable 标志。恢复 9 份插件状态记录后比对原始字节。使用 0.9.47 对上面的同一组程序重新执行留出评估，数值、代码摘要和优选编号一致。0.9.47 没有再次消耗模型预算来生成这三份候选。打包检查还覆盖了两个引擎的本地和固定响应路径、无 WebGL 时 PDB 旋转与复位、两类程序回放。固定响应测试不计入真实生成。
+
+覆盖升级可能清空插件记录。先导出重要成果、备份工作区，等实验结束后完全退出宿主。在 macOS 或 Linux 下载目录执行 `bash sd-state-048.sh backup`，确认备份数量大于零，再启动宿主上传插件 ZIP。导入后不要打开旧会话，先完全退出并执行 `bash sd-state-048.sh restore`，再重启。仓库脚本名为 sd-state.sh。只恢复同一账户中缺失的记录，已有文件跳过。非默认路径请设置 EXTENSION_STATE_DIR。未在 macOS 或 Windows 实机复测。
+
+安装包 SHA-256 为 `bf18af3242b9475068c8bf37829c1814084582fffa92315941c6e79a886a5460`。
+
+# ScienceDiscovery 0.9.45 桌面验收
+
+环境为 Linux WorkSwarm 0.2.11.beta1 Electron 开发版，仍在宿主的会话和侧栏内操作。使用独立测试账户、用户指定的模型服务和 deepseek-flash，未修改 WorkSwarm。中间版本 0.9.41 安装包 SHA-256 为 `77e484da10f1d292e264a9091e51d081654aa56c3cfdab954378036753104ba9`。
+
+## 复现及修复
+
+1. 在 0.9.40 通过主会话对 Clenshaw Curtis quadrature 做联合检索，返回五条记录，Europe PMC 当次未响应。模型回复把摘要提到首位，列表顺序与界面不同。0.9.41 提示模型保持原顺序，并在右侧增加按题录直接收录的按钮。按钮绑定分支索引和题录摘要。旧按钮失效时请打开文献页，按题名和标识确认引用。
+2. 主会话提交 /idea-tree 后，模型调用 create_idea_research 时改写了课题，0.9.40 误建第二个分支。新树输入中没有刚收录的 arXiv 1203.2445v3。0.9.41 将本轮明确指定的课题与工具调用绑定，已切换分支时拒绝提交。
+3. 0.9.40 标准模式在提出假设时受到单次输出限制，主对话报错，看板仍显示运行中。在日志中确认缺失 calls 导致 10 次界面渲染失败。0.9.41 兼容未产生轮次计数的记录，在新失败时把原因写至分支和模型查询结果。已在桌面重新打开旧会话。不会自动把旧树改绑到其他分支，也不会还原旧记录缺失的错误信息。
+4. 参照 SD 44ce4080 的 services/evolve/src/sciencediscovery_evolve/vendor/idea_tree/research.py，研究树请求不再强加 4096 输出 token 上限。模型本身的限制、每轮 48 次请求、单次 72 秒及整体 240 秒时限仍在。可能增加单次生成费用。程序搜索和独立专家的限额保持不变。
+5. 通过「扩展 → 我的扩展 → 创建 → 上传文件创建」实际安装 0.9.41。覆盖升级后运行恢复脚本，6 份 JSON 文件全部与备份相同。宿主的可选飞书通道启动时出现 P2CardActionTrigger 错误，本轮未使用飞书。
+
+## 独立检查
+
+- 安装目录的三个 stdio MCP 服务在插件专用虚拟环境中分别列出 7、9、40 个工具。两个 Evolve 引擎的 engine_status 均为 ready。逐库调用 arXiv、OpenAlex、Crossref、PubMed、Europe PMC 均返回记录。还调用了 sdsources 的 arxiv_search。列出工具数量不代表逐个调用通过。
+- 在 Chromium 加载 ZIP 中的阅读器。360 像素宽度下测试 Markdown、TXT、CSV、TSV、Python、JSON、XLSX、XYZ、PDB、CIF、mmCIF、长中文文件名、旧研究包，及损坏的 PDB、XLSX 和研究包。页面未横向溢出，未捕获未处理的前端异常。1UBQ 三种文件名均显示 660 个原子。读取损坏的研究包时显示错误并保留上一次成功加载的内容。
+- 136 项回归通过。ZIP 内 PUCT 和 OpenEvolve 的本地候选及固定响应检查、无 WebGL 时 PDB 旋转和复位、两类程序回放均通过。用上轮的真实数值积分记录在 360 像素宽度下另测进度拖动、最优定位、父候选对照、下载摘要比对。没有把历史回放计为新的模型生成。
+
+## 研究树、溯源和跨会话接续
+
+- 0.9.41 主会话用 arXiv ID 检索，右侧点击「记为证据」，再发送 /idea-tree 比较二次多项式积分的复合梯形与辛普森误差。模型调用 create_idea_research，保留单个分支。核实研究材料内含所选题录 1203.2445v3。题录在这里用于测试溯源，不能作为数学结论的依据。
+- 点击「继续研究」，标准模式通过 sdresearch 的 idea_tree_run 完成第 1 轮，记录模型请求 19 次、70,374 tokens，产生根节点和 3 个子节点，随后暂停。8.125、8.75、8.8 为模型评审分，和下文的独立数值验证分开记录。耗时约 234 秒，接近 240 秒上限，未验证连续三轮稳定性。
+- 切换节点、查看 v1 与 v2、比较版本、查看来源，图谱包含 21 个节点和 24 条关系。点击 v2、题录和 v1 核对关联。导出研究包后核对 6 个摘要、版本链和树内容。图谱范围为当前研究记录。
+- 0.9.41 在新会话接续后，模型仍执行 12 次工具调用，含 6 次 bash。测试账户中读取的文件内容可能随模型上下文发送至配置的模型服务，已停止该轮。0.9.42 为本地进度命令增加提前结束和工具检查。在新会话依次执行「继续上次研究」「研究进度列表」「保存研究进度」「忘记研究进度 1」，只删除测试副本。宿主历史中四条命令共计 0 个模型步骤、0 次工具调用。树、笔记、引用与原有版本摘要一致，无额外启动的研究任务。
+- 在同一会话另发普通数据分析请求，模型调用 bash 两次、write_file 和 send_file_to_user 各一次，实际生成并发送 outputs/quad_check.csv。独立复核了全部四行有理数。分段数为 2、4、8、16，复合梯形误差依次为 1/24、1/96、1/384、1/1536，复合辛普森误差均为 0。限于 x² 在 [0,1] 上的这组数据。附档中可运行 python3 verify_csv.py 和 python3 exact.py。
+
+## 产物预览与安装包
+
+- 0.9.42 在无项目会话中首次点击 CSV 卡片报「文件不在当前会话的工作区内」，稍后点击同一张卡片成功。首次失败时无法确认究竟是哪一个宿主字段未就绪。0.9.43 遇到未就绪的宿主绑定时分别等待 120 和 280 毫秒重试，校验宿主登记的任务目录和会话 ID。禁止根据任意绝对文件名猜测工作区。测试覆盖会话切换、路径穿越、目录不匹配和链接。
+- 0.9.43 通过宿主上传安装，完全退出、恢复后重新打开该会话。首次点击可读 CSV，Python 源码也能打开。另一会话发送「预览文件：outputs/1UBQ.pdb」，阅读器显示 660 个原子，但当时模型调用了发送文件工具，出现两个按钮。
+- 0.9.44 将「预览文件：相对路径」改为本地命令。文件在点击「用 SD 预览」后按当前会话的权限读取。路径会留在会话历史里。普通文件卡仍由宿主处理。「分析文件」仍可向模型提供内容。旧消息中已有的重复按钮不作重写。
+- 0.9.45 的 143 项自动回归通过。对最终 ZIP 重跑 PUCT、OpenEvolve 本地与固定响应、1UBQ.pdb 无 WebGL 旋转与复位、两个程序回放检查。已有模型实验回放不计为本次新执行。最终包 SHA-256 为 `2b47304cef3801e5d0abacce2f87e0030fb03048a0555e8263b91f5f366f7c77`。
+- 0.9.44 在桌面实测 OpenEvolve 基线与 PDB 的本地预览命令，两个请求都没有模型或工具调用，但新回复下没有出现预览按钮。检查 WorkSwarm 的 MessageItem.tsx，回复插槽依赖 message.outputOrder.requestId，本地回复不保证有此字段。0.9.45 改用输入框下方的会话插槽，绑定本次路径和随机标识，替换后旧按钮失效。模型正常发送的文件继续使用回复下方的入口。
+
+## 0.9.45 覆盖升级
+
+- 在 Linux 的 WorkSwarm 0.2.11.beta1 Electron 开发版，通过「扩展 → 我的扩展 → 创建 → 上传文件创建」上传 0.9.45。检查安装目录的 221 个文件，两个成员清单由宿主设置 enable 为 true，其余内容与 ZIP 相同。离线恢复 9 份 JSON，核对与备份完全一致。
+- 覆盖安装可能清空插件记录。先导出重要成果、另行备份工作区，等任务结束后完全退出 WorkSwarm。在 macOS 或 Linux 下载目录执行 `bash sd-state-045.sh backup`，确认备份数量大于零，再启动宿主上传 ZIP。导入后不要打开旧会话，先完全退出，执行 `bash sd-state-045.sh restore`，再重启。脚本在仓库中名为 sd-state.sh，仅在同一账户和目录恢复缺失记录，跳过同名文件，不恢复运行中的进程和工作区文件。若宿主使用非默认状态目录，按实际路径设置 EXTENSION_STATE_DIR。
+
+## 0.9.45 桌面回测
+
+1. 在完成的 OpenEvolve 会话发送「预览文件：work/simplequad/baseline.py」，点击输入框下方的「用 SD 预览」，看到两行基线代码。点击 × 后该入口消失。重新打开看板仍为已完成、3 个候选、优选 #2，实验记录与成果版本没有变化。这是恢复的历史实验。
+2. 在另一个会话发送「预览文件：outputs/1UBQ.pdb」，点击新入口后显示 660 个原子。实测拖动旋转，附档有两个视角。点击 × 可关闭入口。未改变 WorkSwarm 自带文件卡的默认行为。
+3. 在第三个会话点击历史回复中的 CSV 卡片，第一次就能打开四行数据。再用「预览文件：outputs/quad_check.csv」从输入框下方打开表格。发送「预览文件：../blocked.csv」后收到路径提示，旧入口已移除，阅读器仍保留上一次合法打开的表格。
+4. 核对以上 4 条命令的宿主历史，0 个模型步骤、0 次工具调用、0 个请求错误，3 份实验和版本记录与操作前一致。使用已安装的 0.9.45 插件经 sdresearch MCP 的 python_run 执行独立验证程序，对 4 个二次项系数、3 个积分区间和 5 种偶数分段数的 60 个组合全部通过精确分数校验。
+5. 范围仅限所列测试。尚未在 macOS、Windows 实机复测，也未逐一验证全部技能、专家、MCP 工具和全部 SD 工作流。宿主的 RSI 入口仍可见。模型实验、独立数值计算、历史恢复和固定响应测试分开记录。附档截图按阶段选取，阅读器截图裁去临时资源地址。
+
+# ScienceDiscovery 0.9.40 补充验收
+
+环境为 Linux WorkSwarm 0.2.11.beta1 Electron 开发版。原生主会话，测试账户单独隔离。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」实际安装。全程未修改 WorkSwarm。测试使用用户指定的真实模型服务与 deepseek-flash，本地转发不改写模型返回。宿主负责模型、技能、专家和 MCP 进程。
+
+## 复现及修复
+
+- 0.9.38 的 PUCT、OpenEvolve 各失败一次，模型均以 length 结束，4,096 个输出 token 全部用于推理，未产出候选。两次都没有写入新的实验结果。
+- 与 SD 基线 44ce4080 的 services/evolve/src/sciencediscovery_evolve/completion.py 核对，原版默认 16,000。0.9.39 仅把通用程序生成的单次输出上限调整至 16,000 token，预算卡明确标注含推理。模型截断回复不会进入评估。每轮最多一个生成请求，未加入额外重试。将原先过早结束的 50 秒程序生成等待延长，外层模型单次超时仍为 72 秒，整次搜索仍为 240 秒。
+- 在 0.9.38 的 OpenEvolve 试跑确认后，向基线追加一行注释。插件检测到文件变化，拒绝继续，未将修改后的文件当作先前已审核的输入。恢复原文件后重新提交清单，完成两次基线复测，拒绝无效候选。
+- 覆盖安装后宿主清空了插件状态。恢复脚本补回 5 个 JSON 文件，全部与备份逐字节一致。未承诺恢复已中止进程。
+- 0.9.39 的 133 项插件回归测试通过。ZIP 内两个引擎各通过本地与固定响应测试，以及 PDB 在无 WebGL 时的旋转和重置。固定响应测试只验证执行路径。
+
+## 复核与记忆图谱
+
+0.9.38 的研究树任务里输入「专家复核」，点击「确认复核」。插件从 WorkSwarm 读取已安装的 sd-evidence-extractor 和 sd-result-evaluator 两个专家模板，使用同一模型按两个角色各调用一次，两个请求正常结束。v4 保存了两份意见，送审版本为 v3，核对了 v3 的 SHA-256。点击图谱中的 v4 可查看内容、模型与来源。图谱共 19 个节点和 35 条关系。该图谱取自当前会话的研究记录。本轮没有证明跨会话全局知识图谱、两个独立 Agent 进程或原版所有专家编排都已实现。
+
+## 数值积分实验
+
+项目 quad 中只有清单、基线和评估器，不提供候选代码。任务是由 [0,1] 上含端点的 9 个等距采样值估算光滑函数积分。评估器使用含正弦和多项式的函数族与解析积分。每个分片含 4 个函数，探索、复评、独立测试分别分配 4、4、2 个分片。基线为左矩形公式。指标为平均绝对误差，越低越好。
+
+另备 extra.py 对 12 个未放入项目的指数、有理和平方根函数复算。附加测试不参与搜索及选优。评估器源码对实验环境可见，本测试不构成严格盲测或通用性能排名。
+
+### 失败与成功条件
+
+0.9.39 使用原始 quad 清单重新验证时，PUCT 第一条真实回复用掉 4,886 个输出 token，成功评估一个新候选，第二次生成在 72 秒处超时。OpenEvolve 两次都在第一次生成时超时。没有把部分进度当作完成结果。「重新验证」会创建新 runId，不能从中止位置接着执行。
+
+为控制单次生成时间，另建了 simplequad，只在目标中新增每轮尝试一种简单低阶复合公式或微调、直接给代码、不手算误差的要求。两份项目中的基线、评估脚本逐字节相同，其余清单参数相同。两次都在 WorkSwarm 主会话提交命令，经过基线试跑、预算确认和启动。以下是 0.9.39 由 sdresearch.evolve_run 调用真实模型生成，再由 Linux bwrap 中的项目评估器实际执行的结果。
+
+| 搜索 | 新候选 / 模型调用 | 选中 | 留出 MAE（8 个函数） | 另测 MAE（12 个函数） |
+| --- | --- | --- | ---: | ---: |
+| 左矩形基线 | 0 / 0 | 基线 | 0.0435427342 | 0.0306958289 |
+| PUCT | 3 / 3 | #3 复合 Boole | 0.00000961677 | 0.000000729424 |
+| OpenEvolve | 3 / 3 | #2 复合 Simpson | 0.000247119 | 0.00000161382 |
+
+OpenEvolve 的 #2 和 #3 为同一数学公式的两种写法，未当作两种独立算法。表中留出误差与搜索时的归一化得分含义不同。原流程只在搜索结束时对基线和胜出者测留出集。另行复算覆盖所有候选，没有改变胜出者。原始任务的超时问题仍然存在，本次只验证了加入约束后的完整生成链路。
+
+### 0.9.40 看板和回放
+
+旧回放把程序实验标成模型盲评，分数会舍入到 100%，基线还占用候选 #1。0.9.40 为程序实验显示评估器、指标及方向，区分留出值和归一化得分，对齐看板编号，下载候选保留 Python 文件格式。生成与运行逻辑沿用 0.9.39。
+
+在 WorkSwarm 上传 0.9.40 后重新恢复 5 份记录并逐字节核对。安装目录共 221 个归档文件，其中两个子插件的清单由宿主写入 enable 字段，其他文件与 ZIP 相同。重启后进入两条原会话，分别点击「看板 → 搜索回放」，确认 #3、#2 和原始误差。另在 Chromium 载入 ZIP 内的阅读器和这两份真实结果，测试暂停、定位最优、父候选对照、下载及 SHA-256。再次用 0.9.40 的评估代码复测所有 8 份程序，两组数据的 16 项结果均一致。本次没有在 0.9.40 上再请求一轮新模型生成。
+
+0.9.40 通过 133 项回归、ZIP 内两个引擎各两种离线执行、1UBQ 660 个原子的无 WebGL 旋转及复位、两种程序回放的界面回归。可在安装 Playwright 和 Chromium 的开发环境运行以下命令。
+
+```bash
+python tests/check_replay.py ScienceDiscovery-0.9.40.zip
+```
+
+验收附档中有 quad、simplequad、原始候选、结果 JSON、截图与统计。核对脚本和候选后，在附档解压目录执行 `python3 verify.py` 可离线复算 16 项数值。仅用于随附的已审阅数学程序。脚本会校验文件摘要，使用临时目录，不包含生产隔离环境或模型密钥。
+
+测试范围仅限本轮所列流程，未覆盖 macOS、Windows、原版全部功能、所有模型与超时恢复。安装包 SHA-256 为 `41eec0e767ae33dabddccc7f917d6e48fb574ee3fc59f5df22edc58697de2e84`。
+
+### 升级注意事项
+
+本轮两次覆盖安装后宿主都清空了插件记录。请先导出重要成果，备份工作区，等实验结束后完全退出 WorkSwarm。在 macOS 或 Linux 下载目录执行 `bash sd-state-040.sh backup`，确认备份数量大于零，再启动宿主并直接上传新 ZIP。安装后先别发消息，再完全退出，执行 `bash sd-state-040.sh restore`，重启回到原会话。仓库脚本名为 sd-state.sh。只恢复同一账户下缺失的插件 JSON，已有同名记录会跳过，不恢复进程或工作区文件。
+
+# ScienceDiscovery 0.9.38 对照验收
+
+环境为 Linux、WorkSwarm 0.2.11.beta1 Electron 开发版、独立测试账户目录。身份为系统插件 science.discovery.native。没有修改宿主代码。原版对照使用 ScienceDiscovery 的 44ce40808d3b6f1c2fe0cfec55db646154b2e407，运行其 Desktop 渲染器、API 和 Evolve 服务。原版界面由 Chromium 加载，未在 macOS 安装包上复测。
+
+安装包 SHA-256 为 `590984b0b131449f4785edbb5dd869e12064a362842008629202986075f9b315`。以下截图编号对应单独的验收附件。
+
+## 实测范围
+
+- 在原版 Desktop 用自定义网关连接 deepseek-flash，打开研究树、实验设计、技能、专家和 MCP 界面。提交 OpenEvolve 后抵达设计确认，未对同一任务做原版与插件的搜索质量排名。原版原生的候选生成、轨迹及整套专家协作不能从下面的测试推断等价。
+- 原版 Desktop 自身 2,775 项、Evolve 自身 80 项测试通过。这两个数均不计入插件的测试数。
+- 插件测试使用同一个测试账户依次完成。0.9.36 实际执行研究树、PUCT、OpenEvolve、跨会话接续和文献检索，0.9.37 验证跨版本查回、脚本执行和研究包导入，0.9.38 为本次修复包。不同版本的实测分别标注。模型通过临时本机转发访问真实 API，未模拟模型回复。测试数据均为专用样本。
+
+## 研究与实验
+
+| 检查项 | 实际结果 | 证据 |
+| --- | --- | --- |
+| 研究树 | 0.9.36 在主会话提交等差数列问题，选择快速模式。第 1 轮发出 13 次模型请求，形成 3 个节点并保存 v1，状态为暂停。模型推导与评分不计为实测 | 21-tree |
+| 节点实验 | 选节点 2，发送「验证节点 2：work/mae/experiment.json」。检查清单、评估方法、预算后启动 PUCT。无效候选被拒绝，两次基线复评 MAE 2.25。独立测试分片基线 2.5、候选 0，写入 v2。研究包中只有节点 2 关联本次实测 | 25-node-board、49-linked、29-trace |
+| 通用 OpenEvolve | 另一会话用同一项目清单和 OpenEvolve，Linux bwrap 执行。结果也是 2.5 → 0 | 16-board、36-last |
+| 实验边界 | 上述两次项目试验都使用仓库 examples/project 中的评估器、合成数列和预先给出的 linear.py，均为 1 次扩展，候选生成调用模型 0 次。两算法在同一简单样例得分相等不证明通用优劣 | 附录 project |
+| 另一次 PUCT 压缩 | 0.9.36 已有实验，重启后再次打开验证。记录为模型调用 1 次、实测新候选 1 个、独立测试分片 4,192 → 4,100 字节且逐字节还原通过。搜索回放显示的是搜索阶段数值 | 02-board、widget-replay |
+| 会话接续 | 保存 OpenEvolve 后，新建任务发「继续上次研究」。恢复结果和 v1。期间网关两次 HTTP 524，重试后完成。没有据此认定宿主的任意长期记忆都能自动召回 | 36-last |
+| 溯源与图谱 | 在成果页查看版本、差异、工具摘要，打开关联图并选中工具节点。关联图显示 6 个节点、5 条关系。未验证与原版持久化科学记忆的全部语义一致 | 28-diff、29-trace、widget-graph、widget-graph-tool |
+
+## 工具与工作区
+
+- 0.9.36 模型调用 search_literature 检索城市热岛与植被，Crossref 返回两个 DOI。仅核对元数据返回，不代表全文或文献质量评估。
+- 0.9.37 重启后在原研究树会话要求模型按 runId 查验。实际调用 get_evolve_run、write_file、bash，查询基线 2.5 和候选 0，与执行结果一致。工作区 outputs/check.csv 包含 1、2、3 的平方。点击「用 SD 预览」显示三个数据行。退出 Evolve，切换会话再回来仍是普通模式。
+- 0.9.37 通过「科研笔记 → 预览 → outputs/1UBQ.pdb → 查看三维结构」看到 660 个原子。0.9.38 的 ZIP 阅读器在禁用 WebGL 的 Chromium 中通过旋转与重置检查。另测 Markdown、中文 TXT、CSV、TSV、Python、JSON、XYZ 和研究包。正常研究包可读，修改内容且保留旧校验值的包被拒绝。研究包校验需要浏览器安全上下文。
+- WorkSwarm「我的技能」以显示名 SD · 检索有 17 项。宿主中有 9 个专家模板，其中 6 个显示使用，3 个显示安装。技能为适配说明，不代表全部原版技能脚本或专家编排已逐一验证。原版的研究树和实验设计交互也未逐屏复刻。
+
+## 0.9.38 安装与自检
+
+- 通过「扩展 → 我的扩展 → 创建 → 上传文件创建」实际安装。插件测试 131 项通过。另行解压 ZIP 运行 PUCT 和 OpenEvolve 的本地及固定响应回归，均走过 6 次扩展。固定响应回归只核对执行路径，不是在线模型验收。
+- 直接调用安装目录中的 stdio MCP 服务。sdresearch 列出 7 个工具，两个引擎自检都返回 0.9.38、ready。sdliterature 列出 9 个工具，sdsources 列出 40 个工具。以 numerical integration 查询 5 个文献源均返回数据，另在 sdsources 调用 arxiv_search 成功。0.9.37 的一轮复测中 Europe PMC 超时、重试 HTTP 503，不能保证上游始终可用。列出的 56 个接口未逐个执行。
+- 本轮复用了插件先前创建的 Python 环境。未在空白 macOS 环境验证依赖首装，也没有证明每种系统都能运行自定义实验。
+- 两次覆盖安装后宿主均清空旧状态。本轮在关停宿主后用配套脚本备份，再于覆盖安装后完全退出并恢复。0.9.38 恢复的 5 份记录逐字节一致。脚本只处理插件状态，模型配置、工作区文件、运行进程都不在备份中。
+
+## 研究包往返与版本
+
+1. 在 0.9.36 的成果页实际下载研究包，原版 SD 预检通过，正式导入报 Invalid research package trajectory。插件把未导出的轨迹写成数组，原版一旦看到该字段就按完整轨迹对象校验。修复后省略该字段。
+2. 0.9.37 和 0.9.38 都从 WorkSwarm 点「导出研究包」并下载，再从原版 SD「导入会话」上传文件，成功导入为只读快照。逐项对比原版落盘内容与归档对象，tree.json、history.json、两个版本的正文共 4 项，字节和 SHA-256 均相同。0.9.38 的哈希见 sd-compare38.json。
+3. 0.9.38 导出页显示 1 个分支、3 个研究树节点、2 个版本。研究树节点 2 可见 v2 实测，成果页文件名为 candidate.py。旧会话中 python3 work/check.py 的误识别入口消失，check.py 和 check.csv 两个入口仍保留。
+4. 此格式传递研究资料，不含完整聊天记录、外部项目文件、运行进程或原版模型轨迹。导入后原版并不会由此自动重建活动实验。0.9.36 的旧包不会自行修复，需从保留的研究状态重新导出。
+5. 最终包打开原会话，真实模型在同一轮发起 get_evolve_run、get_idea_research。16.65 秒内返回 done、MAE 2.5 → 0，研究树 paused、3 个节点。结果与状态文件一致，未新建实验。这次没有出现 inactive_tool_context。另从会话重新打开 CSV 和 PDB，分别显示 3 行、660 个原子。
+6. 导出完毕后，在成果页选中 v1 并点击「恢复为新版本」。状态文件包含 v1、v2、v3，v1 与 v3 的 5,591 字节正文一致，v2 程序仍保留。
+
+
+## 已知限制
+
+- 未在用户 Mac、Windows 和全新空白环境验证。此次未覆盖每项专家委派、每种结构格式、长时间多轮自治、模型断线续跑和任意外部 MCP。未验证与原版系统提示词、记忆图谱和所有内置工具完全等价。
+- WorkSwarm 原生文件卡仍走宿主预览。结构文件请用「用 SD 预览」或从科研笔记选择。没有改动宿主，RSI 仍可见。自定义实验需要系统提供可用的隔离运行器，工作区脚本遵循 WorkSwarm 当前权限。
+升级步骤见 README.md。
+
+---
+
+# ScienceDiscovery 0.9.36 验收说明
+
+面向 WorkSwarm 0.2.11.beta1 的原生系统插件。安装包 ID 为 `science.discovery.native`。SHA-256 为 `cc02fc8002871fcd04494a50527c6adabe1449252c0789b9917185539fae8392`。
+
+## 0.9.36 最终安装包
+
+- Linux WorkSwarm 0.2.11.beta1 开发版 Electron 界面，单 Agent，使用临时转发的真实 deepseek-flash。未修改 WorkSwarm，未访问用户本机 Mac、原始样本或旧实验。测试用的 work/sample_zh_wiki.txt 是项目文档截取的 28,231 字节 UTF-8 文件。安装包不含凭据。
+- 在 0.9.35 主会话中输入「只扩展 1 次」，工具实参为 1，预先创建的设计仍显示默认 5 次。在确认前通过「改成 1 次扩展」更正，开启独立实验 e3c34f1e0977460a894f24553843721f。模型提出 bz2 9 并通过实测，独立测试集基线 4,192 字节，候选 4,100 字节。
+- 0.9.36 同时识别「扩展 1 次」和「1 次扩展」，预算超限会阻止确认。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」安装 0.9.36，点击 Evolve 并在原会话要求只扩展 1 次。模型调用 create_evolve_run，预算卡正确显示 1 次扩展，最多 1 次额外模型请求。
+- 点击「确认并启动」，运行 f108a49cb4514daf8ac25e722c4a7c24 最终为 done。模型提出一个候选 bz2 9，基线为 zlib 6。独立测试集原长 7,058 字节，压缩大小从 4,192 降至 4,100 字节，减少约 2.2%。用安装后的代码重新测量并验证所有分片逐字节还原。结果只适用于这份输入及参数。随后重新打开 outputs/1UBQ.pdb，SD 阅读器显示 660 个原子。截图 78–83 和 81-model36.json 对应该次测试。研究树第一轮实测使用 0.9.33，之后未修改研究树引擎。此次未重复验证所有 MCP、技能、专家或自定义评估器。
+- 129 项测试通过。在插件自动安装的 Python 环境中，对 ZIP 执行 PUCT 和 OpenEvolve 回归，均通过本地候选及固定响应两类 6 次扩展测试。禁用 WebGL 的 Chromium 测试通过。各版本实测记录与限制详见下文。
+
+## 0.9.35 工作区结构文件和 Evolve
+
+- 在 Linux WorkSwarm 0.2.11.beta1 的 Electron 开发版安装系统插件，未修改宿主。此前预览目录已打开，但宿主返回的展开路径为空，导致阅读器没有载入文件。现在按所选路径请求列出上级目录，仍需宿主列出该文件且通过原有边界检查。读取失败会显示错误。
+- 从「科研笔记 → 预览 → outputs → 1UBQ.pdb → 查看三维结构」打开 78,570 字节的文件。右侧显示 660 个原子并可以拖动旋转。该测试使用已放入工作区的公开结构，未测试聊天原生文件卡的默认点击行为。旧版截图中无法显示的情况来自关闭 GPU 的 Linux 环境。
+- 128 项测试通过。ZIP 内 PUCT、OpenEvolve 各通过本地候选及固定响应的 6 次扩展回归。另在禁用 WebGL 的浏览器里验证 1UBQ.pdb 和水分子文件的旋转和居中。
+
+### 0.9.35 真实模型与本地候选分开验收
+
+主会话重新启用后调用 get_evolve_run、get_evolve_budget 和 create_evolve_run，观测到新实验 f34235386bea42c3b9c8ed2e0fc72490，未出现 inactive_tool_context。试跑和启动由检查点按钮完成。zlib 6 基线的两次尝试均超过 72 秒，测试转发器后来观测到上游 HTTP 524。切换 zlib 4 后一次无效输出被拒，另一次 a2cf08f07a284abbaab28f143fab568d 实测了第一个候选，第二次请求超时，结果为空。重新验证会更换 runId。模型在聊天中对基线是否生效的解释有误，应核对检查点和实际测量记录。
+
+在主会话明确选择本地搜索，另一次运行 8d0a125b2ce74b08883b9a08dc6e4874 完成两次扩展，工作进程调用模型 0 次。独立测试集从 4,193 字节到 4,100 字节，全部分片通过逐字节还原。截图 74 左侧的 403 来自测试转发器对聊天模型后续回复的请求上限，右侧为已确认的本地任务。该测试没有把本地候选计入模型候选。
+
+## 0.9.34 结构预览和升级
+
+升级前关闭程序，用 sd-state.sh 备份一份 0.9.33 会话。界面上传 0.9.34 后旧会话扩展目录消失。退出并恢复，校验文件内容与备份相同。重启后同一会话经 deepseek-flash 并行执行 get_evolve_run、get_evolve_budget 和 get_idea_research，实验与研究树 ID、轮次、测量值和状态均一致。
+
+- Linux Electron 关闭 GPU 加速时，0.9.33 已读到 outputs/1UBQ.pdb 但未画出结构。0.9.34 保留原 3Dmol 渲染器，初始化失败时用同一解析器的原子坐标与键连接，在 Canvas 上做三维旋转和投影。兼容模式支持球棍、球体和线框，不提供丝带和精确的空间填充。
+- 127 项测试通过。在插件自动安装的 Python 环境中，ZIP 内 PUCT、OpenEvolve 各通过本地和固定响应两类回归。安装 Playwright 和 Chromium 后，可用 `python tests/check_reader.py ScienceDiscovery-0.9.36.zip 1UBQ.pdb` 验证关闭 WebGL 时读取 660 个原子、旋转与居中。
+
+## 0.9.33 桌面端实测
+
+环境为 Linux、WorkSwarm 0.2.11.beta1 开发版 Electron 界面和真实 deepseek-flash。通过系统文件选择器上传 ZIP，在主会话发消息、操作检查点和进展看板。没有修改 WorkSwarm。未测试 macOS 发行包或用户本机数据。
+
+- 0.9.32 实测完成一次 PUCT 后，在「我的扩展」停用再启用，原会话能查预算，原实验返回 not_found，创建新实验返回 inactive_tool_context。两种错误原因不同。此环境中停用会移除旧扩展状态，而缓存的工具回调仍指向上次加载的插件。
+- 新版按本轮宿主工具事件绑定会话和执行代码，保留权限及人工确认。旧版回调返回特定的未分派错误时，校验调用 ID、参数与会话归属。请在升级后彻底退出并重启，以释放旧版回调。已清除且没有备份的记录无法找回。
+- 用新用户目录上传 0.9.33，主会话查询预算，停用再启用，回到同一会话让模型查询并创建。模型调用 create_evolve_run，返回 aec288b185b44418b68573f1b0936575。界面试跑、预算确认、启动、看板和下一轮查询均成功。工作区测试文本取自项目文档，28,231 字节，文件名沿用复现路径，内容与用户原件不同。
+- PUCT 两次调用模型产生 lzma 3 和 bz2 9 两个候选。复评集压缩大小依次为基线 8,261、候选 8,424 和 8,132 字节。独立测试集原长 7,058 字节，三项分别为 4,192、4,268 和 4,100 字节。对安装后的代码重新测量，校验原件摘要并检查每个配置在全部分片上的无损往返。这是该样本上已有压缩器的参数搜索，不能外推到其他文件。
+- 自动化测试 127 项通过。另用 ZIP 内 PUCT 和 OpenEvolve 做本地与固定响应回归。在隔离目录用此次会话记录测试备份、恢复和重复恢复，内容一致，已有记录被跳过。
+
+### 研究树
+
+在同一会话点击 × 退出科研模式后，创建会被明确拒绝。点「研究树」重新进入，选择快速模式。deepseek-flash 调用 create_idea_research 建立研究，ID 为 research-dbc6b8e93f684697bb674de86ba303a1。首次运行遇到测试用转发器的调用上限，返回 403，未保存半轮结果。恢复转发后点击「继续研究」，在同一 ID 重新执行第一轮，14 次模型请求，3 个节点，成果 v2，等待下一轮确认。该计数不包含首次中断的请求。未运行第二轮。
+
+初始课题将复合梯形公式积分 x² 的误差符号写反。研究树评审指出符号冲突。另用独立的有理数计算核对 n 为 1 到 64 的 7 个二次幂，均得到 n²(1/3−Tₙ) = −1/6。树上评分为模型评审，独立核算见验收包中的 check_integral.py。
+
+## 0.9.32 Evolve 查询与升级验证
+
+- 在旧版 0.9.31 ZIP 上运行缺少活动轮次的回归测试，得到 inactive_tool_context。新版的 get_evolve_run、get_evolve_budget 和 get_idea_research 通过当前宿主工具事件读取该会话保存的状态。校验工具名、调用 ID、参数以及旧回调原样返回的错误。无有效会话、跨会话查询、权限拒绝和创建、停止等操作不能走这条恢复路径。124 项测试通过，另通过 ZIP 内 PUCT、OpenEvolve 检查。
+- 在 Linux WorkSwarm 0.2.11.beta1 单 Agent 环境安装 ZIP，经 chat.send 由本地测试模型按固定脚本选择工具。sdresearch 实际运行本地 PUCT，两次扩展，未调用外部模型。输入是之前文档制成的 28,231 字节 UTF-8 测试文本。留出集压缩大小从 4,192 降至 4,100 字节，往返一致。预览文本、点 × 退出科研模式、重启宿主后均可在主对话并行查询 run 和预算，返回的实验记录、样本摘要和 runId 一致。研究树未创建时查询返回 not_found。没有直接验证 macOS、用户原始实验或真实模型自主选择工具。
+- 在第一套测试目录直接安装新版后，旧版本的会话扩展状态被移除，按原 ID 查询返回 not_found。在另一套目录，先用 sd-state.sh 备份 0.9.31 的已完成实验，安装 0.9.32 后关闭 WorkSwarm，再恢复并重启。原会话查询返回与升级前相同的完整实验摘要，重复恢复跳过已有记录。这里只验证了已完成实验的记录恢复，不恢复进程或已丢失的数据。未改动 WorkSwarm 源码。
+
+## 0.9.31 工作区文本预览
+
+在 WorkSwarm 0.2.11.beta1 的 Linux 单 Agent 环境复现了 0.9.30 的故障。大于 16 KiB 的文本由宿主返回签名快照，旧版聊天预览只读内联正文，文件列表也缺少阅读器入口。新版复用实验样本的会话和快照校验。文本上限仍为 500,000 字节。没有修改 WorkSwarm。
+
+- 从安装包加载后，通过宿主界面事件打开「科研笔记 → 预览 → work → sample_zh_wiki.txt → SD 阅读器」。Chromium 加载阅读器成功，正文可见，源文和下载均与原件一致。输入是从 0.9.30 项目文档截取的 28,231 字节 UTF-8 测试文本，截图中的版本号来自文档正文。未接触用户本机文件，未在 macOS 客户端上测试。
+- 121 项自动化测试通过。旧聊天卡片的测试使用模拟界面事件、实际宿主文件快照，验证从「样本：sample_zh_wiki.txt」解析到 work 目录并将完整内容送入阅读器，保留 Evolve 模式。无项目会话下，根目录、work 和 outputs 有多份内容不同的同名文件时，需要明确指定相对路径。另验证了预览与分析命令、跨会话拒绝和路径越界拒绝。
+- 通过 ZIP 内 PUCT 和 OpenEvolve 回归。通过安装后的 sdresearch 重新运行上一版的本地压缩测试，同一 runId 修正输入路径后完成两次扩展，留出集压缩大小从 4,192 降至 4,100 字节，往返一致。未调用外部模型。
+
+## 0.9.30 样本绑定与 PUCT
+
+WorkSwarm 0.2.11.beta1 的文件接口将不超过 16 KiB 的文本放在 content 字段。更大文件会返回签名快照 downloadUrl。旧版缺少正文就会拒绝试跑，且创建工具会把失败的尝试标成已提交。新版通过宿主的 validate_file_download_token 验证当前会话和有效期，再核对快照类型、名称、大小及摘要。不会请求任意外部地址。通用实验的评估器也能读取签名快照，仍遵守各类文件原有的大小限制。
+
+- 用户已指定文件时，模型可传入 samplePath。也可在当前设计中发送「样本：work/sample_zh_wiki.txt」。缺失或校验失败时允许同轮修正，保持 runId、算法和预算，已提交的搜索拒绝重复创建。需要确认的任务仍需确认。
+- Linux 单 Agent 个人部署。新用户目录安装 ZIP 后，使用 WorkSwarm 的真实文件服务、插件工具入口与 sdresearch MCP。测试程序提供会话状态和工具参数，未自动操作 macOS 客户端。输入为项目说明文档截取的 28,231 字节 UTF-8 文件，没有用户原文。样本 SHA-256 为 `2062f07132059c10d60535824464a77a592b300a05fdd0c469d71c22a1ca0add`。
+- 先传缺失路径，再传 work/sample_zh_wiki.txt。试跑及正式执行均通过签名快照读取，实验由 design 进入 queued，最后为 done。显式本地 PUCT 搜索评测两个新候选，模型调用 0 次。7,058 字节留出集压缩大小从 4,192 降至 4,100 字节，基线和候选均逐字节还原。
+- 117 项测试通过，覆盖 16 KiB 两侧、28,231 字节、500,000 字节上限、UTF-8 BOM、不可变快照、跨会话拒绝、文件权限、重复提交及人工确认。另通过 ZIP 内 PUCT、OpenEvolve 回归。下文为历史版本验收记录。
+
+## 0.9.29 验收
+
+**升级前请从「成果」导出重要记录。** 重装可能清除旧会话的扩展状态。升级后请彻底退出并重新打开 WorkSwarm。进入「科研笔记 → 工具与资源 → 后端自检」查看最近检查结果，必要时点击「重新自检并修复」再刷新。自检不产生模型调用，服务就绪也不代表正在运行某个实验。
+
+### 启动与依赖
+
+Linux、Python 3.12、WorkSwarm 0.2.11.beta1。新用户目录通过宿主安装 ZIP，两个成员均激活。宿主解释器在隔离模式下缺少 mcp，桌面初始化事件触发补装。约 16 秒后插件专用环境通过检查，宿主解释器在隔离模式下仍未安装 mcp。三个 MCP 均连接成功，sdresearch 有 7 个工具，PUCT、OpenEvolve、研究树探针就绪，sdliterature 和 sdsources 分别发现 9 和 40 个工具。通过宿主界面事件验证了自检和刷新。工具发现不保证外部数据库可达。
+
+安装依赖需要可用的 venv、ensurepip 或 pip、PyPI 和匹配的二进制包。手工停用的服务不会自动开启。插件不修改宿主源码，也不提供脱离宿主的常驻作业调度。自定义评估器还需要系统提供 Linux bubblewrap 或 macOS sandbox-exec。没有隔离能力时拒绝运行。
+
+在另一份有旧服务的环境中验证升级。三个服务的启动路径已更新。WorkSwarm 仍缓存旧进程时，自检显示「宿主缓存旧版，按任务启动新版」，直至宿主重启。只有旧版插件自有、已连接且参数匹配的服务会自动迁移。
+
+### 研究树第 0 轮中断
+
+旧版复测发现首个模型请求超时，以及读取 WorkSwarm 的 UsageMetadata 对象时误按字典处理的问题。两者都可能导致未保存首轮进展。缺少现场日志，无法确定截图中的具体触发原因。新版本支持字典和用量对象，后台结构化请求使用宿主能力表提供的最低推理档。模型超时、鉴权失败、限流、空正文和 MCP 连接错误分开提示，未识别的错误不回显服务商原文。并发评审中断时按本次失败的节点和角色提示。模型可能多次返回不合格式的内容，继续研究仍可能产生新的模型用量。
+
+### 实际计算与模型请求
+
+测试客户端读取磁盘项目文件，通过插件的执行接口和宿主管理的 sdresearch MCP 运行任务。客户端向 Qwen3.8-Flash 发出真实请求。客户端负责选择工具、确认实验和连接模型，未验证 macOS 桌面端、用户本机配置或模型自主选择工具的成功率。
+
+| 任务 | 过程与结果 |
+| --- | --- |
+| Idea Tree 数值积分（0.9.28 → 0.9.29） | 现场按中点公式计算 7 个积分案例，未加入缺少原始题录的检索材料。标准强度第 1 轮生成 3 个候选。0.9.28 在节点 2 研究设计、证据准备度、综合评估先后中断，累计 28 次请求。测试程序将最后的记录交给全新安装的 0.9.29，通过继续研究的执行接口再请求 4 次，完成剩余汇总和三次回传。共 32 次，保存 v1 后按单轮模式暂停，节点 1 和 3 的原有评审逐项一致。未执行第 2、3 轮。此处复用的是测试检查点，不能据此推断重装可恢复个人会话。 |
+| PUCT 压缩（0.9.29） | 全新安装后，通过宿主模型工厂调用真实模型两次。在同一份 README.md 数据上，新候选 lzma 1 级和 zlib 7 级加差分分别为 2,756 和 3,329 字节，均逐字节还原。保留基线 2,640 字节。 |
+| PUCT 压缩（0.9.28） | 候选版 ZIP 连接全新用户目录的 WorkSwarm，使用 WorkSwarm 模型工厂和实际 API。两次模型调用选出 zlib 7 和 8 级。与 zlib 6 级使用相同的下述文件和分片。三者均为 2,640 字节，实际往返校验通过，无提升。 |
+| PUCT 压缩（0.9.25，0.9.29 复算） | 使用 15,671 字节的项目 README.md 快照，SHA-256 为 `d67fd81224e9598829adc1bed0a586340010925c36a4f7e3126dcc8d9a87ac59`。两次模型请求给出两个新配置。3,918 字节留出数据上，基线和最终优选均为 2,640 字节，持平。两候选分别为 3,329 和 2,640 字节，逐字节还原通过。 |
+| PUCT 自定义实验 | 任务是从前 8 行长度预测 Python 下一行长度。候选版通过两次模型请求生成两份 Python 程序。最终 ZIP 通过项目清单在隔离环境复跑这两个候选，未重复请求模型。原测试分片平均绝对误差由 23.2983 降至 19.9447。模型能看到评估器中的数值，原分片不算盲测。 |
+| 独立检查 | 固定基线和上一步选出的程序，在另外 5 个源文件的 891 个窗口上隔离执行，平均绝对误差由 25.7890 降至 21.3227。只能反映这些文件上的表现。 |
+| Idea Tree（0.9.25） | 用上面的行长观测作为材料。两轮共 15 次模型请求，包含根节点及两个候选。两者各完成设计、科学性、可行性、证据准备度和汇总评审。评分 6.675 和 7.25 来自模型，仍需实证检验。两轮各保存一版。 |
+
+初次验收脚本要求整棵树只保存一版，实际两轮分别新增了不同节点，触发断言。复核逐轮评审和保存的节点 ID 后确认结果为两版。另在 0.9.29 将满额记录置于可继续状态，经同一 MCP 入口尝试执行，因节点上限停止，版本仍为 v2。
+
+单元回归 110 项通过，另从 ZIP 解包验证 PUCT、OpenEvolve 的本地候选及固定模型响应路径。回归测试的测试数据与固定响应仅用于检查代码行为，未计入上述实测。当前版本不会用预置合成样本代替缺失的压缩输入。下方旧版记录仅供追溯。
+
+## 0.9.24 验收
+
+**升级前先保留旧结果。** 本次测试中，重新安装会清掉旧插件的会话状态。请先在原会话点 Evolve，查看已有实验并导出重要成果。导出包可留档，不能恢复运行中的进程。不要为查询旧结果点击「新实验」。
+
+在 Linux 上用 WorkSwarm 0.2.11.beta1 的会话和界面事件接口复测。主对话的模型响应由测试程序指定工具调用，实验引擎实际执行本地 PUCT。未使用外部模型自主选工具，也未验证 macOS 桌面端。
+
+1. 0.9.23 完成实验后触发「×」退出，再在原会话同一轮调用 get_evolve_run 和 get_evolve_budget。两项均返回 `inactive_tool_context`。
+2. 0.9.24 用 ZIP 安装，两个成员均为 active。在新测试会话执行 2 次本地扩展，留出集原始 40,160 字节，基线压缩至 5,971 字节，优选压缩至 4,272 字节。逐字节还原通过。压缩比按压缩后字节数除以原始字节数计算，模型调用数为 0。
+3. 同一轮并发查实验及预算，退出后再查，两次返回的 runId、版本、指标与预算一致。退出后的创建请求被拒绝，另一会话用同一 runId 查询得到 not_found。普通会话保持原生提示词。退出前已在运行的任务仍按原行为请求取消。
+4. 单元测试 93 项通过。另在独立环境从 ZIP 测试 PUCT 与 OpenEvolve，分别以本地搜索和固定测试响应完成 6 次扩展。会话可按 ID 查询最近 12 个已被替换的终态实验摘要，取决于插件状态是否保留。
+
+## 安装和启动
+
+1. 在 WorkSwarm 的扩展页上传插件 ZIP，保留原压缩格式。也可以把下方命令中的路径替换为本机下载路径，在 WorkSwarm 会话发送。
+
+       /extension install "/本机下载目录/ScienceDiscovery-0.9.36.zip"
+
+2. 关闭并重新启动 WorkSwarm，让升级前的后台 MCP 进程退出。进入新建的单 Agent 工作会话，检查 MCP 管理中的三个连接。首次启动会尝试导入 17 份技能与 9 个专家模板，其中 6 个默认启用，包含 SD 主会话身份。已存在的同名项会跳过。原有研究建议先导出备份。
+3. 在主会话发送 `/idea-tree 城市绿地如何影响热岛强度？`，点击「启动研究」。通过「选项」设置参数、向五库发送公开课题检索或连续运行。选择「×」退出科研模式。工作会话的 SD 专家身份由宿主管理，需在宿主的专家选择器里单独更换。
+4. 点击 Evolve，压缩实验请发送「样本：README.md」，使用项目中已有的 UTF-8 文件。自定义实验可发送 `/evolve-design --algorithm puct experiment.json`。使用项目自有评估器时需要支持隔离执行，Windows 无隔离环境时会拒绝该类实验。
+5. 可发送 `查文献：urban heat island`、`查文献 doi：10.1038/nature14539` 或 `查文献 arxivid：1706.03762`。仅提交可公开的检索内容。其他原版数据源在宿主选择 sdsources。科研会话仍执行工具白名单，手动调用额外工具需按宿主授权并在「科研笔记 → 工具与资源」指定对应只读工具全名。
+
+## 模型可调用的工具
+
+七个工具由系统插件通过 WorkSwarm 的 ops.tool.register 注册到会话。模型从主会话工具列表获取它们。MCP 管理页中仍有三个 SD 服务，原先的 sdresearch 负责执行，其他两个负责检索。无需手工给这七项添加 MCP 例外。使用支持工具调用的模型，在默认单 Agent 工作会话里使用。
+
+| 工具 | 功能 |
+| --- | --- |
+| search_literature | 调用 sdliterature 获取公开题录、可用摘要、链接与失败来源。可指定检索库、DOI 或 arXiv ID。 |
+| get_evolve_budget | 返回本地扩展上限、模型请求次数上限、时限和当前实验。无法读取服务商余额或推理费用 |
+| create_evolve_run | 创建实验并返回 runId。支持内置无损压缩、文本改进和项目 JSON 清单。项目清单和评估器必须由用户确认 |
+| get_evolve_run | 按 runId 或最新实验查询状态、实际评测数、结果及成果版本 |
+| stop_evolve_run | 按用户要求取消指定实验。需精确 runId，不能停止其他会话的任务 |
+| create_idea_research | 用研究目标和材料初始化研究树，返回 researchId，状态区分等待确认和已排队 |
+| get_idea_research | 读取研究树轮次、节点、阶段和候选评分 |
+
+研究树和实验工具使用当前插件的实验数据结构。原版的全部参数、外部计算集群和服务商令牌预算未完整移植。
+
+### 可以直接在主对话发送
+
+1. 「请查询 Evolve 预算，以真实项目文件 README.md 为 samplePath，使用会话模型优化无损压缩参数，使用 PUCT，扩展两次。」工具返回 queued 后，主会话回复完成才会启动计算。随后可问「查询刚才实验的运行状态、留出集成绩和成果版本」。
+2. 「用研究树研究城市树荫对地表温度的影响，使用当前资料，不查文献。」等待确认时点击启动，或明确说「立即启动研究树」。模型生成的候选评分和程序实测分数须分别解释。
+3. 对已有附件，在生成该文件的会话发送「预览文件：outputs/1CRN.pdb」，点击回复下的「用 SD 预览」。新发送的文件会自动附加预览按钮。文件须仍在当前工作区且不超过 500 KB。WorkSwarm 的原生文件卡仍会打开通用「产物」页，该页不支持 PDB。未修改宿主前端。
+4. 阅读器按点击时的工作区文件内容显示。对于模型只返回完整 PDB 文本的情况，仍可使用会话附件的「三维预览与下载」。
+
+## 主对话里的文件和计算
+
+在 WorkSwarm 中选择项目目录，按需选择权限。可以发送「在当前项目创建 mean.py，计算 2、4、9 的均值。执行脚本，把均值写到 result.txt，再读取结果并报告相对路径」。项目需要可用的 Python 解释器。模型会根据当前会话和工具返回决定如何执行。
+
+- 通过原生 write_file、edit_file 和 bash 请求文件操作及代码执行。插件不代替宿主进行授权。选用完全访问权限时，命令可以访问工作区之外的内容。处理不可信资料时建议采用需审批的权限。
+- 对于示例水分子，可以发送「将一个水分子的示意几何写到当前项目的 water.pdb，请用 write_file，注明它是非实测示例」。核对 WorkSwarm 的工具结果与实际文件。附件按钮表示会话已有可用的内容，不能据此认定已写盘。
+- 如果模型仅返回完整的 PDB 代码块，可在回复下选择三维预览与下载。单个结构限 96000 个字符，按固定列检查坐标。每条回复最多提取三份会话附件。
+- 如果模型仅给出 Python 代码块，可审核代码后点击「确认运行 Python」。这是另一条离线计算路径，限 12 KB 的数值标准库脚本、8 秒，不能读写项目，限 Linux bubblewrap 或 macOS sandbox-exec。程序打印的数值仍需核查计算方法。相同研究分支下一轮能收到最近一次快速计算的数值摘录。
+- 研究树与 Evolve 的自动评测仍各自走实验流程。执行项目自定义评估器依然需要可用的隔离环境。未授权的 MCP 和委派工具仍受限制。
+
+## 0.9.23 验收
+
+在 Linux 的 WorkSwarm 0.2.11.beta1 网关和 AgentServer 上安装，两个成员均为 active。90 项回归测试通过。解压 ZIP 并禁用外部 AgentDescent 后，两个引擎各完成本地参数与测试模型两组 6 次扩展。固定响应只用于回归和界面测试。
+
+### 模型与执行验证
+
+在 0.9.22 的 Evolve 运行测试中，测试客户端向 Qwen3.8-Flash 发送真实请求，执行通过 sdresearch MCP 完成。0.9.23 对这些候选重新计算压缩与还原结果，并在 bubblewrap 隔离环境重新执行预测代码，复测结果一致。没有验证 macOS、用户本地模型的工具选择或外部模型在聊天界面自主启动的成功率。
+
+| 任务 | 模型请求 | 结果 |
+| --- | ---: | --- |
+| PUCT 压缩参数 | 6 | 独立分片 5,971 → 4,272 字节，6 个新候选，均逐字节还原 |
+| OpenEvolve 压缩参数 | 3 | 独立分片 5,971 → 4,784 字节，3 个新候选，均逐字节还原 |
+| PUCT 生成 Python 预测程序 | 1 | 去除清单中的 candidates，预算 2 次，首个模型候选达到目标后提前结束。等差数列测试分片 MAE 从 2.5 降至 0 |
+
+内置压缩实验优化标准库参数，不能据此推断在其他数据上的表现。项目实验需提供基线、评估器和清单。希望由模型生成代码时，省略清单中的 candidates。模型模式遇到重复或无效压缩参数时停止，不用预设候选补齐。
+
+### 结构文件预览
+
+用 RCSB 的 1UBQ.pdb 在无项目会话复现旧版读取失败。工作目录 work 与产物目录 outputs 同级。0.9.23 核对宿主登记的会话根目录，在原会话分别通过「预览文件：outputs/1UBQ.pdb」和发送文件后的「用 SD 预览」显示 660 个原子。下载文件和原件均为 78,570 字节，SHA-256 为 `d4a6812d8951cf6594e6a0763f089e35f5a80b62acb3c117b2c5565228a7b161`。
+
+测试中的重新安装清除了旧插件会话状态。升级前请先导出重要成果、保存相关文件。旧按钮缺失时可以在原会话发送上述预览命令，文件必须仍在该任务的工作区。
+
+### 已有能力和限制
+
+- 通过主对话工具调用 search_literature 查询 urban heat island，从工具回复和当前分支存档均读回链接。返回结果包括 Crossref DOI 10.1016/b978-0-323-85539-6.00009-3、arXiv 2211.00355v1、PubMed 43187029 等。Europe PMC 在这次联合查询中未响应。题录只用于验证检索通路，不代表已核实论文结论。
+- 主会话搜索使用宿主启用的 sdliterature，保留付费检索限制。没有从 tool_search 发现 MCP 时仍可调用 search_literature。已停用的连接不会自动开启。若连接不可用，请在宿主的 MCP 管理中查看 sdliterature 是否已连接。缺少服务时可在科研笔记的工具与资源中点击「重新自检并修复」。
+- 针对第 4 步中断，移除了对临时模块搜索路径的依赖，并在请求开始前检查引擎。旧版在移除该路径后可以复现找不到 agentdescent 的错误。原始截图缺少具体模块名，尚不能确定现场原因。升级后请彻底退出再启动 WorkSwarm，回到原会话发送「重试」，核对第 3 步预算后再确认。
+
+## MCP 工具清单
+
+新进程合计有 56 个工具条目。热升级后宿主可能暂留旧版的 55 项列表，完全重启后再核对。有些数据库在文献入口和原版入口都能查。sdresearch 通过一次性任务凭证调用，由主对话、确认卡片和图谱视图触发。sdsources 覆盖 SD 内置的 13 个来源。sdliterature 提供跨库检索、去重及标识符查询。
+
+### sdresearch · 7
+
+- `engine_status` 检查引擎版本和可用性
+
+- `evolve_run`
+- `idea_tree_run`
+- `evolve_probe`
+- `python_run`
+- `memory_graph`
+- `task_step`
+
+### sdsources · 40
+
+- `arxiv_get_paper`
+- `arxiv_prepare_paper_download`
+- `arxiv_search`
+- `biorxiv_lookup_doi`
+- `biorxiv_prepare_paper_download`
+- `biorxiv_search_preprints`
+- `chembl_search_activities`
+- `chembl_search_molecules`
+- `chembl_search_targets`
+- `chembl_similarity_search`
+- `clinvar_get_assertions`
+- `clinvar_lookup_accession`
+- `clinvar_search_variants`
+- `ensembl_lookup_gene`
+- `ensembl_lookup_transcript`
+- `ensembl_overlap_region`
+- `ensembl_variant_consequence`
+- `europe_pmc_prepare_paper_download`
+- `europe_pmc_search`
+- `geo_list_files`
+- `geo_lookup_accession`
+- `geo_prepare_dataset_download`
+- `geo_search_studies`
+- `medrxiv_lookup_doi`
+- `medrxiv_prepare_paper_download`
+- `medrxiv_search_preprints`
+- `pdb_lookup_structure`
+- `pdb_prepare_structure_download`
+- `pdb_search_structures`
+- `pubmed_prepare_paper_download`
+- `pubmed_search`
+- `reactome_enrichment`
+- `reactome_lookup_pathway`
+- `reactome_search_pathways`
+- `uniprot_lookup`
+- `uniprot_prepare_sequence`
+- `uniprot_search`
+- `wiki_get_page`
+- `wiki_get_pages`
+- `wiki_search`
+
+### sdliterature · 9
+
+- `search_all`
+- `doi_lookup`
+- `arxiv_get_paper`
+- `search`
+- `arxiv_search`
+- `pubmed_search`
+- `europe_pmc_search`
+- `crossref_search`
+- `openalex_search`

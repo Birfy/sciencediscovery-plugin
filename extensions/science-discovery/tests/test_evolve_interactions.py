@@ -1,0 +1,154 @@
+"""Only explicit experiment controls own Evolve's message slot."""
+import copy
+import json
+import sys
+import unittest
+from pathlib import Path
+from types import SimpleNamespace as NS
+from unittest.mock import AsyncMock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from package.plugins.research import experiment, extension as ui, recovery
+
+
+class Interactions(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.state = dict(mode="evolve", page="evolve", active=0,
+                          branches=[dict(name="Q", notes=[])])
+        self.plan = experiment.create(self.state, "优化压缩算法")
+        self.plan.update(request="original", step=4, status="failed",
+                         error="模型达到输出上限", auto=True)
+
+    def test_exit_keeps_draft_but_hides_live_confirmation(self):
+        self.plan.update(step=1, status="design", auto=False)
+        self.plan.pop("error")
+        before = copy.deepcopy(self.plan)
+        ui.update(self.state, "pick_off", None)
+        panel = str(ui.view(ui.PANEL, self.state))
+        self.assertIn("草案已保留", panel)
+        self.assertIn("步骤 1 / 4", panel)
+        self.assertNotIn("等待确认", panel)
+        for part in (panel, ui.view(ui.BAR, self.state), ui.reply_view(self.state, "original")):
+            self.assertNotIn("ed_yes_", str(part))
+        ui.update(self.state, "pick_evolve", None)
+        self.assertEqual(self.plan, before)
+        self.assertIn("等待确认", str(ui.view(ui.PANEL, self.state)))
+        self.assertIn("ed_yes_", str(ui.reply_view(self.state, "original")))
+        self.plan.update(status="cancelled")
+        ui.update(self.state, "pick_off", None)
+        self.assertNotIn("草案已保留", str(ui.view(ui.PANEL, self.state)))
+
+    async def test_stop_during_generation(self):
+        d = self.plan
+        d.pop("error")
+        d.update(status="running", kind="program", input="run.json", launch=True,
+                 pendingModel=dict(number=2, phase="model", payload="secret"), modelTokens=17)
+        self.assertTrue(await experiment.message(self.state, "停止实验", [], None))
+        self.assertFalse(d["auto"])
+        self.assertNotIn("launch", d)
+        self.assertNotIn("pendingModel", d)
+        self.assertEqual(d["stoppedRequest"], {"number": 2, "phase": "model"})
+        for state in (self.state, recovery.clean(self.state)):
+            summary = experiment.summary(state["design"])
+            self.assertTrue(summary["usageIncomplete"])
+            self.assertEqual(summary["evaluated"], 0)
+            self.assertNotIn("secret", str(summary))
+            panel = str(ui.view(ui.PANEL, state))
+            self.assertIn("等待第 2 次模型回复时已停止", panel)
+            self.assertIn("仍可能计费", panel)
+            self.assertIn("重新验证", panel)
+            self.assertNotIn("重新验证", str(ui.reply_view(state, "original")))
+
+    def test_cancelled_legacy_reply_is_not_pending(self):
+        d = self.plan
+        d.update(status="cancelled", kind="program", modelTokens=44,
+                 pendingModel=dict(phase="returned", number=1))
+        experiment.migrate(self.state)
+        experiment.migrate(self.state)
+        self.assertNotIn("pendingModel", d)
+        self.assertIn("评估完成前已停止", experiment.describe(d))
+        self.assertFalse(experiment.summary(d)["usageIncomplete"])
+        self.assertFalse(experiment.can_retry(d))
+        self.assertFalse(experiment.can_retry(dict(d, input="example", step=2)))
+
+    async def test_terminal_and_live_turns_are_read_only(self):
+        for status in ["failed", "cancelled", "done", "running"]:
+            self.plan.update(status=status)
+            before = copy.deepcopy(self.state)
+            for q in ("你好", "17 + 25", "上次为什么失败", "查 Evolve 状态",
+                      "对比 PUCT 和 OpenEvolve", "查看报告 example.json"):
+                self.assertFalse(await experiment.message(self.state, q, [], None))
+                self.assertEqual(self.state, before)
+
+    async def test_design_is_not_implicit_authorization(self):
+        for kind in ["program", "codec", "text"]:
+            self.plan.update(kind=kind, status="design", step=1)
+            before = copy.deepcopy(self.state)
+            for q in ("PUCT 和 OpenEvolve 有何不同？", "解释 3 次扩展是什么意思", "你好"):
+                self.assertFalse(await experiment.message(self.state, q, [], None))
+                self.assertEqual(self.state, before)
+            self.assertTrue(await experiment.message(self.state, "改用 OpenEvolve", [], None))
+            self.assertEqual(self.plan["algorithm"], "openevolve")
+
+    async def test_failed_card_only_on_board(self):
+        self.state["checkpoints"] = {"old": "模型达到输出上限"}
+        for s in (self.state, recovery.clean(self.state)):
+            for view in [ui.view(ui.BAR, s), *(ui.reply_view(s, req) for req in
+                                             ("old", "original", "other"))]:
+                for label in ("步骤 4/4", "模型达到输出上限", "重新验证"):
+                    self.assertNotIn(label, str(view))
+            panel = str(ui.view(ui.PANEL, s))
+            for label in ("模型达到输出上限", "重新验证", "ed_retry_" + self.plan["id"]):
+                self.assertIn(label, panel)
+        self.plan.update(status="running")
+        self.assertIn("停止实验", str(ui.reply_view(self.state, "original")))
+        self.assertNotIn("停止实验", str(ui.reply_view(self.state, "other")))
+        self.assertTrue(await experiment.message(self.state, "停止实验", [], None))
+        self.assertEqual(self.plan["status"], "cancelled")
+
+    async def test_ordinary_chat_does_not_rebind_or_launch(self):
+        host = ui.Research()
+        snap = NS(exists=True, version=1, value=self.state)
+        ops = NS(session_context=NS(session_id="test", metadata={}),
+                 state=NS(get=AsyncMock(return_value=snap), set=AsyncMock()),
+                 tool=NS(register=AsyncMock()))
+        host.launch = AsyncMock()
+        host.repaint = AsyncMock()
+        for status in ["failed", "running", "done", "design"]:
+            self.plan.update(status=status, step=1 if status=="design" else 4)
+            event = NS(event_input=NS(turn_id="new", reason="completed", answer="42",
+                text="你收到一条消息：\n" + json.dumps(dict(type="user input",
+                origin_kind="external_user_authored", source="web", content="17 加 25"))))
+            await host.start(event, ops, AsyncMock())
+            turn = host.inflight[host.sid(ops)]
+            self.assertTrue(turn["passive"])
+            self.assertTrue(turn["attached"])
+            self.assertNotIn("design", turn)
+            await host.complete(event, ops, AsyncMock())
+            self.assertEqual(self.plan["request"], "original")
+        ops.state.set.assert_not_awaited()
+        host.launch.assert_not_awaited()
+        host.repaint.assert_not_awaited()
+
+    async def test_manifest_does_not_invoke_a_chat_model(self):
+        from unittest.mock import patch
+        host = ui.Research()
+        snap = NS(exists=True, version=1, value=self.state)
+        ops = NS(session_context=NS(session_id="test", metadata={}),
+                 state=NS(get=AsyncMock(return_value=snap), set=AsyncMock()),
+                 tool=NS(register=AsyncMock()))
+        question = "Evolve：--algorithm puct work/run.json"
+        event = NS(event_input=NS(turn_id="manifest", index=0, text="你收到一条消息：\n" +
+            json.dumps(dict(type="user input", origin_kind="external_user_authored",
+                            source="web", content=question))))
+        manifest = dict(input="work/run.json", objective="Test objective", rounds=2,
+                        metric="mae", bounds=[0, 20], direction="minimize", local=False,
+                        hashes=["x", "y", "z"], files=["baseline.py", "evaluate.py"])
+        with patch.object(experiment.programs, "load", AsyncMock(return_value=(manifest, []))):
+            await host.start(event, ops, AsyncMock())
+        invoke = AsyncMock()
+        output = await host.step(event, ops, invoke)
+        invoke.assert_not_awaited()
+        self.assertIn("尚未运行", output.answer)
+        self.assertIn("Test objective", output.answer)
+        self.assertFalse(output.tool_uses)

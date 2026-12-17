@@ -1,0 +1,163 @@
+"""Private, upgrade-independent checkpoints. The host remains authoritative."""
+import asyncio
+import hashlib
+import json
+import logging
+import os
+import tempfile
+from weakref import WeakKeyDictionary
+from pathlib import Path
+from openjiuwen.core.extension.data.state_models import StateSnapshot
+from . import setup_sd
+
+log = logging.getLogger(__name__)
+_locks = WeakKeyDictionary()
+_WORKER = os.urandom(16).hex()
+# Never restore UI actions, file grants, approvals, pending model calls or tool responses.
+FIELDS = ("mode depth budget width template direction branches active seq versions "
+          "experiments export_drafts interruptedRuns design algorithm origins sd_history page plain_chat").split()
+
+
+def location(ops, ref):
+    ctx = getattr(ops, "session_context", None)
+    if os.environ.get("SD_DISABLE_RECOVERY") == "1":
+        return
+    if not ctx or not getattr(ctx, "session_id", None) or not hasattr(ref, "scope"):
+        return
+    meta = getattr(ctx, "metadata", {}) or {}
+    if meta.get("team_name"):
+        return
+    if "user_id" not in meta:
+        # beta1 constructs turn/tool contexts without a UI user_id. Resolve
+        # only that host-bound local personal session, never another profile.
+        if not ctx.session_id.startswith("web_"):
+            return
+        try:
+            from jiuwenswarm.server.runtime.session.session_metadata import get_session_metadata
+            saved = get_session_metadata(ctx.session_id, enable_writeback=False)
+        except (ImportError, OSError, RuntimeError, TypeError, ValueError):
+            return
+        if (not isinstance(saved, dict) or saved.get("session_id") != ctx.session_id
+                or saved.get("channel_id") not in ("web", "webui")
+                or saved.get("team_name") or saved.get("user_id") != ""
+                or not str(saved.get("mode")).startswith(("agent.", "code"))):
+            return
+        meta = saved
+    group = ref.scope == "application"
+    if group and not ref.key.startswith("study_"):
+        return
+    profile = os.environ.get("JIUWENSWARM_GATEWAY_CONFIG_DIR") or str(Path.home())
+    identity = [os.path.realpath(profile), str(meta["user_id"]), ref.package,
+                ref.scope, ref.key, None if group else ctx.session_id]
+    digest = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
+    return setup_sd.STATE_DIR / "recovery-v1" / (digest + ".json")
+
+
+def clean(state):
+    data = {k: state[k] for k in FIELDS if k in state}
+    from . import output_files
+    paths = output_files.checkpoint(state.get("outputs"))
+    if paths:
+        data["preview_paths"] = paths
+    d = data.get("design")
+    if d:
+        d = data["design"] = dict(d, auto=False)
+        for key in ("launch", "request", "adjust", "new", "migrated", "pendingModel", "source_job", "fork_error"):
+            d.pop(key, None)
+        if d.get("status") == "checking":
+            d.pop("probeStage", None)
+            d.update(status="design", error="上次验证已中断。请重新验证，搜索尚未启动。")
+        if d.get("status") == "running":
+            d.update(status="failed", interruption=True, error="服务已重启，上次搜索已中断。")
+        if d.get("status") == "design" and d.get("step"):
+            d.update(step=1, history=[])
+            d.pop("probe", None)
+            d.pop("model", None)
+    if state.get("idea_live"):
+        i = data["active"]
+        data["branches"] = list(data["branches"])
+        data["branches"][i] = dict(data["branches"][i], study_error="上次研究中断。可从最近的研究检查点继续。")
+    return data
+
+
+def write(path, data):
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if path.parent.is_symlink() or path.is_symlink():
+        raise ValueError("invalid recovery location")
+    if data == []:
+        path.unlink(missing_ok=True)
+        return
+    raw = json.dumps(data, ensure_ascii=False, allow_nan=False).encode()
+    if len(raw) > 32 * 1024**2:
+        raise ValueError("checkpoint too large")
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as f:
+        try:
+            f.write(hashlib.sha256(raw).hexdigest().encode() + b"\n" + raw)
+            f.flush()
+            os.fsync(f.fileno())
+            f.close()
+            os.replace(f.name, path)
+        finally:
+            Path(f.name).unlink(missing_ok=True)
+
+
+def read(path):
+    if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
+        return None
+    if path.stat().st_size > 32 * 1024**2 + 65:
+        raise ValueError("oversized checkpoint")
+    digest, raw = path.read_bytes().split(b"\n", 1)
+    if hashlib.sha256(raw).hexdigest().encode() != digest:
+        raise ValueError("invalid checksum")
+    return json.loads(raw)
+
+
+async def get(ops, ref):
+    snap = await ops.state.get(ref)
+    if snap.exists or snap.version:
+        if snap.exists and getattr(ref, "scope", "") == "session" and isinstance(snap.value, dict):
+            data = snap.value
+            active = data.get("idea_live") or data.get("design", {})
+            previous = active.get("worker") if active else None
+            if previous and previous != _WORKER and (data.get("idea_live") or active.get("status") in ("running", "checking")):
+                # The desktop worker was replaced. A saved running label is not
+                # evidence that a task still has an attached model transport.
+                clean_state = clean(data)
+                return StateSnapshot(True, clean_state, snap.version)
+        return snap
+    path = location(ops, ref)
+    if path:
+        try:
+            saved = await asyncio.to_thread(read, path)
+            if saved is not None:
+                return StateSnapshot(True, saved, snap.version)
+        except (ValueError, OSError) as exc:
+            log.warning("SD recovery skipped (%s)", type(exc).__name__)
+    return snap
+
+
+async def put(ops, ref, value, *, expected_version):
+    if getattr(ref, "scope", "") == "session":
+        active = value.get("idea_live") or value.get("design", {})
+        if value.get("idea_live") or active.get("status") in ("running", "checking"):
+            active["worker"] = _WORKER
+    result = await ops.state.set(ref, value, expected_version=expected_version)
+    if getattr(result, "is_set", True) is False:
+        if ref.scope == "application":
+            return result
+        raise RuntimeError("研究进度已变化，请刷新后重试。")
+    path = location(ops, ref)
+    if path and (ref.scope == "application" or value.get("branches")):
+        try:
+            # Serialize *after* the host commit. Re-read inside the per-loop lock so
+            # overlapping UI/progress events cannot overwrite a more recent state.
+            loop = asyncio.get_running_loop()
+            lock = _locks.setdefault(loop, asyncio.Lock())
+            async with lock:
+                current = await ops.state.get(ref)
+                if current.exists:
+                    data = current.value if ref.scope == "application" else clean(current.value)
+                    await asyncio.to_thread(write, path, data)
+        except Exception as exc:
+            log.warning("SD host saved but recovery copy failed (%s)", type(exc).__name__)
+    return result
