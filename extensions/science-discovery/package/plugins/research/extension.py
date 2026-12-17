@@ -183,6 +183,24 @@ def graph_setting(ops):
     return StateRef(PKG, key, scope="application")
 
 
+def reader_start(state, disabled):
+    """An old checkpoint may have content without a selected preview."""
+    actions = []
+    if not disabled:
+        actions.append(action("查看会话图谱", "memory", openPanel="reader",
+                              icon="layout-grid", color="blue", variant="filled"))
+    actions.append(action("打开本地文件", "open_local", openPanel="reader", icon="file-text"))
+    counts = [f"{len(state['branches'])} 个分支",
+              f"{sum(len(b.get('notes', ())) for b in state['branches'])} 条证据",
+              f"{len(state.get('versions', ()))} 版成果"]
+    return Node("Panel", {"title": "SD 阅读器", "icon": "file-text"}, (
+        column(section("当前会话"), muted(" · ".join(counts)),
+               row(*actions, wrap=True),
+               muted("在「科研笔记 → 成果」中选择版本，或点击聊天里的「用 SD 预览」。"),
+               padding="md"),
+    ))
+
+
 def graph_card(state):
     off = state.get("_graph_off")
     controls = [action("启用图谱", "graph_enable")] if off else [
@@ -579,6 +597,71 @@ def comparison(d, job):
             if change == "-100.00000%":
                 change = "降幅 >99.99999%"
     return label, smaller, values, change, status, color
+
+
+def comparison_card(summary, kind, winner):
+    title, smaller, values, change, verdict, tone = summary
+    return card(column(
+        section(title, tag(verdict, tone)),
+        metrics(("基线", values[0]),
+                (f"优选 #{winner}" if winner else "保留基线", values[1]),
+                ("变化", change)),
+        muted("逐字节还原通过 · 字节越少越好" if kind == "codec"
+              else "指标越低越好" if smaller else "指标越高越好"),
+        gap="sm",
+    ))
+
+
+def judgment_trace(job, expanded):
+    method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+    kind = "codec" if "holdout" in job else "program" if "test" in job else "text"
+    design = dict(kind=kind, status="done", direction=job.get("direction"), metric=job.get("metric"))
+    summary = None
+    if kind == "codec" or job.get("testGate") or (design["metric"] and design["direction"]):
+        summary = comparison(design, job)
+    title = "模型盲评" if kind == "text" else "程序实测"
+    items = [section(title, tag(method, "default"))]
+    if summary:
+        items.append(comparison_card(summary, kind, job["winner"]))
+    items.append(text(lab.experiment_goal(job)))
+    if job.get("link"):
+        origin = job["link"]
+        items.append(muted(f"来源节点 {origin['number']} · {origin['hypothesis']}"))
+    if job.get("judgeModel"):
+        items.append(muted("写作 " + job["model"] + " · 评审 " + job["judgeModel"]))
+    if job.get("provider") in ("project", "local"):
+        source = "项目候选" if job["provider"] == "project" else "本地参数搜索"
+        items.append(muted(source + (f" · 模型调用 {job['calls']} 次" if "calls" in job else "")))
+    items.extend([muted("评分规则"), text(job["rubric"])])
+    if kind == "codec":
+        items.append(muted("样本 · " + job.get("sample", "未登记样本")))
+    files = job.get("files") or {}
+    totals = f"{len(job['nodes'])} 个方案" + (f" · {len(files)} 个输入" if files else "")
+    items.append(section("复核明细", muted(totals)))
+    items.append(action("收起明细" if expanded else "查看原始读数与校验值",
+                        "trace_values", type="link"))
+    if not expanded:
+        return items
+    if "test" in job:
+        items.append(text("测试分片 · " + str(job["test"]) if job["test"] else
+                          "复评复算（无留出） · " + str(job.get("gateCheck"))))
+    if kind == "codec":
+        items.extend([muted("样本 SHA-256"), text(job["probe"]["sha"])])
+    items.extend([muted("评分规则校验值"), text(job["scorecard"])])
+    if files:
+        items.append(text("输入文件 · SHA-256", strong=True))
+        for name, sha in files.items():
+            items.append(column(text(name), muted(sha), gap="none"))
+    items.append(text("方案与得分", strong=True))
+    for node in job["nodes"]:
+        ix = node["index"]
+        label = f"候选 #{ix}" if ix else "基线"
+        value = programs_measurement(design, node)
+        score = f"{node['size']:,} B" if "size" in node else f"得分 {node['score']}"
+        items.append(column(
+            section(label, *([tag("优选","success")] if ix == job.get("winner") else [])),
+            *([text(value)] if value else []), text(score), muted(node["sha"]), gap="none"))
+    return items
 
 
 def view(slot, state, image_url=None, files=None, preview=None):
@@ -1087,74 +1170,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     if v.get("idea")
                     else []
                 ),
-                *(
-                    [
-                        muted(
-                            (
-                                "程序实测 · "
-                                if "holdout" in v["judgment"] or "test" in v["judgment"]
-                                else "盲评依据 · "
-                            )
-                            + v["judgment"]["method"]
-                        ),
-                        text(v["judgment"]["objective"]),
-                        *([muted("写作 " + v["judgment"]["model"] + " · 评审 " + v["judgment"]["judgeModel"])]
-                          if v["judgment"].get("judgeModel") else []),
-                        text(v["judgment"]["rubric"]),
-                        text(v["judgment"]["scorecard"]),
-                        *(
-                            [
-                                text("测试分片 · " + str(v["judgment"]["test"]) if v["judgment"]["test"]
-                                     else "复评复算（无留出） · " + str(v["judgment"]["gateCheck"])),
-                                *[
-                                    muted(f + " · " + h)
-                                    for f, h in v["judgment"]["files"].items()
-                                ],
-                                *(
-                                    [
-                                        text(
-                                            "来源节点 "
-                                            + str(v["judgment"]["link"]["number"])
-                                            + " · "
-                                            + v["judgment"]["link"]["hypothesis"]
-                                        )
-                                    ]
-                                    if v["judgment"].get("link")
-                                    else []
-                                ),
-                            ]
-                            if "test" in v["judgment"]
-                            else []
-                        ),
-                        *(
-                            [
-                                muted(
-                                    "样本 · "
-                                    + v["judgment"].get("sample", "未登记样本")
-                                ),
-                                text(v["judgment"]["probe"]["sha"]),
-                                text(
-                                    f"独立测试集 {v['judgment']['reference']['size']:,} → {v['judgment']['holdout']['size']:,} 字节 · 逐字节无损还原通过"
-                                ),
-                            ]
-                            if "holdout" in v["judgment"]
-                            else []
-                        ),
-                        *[
-                            text(
-                                (
-                                    f"#{n['index']} · {n['size']:,} B · "
-                                    if "size" in n
-                                    else f"#{n['index']} · {n['score']} · "
-                                )
-                                + n["sha"]
-                            )
-                            for n in v["judgment"]["nodes"]
-                        ],
-                    ]
-                    if v.get("judgment")
-                    else []
-                ),
+                *(judgment_trace(v["judgment"], state.get("trace_values") == v["id"])
+                  if v.get("judgment") else []),
                 *(
                     [
                         *literature_trace(v["literature"]),
@@ -1231,7 +1248,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     if v.get("candidate")
                     else []
                 ),
-                *([muted("会话模型"), text(v["model"])] if v.get("model") else []),
+                *([muted("会话模型"), text(v["model"])] if v.get("model")
+                  and (v.get("judgment") or {}).get("provider") not in ("project","local") else []),
                 *(
                     [
                         muted("复核角色"),
@@ -1457,19 +1475,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 origin = "中止实验" if src.get("interrupted") else f"v{src['version']}"
                 blocks.append(muted(f"基线来自 {origin} · {kind} #{src['candidate']} · {src['sha'][:10]}"))
             if summary:
-                title, smaller, values, change, verdict, tone = summary
-                winner = job["winner"]
-                blocks.append(
-                    card(column(
-                        section(title, tag(verdict, tone)),
-                        metrics(("基线", values[0]),
-                                (f"优选 #{winner}" if winner else "保留基线", values[1]),
-                                ("变化", change)),
-                        muted("逐字节还原通过 · 字节越少越好" if d["kind"] == "codec"
-                              else "指标越低越好" if smaller else "指标越高越好"),
-                        gap="sm",
-                    ))
-                )
+                blocks.append(comparison_card(summary, d["kind"], job["winner"]))
             elif status == "done":
                 blocks.append(card(text(experiment.describe(d))))
             elif status == "cancelled" and d.get("stoppedRequest"):
@@ -2702,11 +2708,19 @@ def update(state, key, value):
         if value != state.get("file"):
             state.pop("file_context", None)
         state["file"] = value
+    elif key == "trace_values" and state.get("detail") == "trace" and state.get("versions"):
+        current_id = state.get("version") or state["versions"][-1]["id"]
+        if state.get("trace_values") == current_id:
+            state.pop("trace_values")
+        else:
+            state["trace_values"] = current_id
     elif key in ("detail_read", "detail_diff", "detail_trace", "detail_sources"):
+        state.pop("trace_values", None)
         state["detail"] = key[7:]
         state.pop("source_index", None)
     elif key == "version" and value in [str(v["id"]) for v in state["versions"]]:
         state["version"] = int(value)
+        state.pop("trace_values", None)
         state.pop("source_index", None)
         state.pop("against", None)
     elif key == "against" and value in [
@@ -3316,15 +3330,8 @@ class Research:
             ):
                 file = {"name": "", "content": ""}
             if not ref:
-                body = Node(
-                    "Panel",
-                    {"title": "SD 阅读器", "icon": "file-text"},
-                    (
-                        muted(
-                            "从科研笔记选择成果或 4 MB 以内的文本文件，点击 SD 阅读器。"
-                        ),
-                    ),
-                )
+                pref = await recovery.get(ops, graph_setting(ops))
+                body = reader_start(state, pref.exists and pref.value.get("disabled"))
                 return await next_handler(
                     Event(event.event_type, replace(req, root=body))
                 )

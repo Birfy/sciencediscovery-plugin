@@ -1,3 +1,24 @@
+# ScienceDiscovery 0.9.154 升级后恢复会话图谱与成果溯源
+
+安装包 SHA-256 为 `696a6fd71d9ceeef8abb01348a44861d2d928aad45c3010e6b0105f0fb040b7d`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+基准为 [ScienceDiscovery Desktop 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407) 的[科学记忆和溯源](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/developer-docs/science-memory.md)。本轮核对插件升级、会话隔离、溯源显示和图谱开关。两次覆盖安装分别校验 240 个文件，宿主写入两处启用标记。宿主直连 MCP 仍显示 143，自检通过匹配版本的独立连接。没有重启宿主。
+
+## 桌面操作
+
+- 从 152 覆盖安装 153。旧检查点未保存阅读器视图。在 PUCT 会话打开「SD 阅读器」，看到 1 个分支、2 条证据、2 版成果。点「查看会话图谱」恢复 22 个节点、24 条关系。对照 oldPuct、afterInstall 和 clickPuct。这里的 v2 是 151 误存的回执，152 已阻止新回执，历史记录保留。
+- 在 OpenEvolve 会话点「科研笔记 → 成果 → 溯源 → 关联图谱」，以 v1 为起点，图谱有 20 个节点、20 条关系。保持该页签打开，通过「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖安装 154。回到任务后已显示同一张图谱，起点仍为 v1。对照 clickOpen 和 upgradedOpen。
+- 切回 PUCT 会话，通过详情面板的「＋ → SD 阅读器」直接回到以主问题为起点的图谱。见 upgradedPuct。在没有成果的旧会话里打开阅读器，统计为零条证据、零版成果，点查看图谱只显示本会话的主问题。见 legacyReader、legacyGraph。
+- 在「科研笔记 → 工具与资源」关闭图谱后阅读器页签改名为「研究记忆图谱」。首次自动化仍按原名寻找页签，超时后恢复开关，随后按实际名称复测。显示「图谱已关闭」，重新启用后图谱与 v1 起点均不变。见 graphDisabled、enabledOpen。
+
+仅保留会话图谱视图以及原有分支或成果的入口。不会恢复项目聚合视图、导出、文件打开操作、实验授权与自动运行。范围不包括图谱内部临时点击的节点、搜索词、滚动位置和宿主页签布局。152 及更早的检查点没有图谱视图标记，首次需要点击一次。
+
+## 溯源读数
+
+选择 OpenEvolve 的 v1，在溯源页点「查看原始读数与校验值」，滚到「方案与得分」，再点「收起明细」。旧视图见 provenance，新版见 compact、expanded、scores 和 collapsed。独立测试 MAE 从 6.08116 降至 2.961，变化 −51.31%。优选 #4 的复评 MAE 为 3.4518082，两种误差取自不同分片。项目候选记录模型调用 0 次。逐项核对完整精度的测试值、评分规则、9 个输入文件和 7 个方案的摘要与得分。
+
+解压验收包后运行 `sha256sum -c SHA256SUMS` 与 `python3 proof/check.py`。复核数据来自桌面图谱节点、关系及原生面板文字。proof/open.json 来自 150 的真实 UCI Auto MPG 实验，原始数据及独立复算脚本随 150 验收包发布。340 项回归测试通过，另完成归档和回放检查。此轮没有重新运行模型或搜索，未验证 macOS、冷启动恢复、新装和原版同题桌面端全流程。
+
 # ScienceDiscovery 0.9.152 实验溯源与图谱自动更新
 
 安装包 SHA-256 为 `1721692e832f527114bf5eb3b2236bc7f3310a319abe63c78f81af7d2ac01b9f`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

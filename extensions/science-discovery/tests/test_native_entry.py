@@ -211,6 +211,62 @@ class NativeEntry(unittest.TestCase):
         self.state["design"] = {"status": "design", "step": 2}
         self.assertIsNone(composer.flattened_entry("evolve-design改写摘要", self.state))
 
+    def test_reader_start_supports_old_checkpoints_and_disabled_graph(self):
+        self.state["branches"][0]["notes"] = ["private evidence"]
+        for disabled in (True,False):
+            view=ui.reader_start(self.state,disabled)
+            self.assertTrue(validate_root(view).ok)
+            self.assertEqual("查看会话图谱" in str(view),not disabled)
+            self.assertIn("打开本地文件",str(view))
+            self.assertIn("1 条证据",str(view))
+            self.assertNotIn("private evidence",str(view))
+
+    def test_resume_only_session_graph_and_existing_branch_or_result(self):
+        from package.plugins.research import recovery
+        self.state.update(reader="@memory",versions=[{"id":4}],export_token="one",
+                          request="old",memory_center="v4")
+        for center in ("v4","b0","b1","v3","@project",None):
+            data=recovery.clean(dict(self.state,memory_center=center))
+            self.assertEqual(data["reader"],"@memory")
+            self.assertEqual(data.get("memory_center"),center if center in ("v4","b0") else None)
+            self.assertNotIn("export_token",data)
+            self.assertNotIn("request",data)
+        for ref in ("@project","@local","@export","@draft","@experiment",4,
+                    {"output":"work/x.txt"}):
+            data=recovery.clean(dict(self.state,reader=ref))
+            self.assertNotIn("reader",data)
+            self.assertNotIn("memory_center",data)
+
+    def test_version_trace_uses_test_not_gate_and_keeps_full_precision(self):
+        job = dict(test=[6.081162790697674, 2.9610044294644617], method="open", metric="mae",
+                   direction="minimize", winner=4, objective="predict", rubric="error",
+                   calls=0, provider="project", files={"input.csv":"file-hash"},scorecard="card-hash",
+                   nodes=[dict(index=4, gateValue=3.4518082125813256, score=0.2246, sha="source-hash")])
+        compact = str(ui.judgment_trace(job, False))
+        for label in ("OpenEvolve","优选 #4","6.08116","2.961","模型调用 0 次"):
+            self.assertIn(label,compact)
+        self.assertNotIn("3.4518",compact)
+        self.assertNotIn("file-hash",compact)
+        expanded=str(ui.judgment_trace(job,True))
+        for label in ("3.4518","2.9610044294644617","source-hash","file-hash","card-hash"):
+            self.assertIn(label,expanded)
+        self.state.update(versions=[dict(id=5),dict(id=7)],detail="trace")
+        self.assertTrue(ui.update(self.state,"trace_values",None))
+        self.assertEqual(self.state["trace_values"],7)
+        ui.update(self.state,"version","5")
+        self.assertNotIn("trace_values",self.state)
+
+    def test_version_trace_without_independent_test_has_no_test_verdict(self):
+        job=dict(method="puct", objective="x", winner=0, nodes=[], rubric="r", scorecard="c")
+        blind=str(ui.judgment_trace(job,False))
+        self.assertIn("模型盲评",blind)
+        self.assertNotIn("独立测试",blind)
+        job.update(test=[],testGate={"mode":"suite"},gateCheck=[0.25,0.25])
+        panel=str(ui.judgment_trace(job,False))
+        self.assertIn("无留出",panel)
+        self.assertIn("保留基线",panel)
+        self.assertNotIn("独立测试",panel)
+
     def test_graph_setting_is_account_scoped_and_not_in_saved_studies(self):
         from package.plugins.research import continuity
         ctx = SimpleNamespace(metadata={"user_id": "a"}, session_id="one")
