@@ -791,6 +791,11 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 msg("切换到科研模式并完成一轮对话，或在预览页保存一份文本快照。"),
             )
         v = next((x for x in versions if x["id"] == state.get("version")), versions[-1])
+        from . import evidence
+        if evidence.reproduction(state, v):
+            export = row(export, action(
+                f"复算包 v{v['id']}", "export_reproduction", openPanel="reader"
+            ), wrap=True)
         title = lambda x: (
             f"v{x['id']}　{x.get('file') or MODES[x['stage']][0]}　{x['time'][5:16].replace('T', ' ')} UTC"
         )
@@ -3337,7 +3342,10 @@ class Research:
                 finally:
                     self.jobs.discard(sid)
                 return receipt
-            if key == "export_sd":
+            if key in ("export_sd", "export_reproduction"):
+                state.pop("export_version", None)
+                if key == "export_reproduction" and state.get("versions"):
+                    state["export_version"] = state.get("version") or state["versions"][-1]["id"]
                 state["reader"] = "@export"
                 state["export_token"] = uuid.uuid4().hex
             if key == "open_local":
@@ -3369,6 +3377,7 @@ class Research:
                 "prepare_review",
                 "prepare_batch",
                 "export_sd",
+                "export_reproduction",
                 "snapshot",
                 "read_file",
                 "read_version",

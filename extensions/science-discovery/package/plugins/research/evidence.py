@@ -11,7 +11,81 @@ def encode(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
 
 
-def archive(state, token):
+def _artifacts(versions, rows, sid, project, title):
+    """Preserve SD version numbers, including gaps and repeated content."""
+    groups, known = {}, {}
+    for v, row in zip(versions, rows):
+        if v.get("cut") or v["sha"] != row["checksum"]:
+            continue  # Never present a fragment as the complete artifact.
+        number = v["id"]
+        job = v.get("judgment") or {}
+        # Identical filenames from unrelated experiments are not revisions.
+        key = (v["branch"], v["stage"], v.get("file"), job.get("scorecard"))
+        if key not in groups:
+            name = f"research/result-{number:04d}.md"
+            groups[key] = dict(
+                id=f"result-{number}", projectId=project, sessionId=sid,
+                createdInSessionId=sid, createdInSessionTitle=title,
+                createdAt=v["time"], origin="server_generated", kind="markdown",
+                logicalName=name, name=name, title=v.get("file") or f"研究成果 v{number}",
+                versions=[],
+            )
+        item = groups[key]
+        item.update(currentVersion=number, updatedAt=v["time"])
+        refs = list(v.get("inputs", []))
+        if v.get("reviewed"):
+            refs.append(v["reviewed"])
+        inputs = [known[(x["id"], x["sha"])] for x in refs
+                  if (x["id"], x["sha"]) in known]
+        version = dict(
+            id=f"version-{number}", artifactId=item["id"], version=number,
+            sessionId=sid, projectId=project, createdAt=v["time"],
+            sourcePath=row["path"], mediaType="text/markdown",
+            objectPath=row["objectPath"],
+            content=dict(hash=row["checksum"], size=row["sizeBytes"]),
+            inputArtifactVersionIds=list(dict.fromkeys(inputs)), executionRunIds=[],
+        )
+        if item["versions"]:
+            version["baseVersionId"] = item["versions"][-1]["id"]
+        item["versions"].append(version)
+        known[number, v["sha"]] = version["id"]
+    return list(groups.values())
+
+
+def reproduction(state, v):
+    """Return only verified session-generated code. Never read project paths."""
+    from . import design
+    from .sciencediscovery_evolve.shard_roles import cases_for
+
+    job = v.get("judgment") or {}
+    hashes = job.get("files") or {}
+    digest = hashes.get("会话实验草案")
+    if not digest or v.get("cut") or "test" not in job:
+        return
+    draft = (state.get("design") or {}).get("draft")
+    if not draft or design.digest(draft) != digest:
+        draft = state.get("export_drafts", {}).get(digest)
+    if not draft or design.digest(draft) != digest:
+        return
+    winner = next((x for x in job["nodes"] if x["index"] == job["winner"]), None)
+    if not winner or winner["sha"] != v["sha"]:
+        return
+    sources = {"baseline.py": draft["baseline"], "evaluate.py": draft["evaluator"],
+               "candidate.py": v["text"]}
+    actual = {name: sha256(body.encode()).hexdigest() for name, body in sources.items()}
+    if actual != {**{k: hashes.get(k) for k in ("baseline.py", "evaluate.py")},
+                  "candidate.py": v["sha"]}:
+        return
+    if job["metric"] != draft["metric"] or job["direction"] != draft["direction"]:
+        return
+    return sources, dict(
+        version=v["id"], runId=job["id"], method=job["method"], metric=job["metric"],
+        direction=job["direction"], test=job["test"], scorecard=job["scorecard"],
+        shards=list(cases_for([8, 9], 10, 0)), sha256=actual, contract=draft["contract"],
+    )
+
+
+def archive(state, token, *, reproduce=None):
     title = state["branches"][0]["name"]
     sid = "session-" + token
     project = "project-" + token
@@ -37,7 +111,23 @@ def archive(state, token):
         name = f"version-{v['id']:04d}.md"
         add(name, v["text"])
         history.append(dict({k: x for k, x in v.items() if k != "text"}, document=name))
+    artifacts = _artifacts(state.get("versions", []), workspace[1:], sid, project, title)
     add("history.json", encode(history))
+    instructions = ""
+    if reproduce:
+        sources, metadata = reproduce
+        for filename, code in sources.items():
+            add("experiment/" + filename, code)
+        add("experiment/run.json", encode(metadata))
+        instructions = (
+            f"\n\n## v{metadata['version']} 复算材料\n\n"
+            "research/experiment 下为未经信任的生成代码。请先审阅，仅在隔离环境运行。"
+            "使用相同 Python 环境，分别将 baseline.py 和 candidate.py 作为 candidate.py，"
+            "与 evaluate.py 放入不同的干净目录。将 SCIENCE_AGENT_SHARDS 设为 run.json "
+            "中 shards 的逗号分隔值，SCIENCE_AGENT_RESULT 设为各自的结果文件路径。"
+            "分别运行 python evaluate.py。检查 valid 为 true，并将 metrics 对应指标"
+            "与 test 中的基线和候选值比较。未打包执行环境或所有中间候选。"
+        )
     session = dict(
         session=dict(id=sid, title=title, projectId=project),
         workspace=workspace,
@@ -46,14 +136,14 @@ def archive(state, token):
         runs=[],
         runEvents=[],
     )
-    files["records.json"] = encode(dict(sessions=[session], artifacts=[]))
+    files["records.json"] = encode(dict(sessions=[session], artifacts=artifacts))
     omissions = [
         "不含会话原文、外部项目文件、运行环境和完整执行轨迹。截断的版本只包含保存的片段。"
     ]
     files["README.md"] = (
         "# ScienceDiscovery · WorkSwarm\n\nresearch/tree.json 保存研究树、证据与演化记录。"
         "history.json 保存版本来源与完整正文摘要。version-*.md 是留存正文。\n\n"
-        + omissions[0]
+        + omissions[0] + instructions
     ).encode()
     kinds = {"records.json": "records", "README.md": "readme"}
     inventory = [
@@ -72,9 +162,9 @@ def archive(state, token):
         createdAt=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.57",
+            version="0.9.58",
             plugin="science.discovery.native",
-            pluginVersion="0.9.57",
+            pluginVersion="0.9.58",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

@@ -2,9 +2,17 @@
 
 [Desktop 功能对照与验收标准](PARITY.md) · [历次实测记录](VERIFICATION.md)
 
+## 导出研究包和复算材料
+
+打开「科研笔记 → 成果」。点击「导出研究包」保存会话研究树、证据及成果版本。完整版本会登记到原版 Desktop 的产物列表，内容被截断的版本只保留工作区片段和历史摘要。未包含完整对话、执行轨迹或外部项目目录。包中可能有研究资料及代码，请在分享前检查。
+
+选择已完成的会话程序实验。若能匹配草案、基线、评估器及优选代码的哈希，另有「复算包 v…」按钮。它在同一份会话研究包中额外放入该版本的四个复算文件。仅在当前草案或近期记录有匹配源码时可用，新实验保留最近十次实验范围内的会话草案。不会从项目路径重取脚本。
+
+从「预览 → 打开本地文件」选择下载的 .sdresearch 可只读检查。原版 Desktop 使用「导入会话」进入只读快照，在「产物」切换历史版本，或从「工作区 → research → experiment」查看复算材料。文件哈希只能检测内容变化。先审查源码，按包中说明在隔离环境运行。
+
 ## 查看结构
 
-主会话发送 `预览文件：outputs/1UBQ.pdb`（换成工作区里的实际路径），点击「用 SD 预览」。悬停查看原子坐标，拖动旋转，单击在阅读器内放大，Esc 返回。若要占满窗口，使用 WorkSwarm 面板右上角「放大」。有 WebGL 时点击「Mol*」按需加载离线结构分析组件。选中序列栏的两个残基后，用 Measurements → Add → Distance 测量两个选择区域的包围球中心距离。无 WebGL 时自动使用兼容画布，无法显示丝带或使用 Mol*。可用 `python tests/check_reader.py ScienceDiscovery-0.9.57.zip /path/to/1UBQ.pdb` 在安装 Chromium 和 Python Playwright 的环境中复测兼容路径。
+主会话发送 `预览文件：outputs/1UBQ.pdb`（换成工作区里的实际路径），点击「用 SD 预览」。悬停查看原子坐标，拖动旋转，单击在阅读器内放大，Esc 返回。若要占满窗口，使用 WorkSwarm 面板右上角「放大」。有 WebGL 时点击「Mol*」按需加载离线结构分析组件。选中序列栏的两个残基后，用 Measurements → Add → Distance 测量两个选择区域的包围球中心距离。无 WebGL 时自动使用兼容画布，无法显示丝带或使用 Mol*。可用 `python tests/check_reader.py ScienceDiscovery-0.9.58.zip /path/to/1UBQ.pdb` 在安装 Chromium 和 Python Playwright 的环境中复测兼容路径。
 
 ## 计算实验、画布与恢复
 
@@ -23,7 +31,7 @@ WorkSwarm 0.2.11.beta1 停用插件或上传新版时可能清除旧会话的扩
 
 macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh`。请用同一系统账户，确认没有实验正在执行，并在两次运行脚本前都彻底退出 WorkSwarm。
 
-1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.57`，可能包含本机研究资料，请妥善保管。
+1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.58`，可能包含本机研究资料，请妥善保管。
 2. 打开 WorkSwarm，直接安装新版 ZIP，先别在原会话发消息。彻底退出 WorkSwarm。
 3. 运行 `bash sd-state.sh restore`，再重启 WorkSwarm，回到原会话查询实验状态。脚本只补回缺失的文件，已有同名记录会跳过，不合并或覆盖。
 
@@ -43,10 +51,10 @@ macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh
 python3 build.py
 ```
 
-生成的 `ScienceDiscovery-0.9.57.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
+生成的 `ScienceDiscovery-0.9.58.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
 
 ```text
-/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.57.zip"
+/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.58.zip"
 /extension query science.discovery.native
 ```
 
@@ -68,7 +76,7 @@ python3 build.py
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install mcp==1.30.0 fastapi==0.168.1 websockets==15.0.1
-.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.57.zip
+.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.58.zip
 ```
 
 完整测试还需 WorkSwarm 0.2.11.beta1 开发环境，确保当前 Python 可以导入该版本的 `jiuwenswarm`、`openjiuwen` 等依赖。测试使用模拟模型响应。项目程序运行需可用的隔离后端。

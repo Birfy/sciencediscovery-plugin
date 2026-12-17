@@ -1,0 +1,85 @@
+"""Contract tests for SD Desktop evidence-only .sdresearch imports."""
+import io
+import json
+from pathlib import Path
+import sys
+import tarfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from package.plugins.research import design, evidence, experiment, lab, recovery
+
+
+def unpack(state, reproduce=None):
+    raw = evidence.archive(state, "session", reproduce=reproduce)
+    with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+        records = json.load(archive.extractfile("records.json"))
+        files = {f["path"]: archive.extractfile(f["objectPath"]).read()
+                 for f in records["sessions"][0]["workspace"]}
+    return records["artifacts"], files
+
+
+class PackageTests(unittest.TestCase):
+    def setUp(self):
+        self.state = dict(mode="tree", active=0, branches=[dict(name="Q", notes=[])])
+        self.draft = dict(metric="loss", direction="minimize", bounds=[0, 100],
+                          contract="test", baseline="def f(): return 1",
+                          evaluator="# private-grader")
+        self.hashes = [design.digest(self.draft), lab.digest(self.draft["baseline"]),
+                       lab.digest(self.draft["evaluator"])]
+
+    def record(self):
+        d = dict(kind="program", metric="loss", direction="minimize", ix=0, id="a",
+                 draft=self.draft, hashes=self.hashes, input="会话实验草案")
+        code = "def f(): return 0"
+        job = dict(id="test", winner=1, metric="loss", direction="minimize", method="puct",
+                   scorecard="card", model="test", test=[1, 0], calls=1, provider="model",
+                   nodes=[dict(index=0, text=self.draft["baseline"], sha=self.hashes[1]),
+                          dict(index=1, score=1, text=code, sha=lab.digest(code))],
+                   files=dict(zip(["会话实验草案", "baseline.py", "evaluate.py"], self.hashes)))
+        experiment.save(self.state, d, job)
+        return self.state["versions"][-1]
+
+    def test_artifact_numbers_and_lineage(self):
+        s = self.state
+        for turn, name in enumerate(["first.md", "other.md", "first.md"], 1):
+            lab.save(s, str(turn), "same bytes", source=name)
+        s["versions"][1]["inputs"] = [dict(id=1, sha=lab.digest("same bytes")),
+                                      dict(id=1, sha="wrong")]
+        artifacts, files = unpack(s)
+        a, b = artifacts
+        v1, v3 = a["versions"]
+        self.assertEqual([v1["version"], v3["version"], a["currentVersion"]], [1, 3, 3])
+        self.assertEqual(v1["objectPath"], v3["objectPath"])
+        self.assertEqual(v3["baseVersionId"], v1["id"])
+        self.assertEqual(b["versions"][0]["inputArtifactVersionIds"], [v1["id"]])
+        self.assertEqual(files[v3["sourcePath"]], b"same bytes")
+
+    def test_partial_text_not_imported_as_full_artifact(self):
+        lab.save(self.state, "a", "x" * 50001)
+        artifacts, files = unpack(self.state)
+        self.assertEqual(artifacts, [])
+        self.assertTrue(json.loads(files["research/history.json"])[0]["cut"])
+
+    def test_source_export_requires_selection_and_verified_hashes(self):
+        v = self.record()
+        s = recovery.clean(self.state)
+        self.assertNotIn("design", s)
+        _, files = unpack(s)
+        self.assertNotIn(b"private-grader", b"".join(files.values()))
+        verified = evidence.reproduction(s, v)
+        self.assertIsNotNone(verified)
+        _, files = unpack(s, verified)
+        self.assertEqual(files["research/experiment/evaluate.py"], b"# private-grader")
+        self.assertEqual(json.loads(files["research/experiment/run.json"])["shards"], [9, 6])
+        self.assertIsNone(evidence.reproduction(s, dict(v, text="changed")))
+        self.assertIsNone(evidence.reproduction(s, dict(v, cut=True)))
+        s["export_drafts"][self.hashes[0]]["evaluator"] += " changed"
+        self.assertIsNone(evidence.reproduction(s, v))
+
+    def test_missing_and_project_sources_do_not_offer_reproduction(self):
+        v = self.record()
+        self.assertIsNone(evidence.reproduction({}, v))
+        j = v["judgment"]
+        j["files"]["project.json"] = j["files"].pop("会话实验草案")
+        self.assertIsNone(evidence.reproduction(self.state, v))

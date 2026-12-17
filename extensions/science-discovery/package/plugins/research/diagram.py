@@ -144,7 +144,17 @@ async def export_page(ops, state, token):
     from . import evidence
     from base64 import b64encode
 
-    raw = await asyncio.to_thread(evidence.archive, state, token)
+    number = state.get("export_version")
+    extra = ""
+    materials = None
+    if number:
+        selected = next((v for v in state["versions"] if v["id"] == number), {})
+        materials = evidence.reproduction(state, selected)
+        if not materials:
+            return await publish_html(ops, '<meta charset="utf-8"><p>该版本缺少可核验的草案或源码，请返回成果页重新选择。</p>')
+        extra = (f"<p>含 v{int(number)} 的基线、评估器、优选代码及测试分片。"
+                 "请先审阅代码，仅在隔离环境复算。下载不会执行代码。</p>")
+    raw = await asyncio.to_thread(evidence.archive, state, token, reproduce=materials)
     nodes = sum(
         len((branch.get("research") or {}).get("nodes", []))
         for branch in state["branches"]
@@ -164,7 +174,7 @@ async def export_page(ops, state, token):
     <small>ScienceDiscovery　/　研究包</small><h2>{escape(state["branches"][0]["name"])}</h2>
     <div>{len(state["branches"])} 个分支　·　{nodes} 个研究树节点　·　{len(state.get("versions", []))} 个版本　·　{len(raw) / 1024:.1f} KB</div>
     <p>包含本会话的研究树、证据、演化记录、成果正文及溯源。可能包含敏感内容，分享前请检查。未附加完整会话和项目原文件。</p>
-    {link}</html>"""
+    {extra}{link}</html>"""
     return await publish_html(ops, html)
 
 

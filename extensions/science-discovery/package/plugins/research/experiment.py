@@ -679,6 +679,12 @@ def save(s, d, job):
         v["judgment"]["sample"] = d.get("input") or "文本盲评"
         d.update(result=result, status="done", version=v["id"], progress=[], job=job)
         s["experiments"] = (s.get("experiments", []) + [job])[-10:]
+        if d.get("draft") and d.get("hashes"):
+            # Keep source separate from versions, tool summaries and ordinary exports.
+            drafts = s.setdefault("export_drafts", {})
+            drafts[d["hashes"][0]] = dict(d["draft"])
+            keep = {(j.get("files") or {}).get("会话实验草案") for j in s["experiments"]}
+            s["export_drafts"] = {k: x for k, x in drafts.items() if k in keep}
     finally:
         s["active"], s["mode"] = previous
 

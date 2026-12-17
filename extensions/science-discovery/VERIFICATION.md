@@ -1,3 +1,25 @@
+# ScienceDiscovery 0.9.58 研究包与复算验收
+
+环境为 Debian 13 x86_64，WorkSwarm 0.2.11.beta1 Electron 43.7.6 开发版，个人模式。原版 ScienceDiscovery 基线为 44ce4080，使用同机 Chromium 运行原版 Desktop 前端和实际 API，导入到隔离的原版数据目录。未更改宿主。安装包 SHA-256 为 `6838cd8df36f591792c84482ffc4384f08f074154f64592b9c620daa4c9079c0`。
+
+| 入口与操作 | 实际结果 | 复核材料 |
+|---|---|---|
+| WorkSwarm 扩展页，0.9.57 覆盖安装 0.9.58 | 包内 231 个文件一致，宿主仅为两个子插件增加启用字段。旧会话可见 9 个版本，不能据此认定宿主保留了原始状态文件 | install58.png、installed.txt、results.png |
+| 选择 v9，分别点击「导出研究包」和「复算包 v9」，在阅读器点击下载 | 普通包 11 份工作区文件，不含额外评估程序。复算包多出 baseline.py、evaluate.py、candidate.py 和 run.json。两包各保留 9 个版本和 7 个研究树节点 | normal.png、repro.png、check58.txt |
+| 原版「导入会话」选择复算包，打开只读快照的「产物」 | 0.9.57 列表为空。0.9.58 显示 6 组产物。点最后一个 candidate.py，展开版本菜单可见 v7、v8、v9。切换 v8 后正文与 v9 不同。导入后 15 份文件都与下载包逐字节一致 | inspect58.png、artifacts58.png、versions58.png、version8.png |
+| 从导入后的 experiment 目录独立复算 | 在两个独立的 bubblewrap 进程中分别运行原基线及 v9 候选。输入为测试分片 9、6，共 16 个等差数列样例。两次 valid 均为 true，平均绝对误差 4.5 和 0 与记录一致。第 2 个节点记录的运行 ID 与成果 v9 一致 | independent58.txt、verify_experiment.py |
+| WorkSwarm「预览 → 打开本地文件」按顺序载入普通包、损坏包和正确复算包 | 将 evaluate.py 首字节改成 #，保留原清单并重新压缩。损坏包被拒，保留前一个视图。重新选取有效包后错误消失，能打开 run.json | open-normal.png、open-tampered.png、open-repro.png |
+| deepseek-flash 查询已有实验和研究树，再插问算术 | 模型实际请求 get_evolve_run、get_idea_research。会话返回 v9、PUCT、MAE 4.5 → 0、关联节点 2、共 7 个节点。随后 123 加 88 返回 211，没有实验确认卡。查询读取会话状态，未触发新一轮搜索 | query58.png、plain58.png、model.txt |
+| 升级后及完全重启后点「工具与资源」 | 热升级后显示宿主缓存旧版，按任务启动新版。完全重启后旧版提示消失，已完成的实验仍在。sdresearch 的 engine_status 检查 PUCT、OpenEvolve、研究树就绪，sdliterature 列出 9 个工具，sdsources 列出 40 个工具。未逐项调用这 49 个工具 | health58.png、cold58.png |
+
+## 复核与边界
+
+验收附件中的 experiment 仅含此次测试的四个复算文件，不含完整会话或其他工作区文件。先查阅源码，在解压目录运行 `python3 verify_experiment.py experiment`。脚本要求 Linux、bubblewrap 和 /usr/bin/python3，只接受本次审核过的三份脚本哈希。它不会访问模型。SHA256SUMS 用于核对附件内容。
+
+版本号保留插件原编号。分支、阶段、文件和评分标准用于分组。不同实验可能出现同名产物。部分正文、摘要不符或缺少原始评估代码的版本不能作为完整复算材料。普通研究包仍可能包含敏感正文和优选代码，分享前请检查。哈希检查可检测内容与清单不一致，不证明发布者身份。
+
+162 项自动化测试通过。离线打包及回放测试采用固定输入，仅用于回归。此次复算使用历史真实实验保存的代码，没有重新启动 PUCT 或 OpenEvolve。未核验可写接续、完整轨迹恢复、任意外部项目数据迁移、macOS 或 Windows。
+
 # ScienceDiscovery 0.9.57 桌面验收
 
 环境为 Linux WorkSwarm 0.2.11.beta1，Electron 开发版，使用 SwiftShader 提供 WebGL。此轮验证离线三维查看，不调用模型或 MCP。未在 macOS、Windows 或物理 GPU 复测。

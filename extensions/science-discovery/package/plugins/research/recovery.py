@@ -15,7 +15,7 @@ _locks = WeakKeyDictionary()
 _WORKER = os.urandom(16).hex()
 # Never restore UI actions, file grants, approvals, pending model calls or tool responses.
 FIELDS = ("mode depth budget width template direction branches active seq versions "
-          "experiments design algorithm origins sd_history page plain_chat").split()
+          "experiments export_drafts design algorithm origins sd_history page plain_chat").split()
 
 
 def location(ops, ref):
