@@ -8,6 +8,54 @@ class NativeEntry(unittest.TestCase):
     def setUp(self):
         self.state = ui.unpack(SimpleNamespace(exists=False))
 
+    def test_bare_skill_usage_never_activates_or_resets_a_design(self):
+        import copy
+        s=self.state
+        for mode in ("off","evolve"):
+            if mode=="evolve":
+                ui.experiment.create(s,"改写摘要")
+            s["picker"]="carry"
+            before=copy.deepcopy(s)
+            for name in ("evolve-design","sd-idea-tree-team","literature-searcher"):
+                self.assertTrue(ui.bare_skill_help(s,name))
+                self.assertEqual(s,before)
+
+    def test_empty_native_skills_open_local_guides_without_runs(self):
+        from package.plugins.research import conversation
+        for key, mode in (("idea-tree-team", "tree"), ("evolve-design", "evolve"),
+                          ("literature-searcher", "literature")):
+            for text in ("", key, "\ufeff"+key+"\u200b：", "/"+key):
+                s=ui.unpack(SimpleNamespace(exists=False))
+                reply=ui.entry_guide(s,text,[key])
+                self.assertTrue(reply)
+                self.assertEqual(s["mode"],mode)
+                self.assertFalse(s.get("design") or s.get("versions"))
+                self.assertTrue(validate_root(ui.composer_controls(s)).ok)
+        s=self.state
+        guide=ui.entry_guide(s,"研究树",[])
+        command=guide.split("`")[1]
+        _, kind=conversation.prepare(s,command,[])
+        self.assertEqual(kind,"local")
+        self.assertEqual(s["branches"][0]["name"],command.split("。")[1])
+
+    def test_guide_is_not_an_approval_or_a_topic_detector(self):
+        import copy
+        s=self.state
+        for q,skills in (("研究树怎么用",[]),("程序演进实验结果",[]),("科研帮助",["other"]),
+                         ("",["other"]),("",["evolve-design","idea-tree-team"]),
+                         ("evolve-design改写一份摘要",["evolve-design"]),
+                         ("--no-confirm",["evolve-design"])):
+            self.assertIsNone(ui.entry_guide(s,q,skills))
+        self.assertIn("/idea-tree-team",ui.entry_guide(s,"科研帮助",[]))
+        self.assertEqual(s["mode"],"off")
+        old=ui.experiment.create(s,"改写摘要")
+        saved=copy.deepcopy(old)
+        self.assertIn("保留",ui.entry_guide(s,"",["evolve-design"]))
+        self.assertEqual(s["design"],saved)
+        old["status"]="running"
+        self.assertIn("仍在进行",ui.entry_guide(s,"研究树",[]))
+        self.assertEqual(s["mode"],"evolve")
+
     def test_linked_board_surfaces_manifest_goal_before_long_hypothesis(self):
         hypothesis = "非常长的假设" * 100
         for sep in (" · ", "\n"):

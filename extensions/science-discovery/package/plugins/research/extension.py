@@ -238,7 +238,7 @@ def notebook_start():
         row(menu("stage", "更多科研任务",
                  [(k, MODES[k][0]) for k in ("literature", "design", "analysis", "review", "report")],
                  text("更多任务", size="small"), placement="bottomLeft"),
-            muted("也可在输入框选择 /idea-tree-team 或 /evolve-design，再输入「：」和任务。"), wrap=True),
+            muted("直接发送「研究树」或「程序演进实验」开始。发送「科研帮助」查看用法。"), wrap=True),
         muted("首次使用请在「设置 → 模型」配置或选择可用模型。本地实验也需通过会话检查。"),
     )
 
@@ -2334,6 +2334,71 @@ def confirm_experiment(d):
     )
 
 
+def bare_skill_help(state, name):
+    mode = composer.SKILLS[name]
+    if state["mode"] == mode:
+        # The same guidance, but never change navigation on ambiguous input.
+        return entry_guide(dict(state), name, [name])
+    return {
+        "tree": "研究树用于拆解课题、比较假设。发送 `研究树` 查看下一步。",
+        "evolve": "程序演进实验用于比较不同方案的实测效果。发送 `程序演进实验` 查看下一步。",
+        "literature": "文献检索可核对论文题录。发送 `查文献 doi：10.1038/nature14539`，换成你要查的编号。",
+    }[mode]
+
+
+def entry_guide(state, query, skills):
+    """An empty, owned skill opens its mode. Never create a run or approve a step."""
+    if not skills:
+        if query == "科研帮助":
+            return (
+                "在输入框选择一项技能，再发送研究问题。\n\n"
+                "- 拆解问题、比较假设，选 `/idea-tree-team`。\n"
+                "- 设计实验、优化指标，选 `/evolve-design`。\n"
+                "- 核对论文，直接发送 `查文献 doi：10.1038/nature14539`。\n\n"
+                "在「科研笔记 → 已保存的研究」找回进度。"
+            )
+        mode = {"研究树": "tree", "研究思路树": "tree", "程序演进实验": "evolve"}.get(query)
+    elif len(skills) == 1:
+        skill = skills[0]
+        if query.strip(" \t\r\n：:\u200b\ufeff") not in ("", skill, "/" + skill):
+            return None
+        mode = composer.SKILLS.get(skill)
+    else:
+        return None
+    if mode not in ("tree", "evolve", "literature"):
+        return None
+    d = state.get("design") or {}
+    if state.get("idea_live") or d.get("status") in ("running", "checking"):
+        return "当前任务仍在进行。请先查看进展，本次没有切换任务或启动新一轮。"
+    update(state, "stage", mode)
+    if mode == "tree":
+        branch = conversation.current(state)
+        if branch.get("research") or branch["name"] != "主问题":
+            return "已保留当前课题。点「看板」查看进度，或发送 `新课题：你的研究问题`。本次没有启动研究。"
+        return (
+            "**想研究什么问题？**\n\n"
+            "先写下想比较的方案和判断标准。例如，发送下面这句话。\n\n"
+            "`只登记课题。相同采样次数下，梯形法和辛普森法的积分误差有多大？`\n\n"
+            "登记后可以调整参数。点「启动研究」才会展开假设。"
+        )
+    if mode == "literature":
+        state["page"] = "papers"
+        return (
+            "**要查哪篇论文？**\n\n"
+            "发送 `查文献 doi：10.1038/nature14539` 或 `查文献 arxivid：1706.03762v7`，"
+            "把编号换成你要查的论文。在「科研笔记 → 文献」中选择要保留的题录。"
+        )
+    if d.get("step"):
+        return "已保留原实验和进度。本次没有提交或确认实验。查看已有记录，或点「新实验」另行设计。"
+    return (
+        "**想优化什么，怎样判断有改进？**\n\n"
+        "先给出目标和现有方案。例如，发送下面这句话。\n\n"
+        "`改写摘要，保留数值并缩短到 20 字以内｜本次测试使用了 12 个样本，平均误差为 0.04。`\n\n"
+        "做程序实验时，可以发送 `自动设计实验：` 加上目标、约束和评分方法。"
+        "目前尚未创建实验。"
+    )
+
+
 def pending_reply(state, query):
     """Only a visible pending action can clarify an ambiguous acknowledgement."""
     if not re.fullmatch(r"(?:继续|确认|同意|continue)[。！!,.，]*", query.strip(), re.I):
@@ -4422,6 +4487,12 @@ class Research:
             if inferred:
                 skills = [inferred]
             selected = [name for name in skills if name in composer.SKILLS]
+            # beta1 may send just the chip text on subsequent turns. Only
+            # display usage for a verified adapter. Text alone must not switch
+            # modes, open an old design or authorize any work.
+            bare = not skills and composer.SKILLS.get(q) in ("tree", "evolve", "literature")
+            if bare:
+                selected = [q]
             if selected and await setup_sd.host_selection(selected):
                 # The host still receives its original user message. Do not
                 # reinterpret a same-name custom skill as a research action.
@@ -4429,6 +4500,19 @@ class Research:
                     lookup_only=True, attached=True, passive=True,
                     turn=event.event_input.turn_id, since=time.monotonic(), trace=[],
                 )
+                return output
+            # Only after checking skill ownership. A navigation turn must not
+            # run a model, change experiment approvals, or become an artifact.
+            guide = bare_skill_help(st, q) if bare else entry_guide(st, q, skills)
+            if guide:
+                self.inflight[sid] = dict(
+                    passive=True, mode=st["mode"], state=st, local_reply=guide,
+                    turn=event.event_input.turn_id, since=time.monotonic(), trace=[],
+                    facts="{}", control=composer.Notice("已在本地显示科研操作说明。"),
+                )
+                if st != unpack(snap):
+                    await recovery.put(ops, STATE, st, expected_version=snap.version)
+                    await self.chat_refresh(ops, st)
                 return output
             if q or skills:
                 await agent_tools.register(ops)

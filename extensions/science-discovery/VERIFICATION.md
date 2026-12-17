@@ -1,3 +1,24 @@
+# ScienceDiscovery 0.9.160 主对话引导与实验保护
+
+安装包 SHA-256 为 `a1051897a62525de144916e97e2a17dc9e5a2c1ce5a57184b56239f8050f9b92`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 原版与宿主入口
+
+原版 [Desktop 会话设置](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/views/Composer.tsx#L628-L664) 通过 Linux Chromium 和本地原版 API 打开。点新建会话、输入框左下角设置，前两项为「程序演进实验」「研究思路树」，见 desktopMenu.png。原版没有「阶段」「接续」两个独立按钮。WorkSwarm 标签的 [输入框](https://github.com/openJiuwen-ai/jiuwenswarm/blob/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753/jiuwenswarm/channels/web/frontend/src/components/ChatPanel/InputArea.tsx#L3196-L3204) 对普通斜杠候选只识别英文字母开头的名称。输入 /研究树 未显示候选，输入 /idea-tree-team 显示了技能。见 before0.png、before4.png。当前使用宿主原生技能候选和主对话，不能把原版菜单原样加进输入框。
+
+## 实测
+
+1. 158 的新任务里只选择 /idea-tree-team 或 /evolve-design，直接发送。在模型代理离线时两次都出现 APIConnectionError，Evolve 还创建了空目标的 design。见 emptyTreeFinal.png、emptyEvolveFinal.png。
+2. 扩展页覆盖安装 159，两个入口都给出本地示例。照例登记积分误差课题，出现启动入口，没生成节点。照例发送改写摘要的目标和原稿，才创建 PUCT 的第一个确认步骤。见 treeGuide.png、topic.png、evolveGuide.png、design.png。重复选同一技能时仍出现连接错误，见 reenterResult.png。实际会话记录中，第二次只收到技能名，没有 skills_to_use 数组。
+3. 升级到 160 后回到原会话，第三次选同一技能，只收到名称，在本地返回保留进度的提示。只有核对宿主技能启用状态、安装来源和正文通过后才按插件技能处理。仅有名称时提供说明，不按此确认或切换。点 × 退出后，发送「科研帮助」，无科研操作条，实验仍在。再发送「程序演进实验」，回到同一确认点。见 again160.png、exit160.png、help160.png、resume160.png。proof/chips*.json 只摘取上述三次消息的技能名和标记。proof/draft.json、exit160.json、help160.json、resume160.json 中实验 ID、目标、原稿、步骤和空进度一致。
+4. 160 新任务直接发送「研究树」，另两个新任务分别只选两项原生技能并发送。均完成本地引导，不生成实验、节点或成果。见 tree160.png、skillTree160.png、skillEvolve160.png。研究树首次等 4.25 秒仍在启动，继续等同一次请求才看到引导。空白 Evolve 点「看板」显示「尚未开始」，见 noDesign160.png。
+5. 新会话选 /literature-searcher 并发送，引导时成果为零。发送「查文献 doi：10.1038/nature14539」，MCP 实查 Crossref 得到 Deep learning 和三位作者，生成一版题录，未自动记为手选证据。见 literature160.png、doi160.png、proof/doi160.json。
+6. 安装后比对 240 个文件，两个成员启用标记按宿主实际写入值比较。349 项自动测试通过。验收包解压后可用 python proof/check.py 检查摘录字段、工具回执和题录哈希。
+
+## 仍有差距
+
+这轮只验了主对话入口、设计保护和题录直查，没有运行新的搜索、模型生成或评审。宿主已配置模型，测试时模型代理离线，未配置模型的账号仍可能被宿主拦截。热升级时宿主 MCP 直连仍报告 0.9.143，插件单独验证 0.9.160。宿主显示的专家名仍会重复，旧技能沿用原有显示名。未覆盖 macOS、多人模式、已修改同名技能的桌面操作及完整同题对跑。
+
 # ScienceDiscovery 0.9.158 原版 Desktop 导入题录及独立副本
 
 安装包 SHA-256 为 `19fc988323e825f69fa433242560b4f1531282e2240205ce725ebcba4544c0d4`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
