@@ -215,6 +215,7 @@ def sandbox_command(
     capability: SandboxCapability,
     timeout: float,
     extra_env: Optional[Mapping[str, str]] = None,
+    dataset: bool = False,
 ) -> Tuple[List[str], Dict[str, str]]:
     """Wrap ``inner`` (a python argv tail) in this platform's isolation.
 
@@ -234,6 +235,8 @@ def sandbox_command(
 
     scratch = scratch.resolve()
 
+    if dataset and capability.backend not in ("bwrap", "seatbelt"):
+        raise SandboxUnavailable("dataset candidates require filesystem isolation")
     if capability.backend == "direct":
         # Windows only, and only for a goal that carries the user's
         # confirmation — the control plane checks that before a run reaches
@@ -273,8 +276,13 @@ def sandbox_command(
             # bind, and the network is still unshared.
             "--ro-bind", "/", "/",
         ]
-        command.extend(("--proc", "/proc") if capability.proc_mode == "proc"
-                       else ("--bind", "/proc", "/proc"))
+        if dataset:
+            command = [command[0], "--unshare-pid"]
+            for root in ("/usr", "/lib", "/lib64", "/bin", "/etc/ld.so.cache"):
+                command.extend(("--ro-bind-try", root, root))
+        else:
+            command.extend(("--proc", "/proc") if capability.proc_mode == "proc"
+                           else ("--bind", "/proc", "/proc"))
         command.extend([
             "--dev", "/dev",
             # No `--tmpfs /tmp` here, deliberately. A tmpfs over `/tmp` is a
@@ -314,9 +322,15 @@ def sandbox_command(
     # `.resolve()` above matters: `tempfile` hands back `/var/folders/...`,
     # `/var` is a symlink to `/private/var`, and Seatbelt matches the resolved
     # path.
-    profile.write_text(_SEATBELT_PROFILE.format(scratch=str(scratch)), encoding="utf-8")
+    policy = _SEATBELT_PROFILE.format(scratch=str(scratch))
+    if dataset:
+        import json
+        policy += "(deny file-read-data)\n"
+        for root in ["/System", "/usr", "/dev", "/Library/Frameworks", str(scratch), *_python_roots()]:
+            policy += f"(allow file-read-data (subpath {json.dumps(root, ensure_ascii=False)}))\n"
+    profile.write_text(policy, encoding="utf-8")
     command = ["/usr/bin/sandbox-exec", "-f", str(profile), sys.executable, "-I", *inner]
-    return command, {**os.environ, **env}
+    return command, env if dataset else {**os.environ, **env}
 
 
 def _resolve_backend(path: str) -> str:

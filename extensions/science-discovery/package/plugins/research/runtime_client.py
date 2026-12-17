@@ -64,6 +64,26 @@ async def verified_channel(host, kind, payload):
         else "idea-tree" if kind == "idea_tree_run"
         else "runtime"
     )
+    if kind in ("evolve_probe", "evolve_run") and payload.get("plan", {}).get("dataset"):
+        # Provision before submitting a ticket. The basic MCP environment and
+        # WorkSwarm stay usable even if no compatible numerical wheels exist.
+        from . import runtime_env
+        import sys
+        try:
+            root = setup_sd.STATE_DIR
+            await asyncio.to_thread(runtime_env.prepare, root, dataset=True)
+            exe = runtime_env.interpreter(runtime_env.directory(root, sys.executable, True))
+        except Exception as exc:
+            raise programs.ExperimentError(
+                "数据集依赖安装或自检失败。请检查 PyPI 连接和 Python 版本后重新验证。"
+            ) from exc
+        await require_service(host)
+        async with current_session(executable=str(exe)) as fresh:
+            if not await compatible(fresh, algorithm):
+                raise programs.ExperimentError("数据集科研环境未就绪。")
+            await require_service(host)
+            yield fresh
+        return
     # Older workers know only PUCT and OpenEvolve. Check identity before
     # sending any probe they may not implement.
     probe = "puct" if algorithm in ("idea-tree", "runtime") else algorithm

@@ -26,13 +26,13 @@
 
 在主会话要求使用已授权的宿主文献工具，或输入 `查文献 host：urban heat island`。授权的是 arXiv 编号查询时只传编号。模型在写报告等阶段实际调用检索也会按轮次保存题录、来源、失败原因和工具轨迹。未检索的轮次不重复挂载上一轮题录。同一条查文献指令只查一次，失败后另发消息重试。多次检索的相同 DOI 或同源编号合并，保留各次命中的编号。检索结果与主动保存的证据分别导出。
 
-0.9.109 检查已连接的本地 MCP。对科研数据源的 40 项工具，名称（连字符与下划线视为等价）、说明、输入和输出结构均一致时，优先保留宿主工具。插件只在 sdsources 补充其余项。新旧连接切换后请完全退出并重启 WorkSwarm。若原提供方离线，已省略的工具不会静默切换回来。恢复该连接后，在科研笔记的「工具与资源」重新自检。
+0.9.110 检查已连接的本地 MCP。对科研数据源的 40 项工具，名称（连字符与下划线视为等价）、说明、输入和输出结构均一致时，优先保留宿主工具。插件只在 sdsources 补充其余项。新旧连接切换后请完全退出并重启 WorkSwarm。若原提供方离线，已省略的工具不会静默切换回来。恢复该连接后，在科研笔记的「工具与资源」重新自检。
 
 在「科研笔记 → 工具与资源 → MCP 例外」选择已连接并信任的宿主文献工具。每个会话同时允许一个。可请模型用已授权来源按 arXiv 编号核对论文，或使用 arXiv、PubMed、Europe PMC 的关键词查询。模型通过现有 `search_literature` 的 `source="host"` 直连宿主公开 MCP 接口。只传公开编号或关键词，授权撤销、工具离线或参数结构改变后无法继续调用该来源。其他工具仍通过宿主原有的发现机制调用。
 
 工具的调用权限仍按完整名称检查，不转移第三方授权。仅对信任的只读工具添加例外。五库联合检索和实验引擎保留专用服务，未按相似名称改派。取消专家复核会保留历史版本并收起旧结果。
 
-0.9.109 在 WorkSwarm 本地专家目录中优先匹配短标识，再找旧版 sd- 标识。已有草稿保持未安装，两份都存在时不删除任何一份。只匹配名称相同的显示标签不会触发复用。主会话品牌不会自动选中同名自定义专家。
+0.9.110 在 WorkSwarm 本地专家目录中优先匹配短标识，再找旧版 sd- 标识。已有草稿保持未安装，两份都存在时不删除任何一份。只匹配名称相同的显示标签不会触发复用。主会话品牌不会自动选中同名自定义专家。
 
 「专家复核」按当时已安装的 evidence-extractor、result-evaluator 专家读取角色说明，使用完整说明，单份超过 24,000 字符会提示调整，由当前会话模型分别审阅，记录实际模板标识和所用文本的 SHA-256。确认卡列出实际专家标识和模型。确认时重新读取，模型、标识或角色说明变更后须重新确认。请仅在信任这些说明时确认复核。不会自动启用草稿或调用专家所带工具。如需使用短名模板，请先在「专家」中安装并启用它。
 
@@ -72,7 +72,7 @@
 
 在回复里，插件按宿主当前任务的目录清单核对文件名。同名文件显示相对路径，只有文件名且有歧义时不加按钮。单独提到 PDB 不会再切换到数据分析。插件在点击时再次核对目录并按宿主权限读取当前文件，不能从按钮回看文件被覆盖前的版本。大目录被截断、路径过深或绑定未就绪时可能没有按钮，请手动指定相对路径。个人会话从 0.9.63 开始在恢复副本里保留最近 32 条含文件的回复，每条最多 6 个相对路径。更早已丢失的按钮不会自动补回。
 
-主会话发送 `预览文件：outputs/1UBQ.pdb`（换成工作区里的实际路径），点击「用 SD 预览」。悬停查看原子坐标，拖动旋转，单击在阅读器内放大，Esc 返回。若要占满窗口，使用 WorkSwarm 面板右上角「放大」。有 WebGL 时点击「Mol*」按需加载离线结构分析组件。选中序列栏的两个残基后，用 Measurements → Add → Distance 测量两个选择区域的包围球中心距离。无 WebGL 时自动使用兼容画布，无法显示丝带或使用 Mol*。可用 `python tests/check_reader.py ScienceDiscovery-0.9.109.zip /path/to/1UBQ.pdb` 在安装 Chromium 和 Python Playwright 的环境中复测兼容路径。
+主会话发送 `预览文件：outputs/1UBQ.pdb`（换成工作区里的实际路径），点击「用 SD 预览」。悬停查看原子坐标，拖动旋转，单击在阅读器内放大，Esc 返回。若要占满窗口，使用 WorkSwarm 面板右上角「放大」。有 WebGL 时点击「Mol*」按需加载离线结构分析组件。选中序列栏的两个残基后，用 Measurements → Add → Distance 测量两个选择区域的包围球中心距离。无 WebGL 时自动使用兼容画布，无法显示丝带或使用 Mol*。可用 `python tests/check_reader.py ScienceDiscovery-0.9.110.zip /path/to/1UBQ.pdb` 在安装 Chromium 和 Python Playwright 的环境中复测兼容路径。
 
 ## 计算实验、画布与恢复
 
@@ -103,7 +103,7 @@ WorkSwarm 0.2.11.beta1 停用插件或上传新版时可能清除旧会话的扩
 
 macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh`。请用同一系统账户，确认没有实验正在执行，并在两次运行脚本前都彻底退出 WorkSwarm。
 
-1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.109`，可能包含本机研究资料，请妥善保管。
+1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.110`，可能包含本机研究资料，请妥善保管。
 2. 打开 WorkSwarm，直接安装新版 ZIP，先别在原会话发消息。彻底退出 WorkSwarm。
 3. 运行 `bash sd-state.sh restore`，再重启 WorkSwarm，回到原会话查询实验状态。脚本只补回缺失的文件，已有同名记录会跳过，不合并或覆盖。
 
@@ -123,10 +123,10 @@ macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh
 python3 build.py
 ```
 
-生成的 `ScienceDiscovery-0.9.109.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
+生成的 `ScienceDiscovery-0.9.110.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
 
 ```text
-/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.109.zip"
+/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.110.zip"
 /extension query science.discovery.native
 ```
 
@@ -148,7 +148,7 @@ python3 build.py
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install mcp==1.30.0 fastapi==0.168.1 websockets==15.0.1
-.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.109.zip
+.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.110.zip
 ```
 
 完整测试还需 WorkSwarm 0.2.11.beta1 开发环境，确保当前 Python 可以导入该版本的 `jiuwenswarm`、`openjiuwen` 等依赖。测试使用模拟模型响应。项目程序运行需可用的隔离后端。
@@ -174,3 +174,13 @@ python -m unittest discover -s tests -p 'test_*.py'
 在「科研笔记 → 成果」选择项目实验，点「附源码复算 v…」。插件通过宿主读取本次实验的项目清单、基线和评估器。三份内容的 SHA-256 及已保存优选代码的摘要必须与实验记录一致。遇到缺失、越权或内容变化时停止导出。恢复原文件后重新点击即可。不会读取其他候选，也不会在导出时执行代码。
 
 下载的 .sdresearch 在会话研究包中附加 `research/experiment/`，包括 baseline.py、evaluate.py、candidate.py 和 run.json。run.json 记录测试分片、评分、源码摘要与实验标识。请审阅包内 README 并仅在隔离环境复算。项目脚本可能含敏感信息，分享前请检查。常规「导出研究包」仅导出已有记录，不附加项目基线和评估器。
+
+## 用 CSV 运行预测实验
+
+在 Evolve 主对话发送「实验清单：work/study/run.json」。把 CSV 和 Python 文件放在清单所在目录中。下例需要至少 141 行有效记录，UTF-8 CSV 首行列名唯一，目标列是有限数值。文件不超过 1,000,000 字节。
+
+```json
+{"mode":"dataset_metric","objective":"预测 mpg，降低平均绝对误差","baseline":"base.py","datasetPath":"cars.csv","targetColumn":"mpg","split":{"rolloutShards":4,"gateShards":8,"testShards":2,"shardRows":10,"seed":42},"metric":"mae","expansions":4,"candidates":["a.py","b.py","c.py","d.py"]}
+```
+
+基线和候选均实现 `train_and_predict(train_path, test_path)`，读取训练表和无目标列的测试表，按原顺序返回数值预测列表。引擎单独保留答案并计算分数。支持 mae、rmse、accuracy、r2。省略 candidates 时由会话模型生成程序，会发送任务、代码和评估反馈。首次确认后按需从 PyPI 安装锁定的二进制依赖到独立环境，要求兼容的 Python 和隔离执行环境。未通过自检时不会降级到直接执行。数据文件不随成果自动导出，请自行保留原始清单和文件供复算。

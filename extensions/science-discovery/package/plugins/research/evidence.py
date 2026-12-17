@@ -100,7 +100,7 @@ def project_action(v):
     job = v.get("judgment") or {}
     hashes = job.get("files") or {}
     name = job.get("sample")
-    if (v.get("cut") or v.get("file") != "candidate.py" or not job.get("test")
+    if (job.get("dataset") or v.get("cut") or v.get("file") != "candidate.py" or not job.get("test")
             or job.get("method") not in ("puct", "open")
             or not isinstance(name, str) or name not in hashes
             or not re.fullmatch("[0-9a-f]{32}", job.get("id", ""))
@@ -271,9 +271,9 @@ def archive(state, token, *, reproduce=None):
         createdAt=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.109",
+            version="0.9.110",
             plugin="science.discovery.native",
-            pluginVersion="0.9.109",
+            pluginVersion="0.9.110",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

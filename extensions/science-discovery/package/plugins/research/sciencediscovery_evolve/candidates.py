@@ -119,8 +119,17 @@ def run_candidate(
         candidate.write_text(code, encoding="utf-8")
         inner = [*inner_args, str(candidate), "--cpu-seconds", str(cpu_seconds_for(timeout)),
                  "--nproc-limit", str(nproc_limit)]
+        dataset = "--train" in inner and "--test" in inner
+        if dataset:
+            # Never mount the dataset directory or adjacent truth files.
+            import shutil
+            for index, name in ((0, "runner.py"), (inner.index("--train") + 1, "train.csv"),
+                                (inner.index("--test") + 1, "test.csv")):
+                shutil.copyfile(inner[index], scratch / name)
+                inner[index] = str(scratch / name)
         try:
-            command, env = sandbox_command(scratch, inner, capability=capability, timeout=timeout)
+            command, env = sandbox_command(scratch, inner, capability=capability,
+                                           timeout=timeout, dataset=dataset)
         except SandboxUnavailable:
             # Never swallowed into a candidate failure: "we could not confine
             # this" is a run-level fault, not a bad candidate.

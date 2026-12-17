@@ -1,4 +1,4 @@
-"""WorkSwarm project adapter for the packaged SD custom_script domain."""
+"""WorkSwarm project adapter for the SD custom_script and dataset_metric domains."""
 
 import asyncio, json, math, re, tempfile, threading, uuid
 from pathlib import Path, PurePosixPath
@@ -180,15 +180,16 @@ async def read_file(ops, name, limit):
 def parse_manifest(src):
     try:
         m = json.loads(src)
-        if (
-            not isinstance(m, dict)
-            or set(m)
-            - set(
-                "objective baseline evaluator candidates metric direction range expansions workers mode".split()
-            )
-            or m.get("mode", "custom_script") != "custom_script"
-        ):
+        if not isinstance(m, dict):
             raise ValueError
+        dataset = m.get("mode") == "dataset_metric"
+        fields = "objective baseline candidates metric direction expansions workers mode "
+        fields += "datasetPath targetColumn split normalize" if dataset else "evaluator range"
+        if set(m) - set(fields.split()) or m.get("mode", "custom_script") not in ("custom_script", "dataset_metric"):
+            raise ValueError
+        if dataset:
+            from . import datasets
+            datasets.settings(m)
         metric = m.get("metric", "quality")
         direction = m.get("direction", "maximize")
         choices = m.get("candidates", [])
@@ -210,12 +211,15 @@ def parse_manifest(src):
             or lo >= hi
         ):
             raise ValueError
-        names = [path(n, ".py") for n in [m["baseline"], m["evaluator"], *choices]]
+        aux = path(m["datasetPath"], ".csv") if dataset else path(m["evaluator"], ".py")
+        names = [path(m["baseline"], ".py"), aux, *(path(n, ".py") for n in choices)]
         if len(set(names)) != len(names):
             raise ValueError
+    except ExperimentError:
+        raise
     except (ValueError, TypeError, KeyError, OverflowError):
         raise ExperimentError(
-            "清单无效。请提供 objective、baseline、evaluator，候选数应等于预算（1–40），指标范围必须递增。"
+            "清单无效。请提供 objective、baseline、evaluator（数据集模式改用 datasetPath、targetColumn、metric 和 split），候选数应等于预算（1–40），指标范围必须递增。"
         ) from None
     workers = parallelism(rounds, m.get("workers", 1))
     return m, names, rounds, workers
@@ -226,7 +230,7 @@ async def load(ops, name):
     m, names, rounds, workers = parse_manifest(src)
     data = [
         await read_file(
-            ops, str(PurePosixPath(name).parent / f), 64000 if i == 1 else 12000
+            ops, str(PurePosixPath(name).parent / f), (1_000_000 if f.endswith(".csv") else 64000) if i == 1 else 12000
         )
         for i, f in enumerate(names)
     ]
@@ -241,6 +245,11 @@ async def load(ops, name):
         files=names,
         hashes=[lab.digest(x) for x in [src, *data]],
     )
+    if m.get("mode") == "dataset_metric":
+        from . import datasets
+        info = datasets.settings(m)
+        _, rows, _, _ = datasets.table(data[1], info)
+        meta["dataset"] = dict(info, rows=len(rows))
     return meta, data
 
 
@@ -249,7 +258,7 @@ async def frozen(ops, d):
         from . import design
         return design.frozen(d)
     meta, data = await load(ops, d["input"])
-    if d["hashes"] != meta["hashes"]:
+    if d["hashes"] != meta["hashes"] or d.get("dataset") != meta.get("dataset"):
         raise ExperimentError("实验文件已变化，请重新发送实验清单并确认。")
     return data
 
@@ -288,6 +297,10 @@ def card(d, script):
             )
         ],
     )
+    if d.get("dataset"):
+        from . import datasets
+        c["criteria"][0].update(measure=datasets.criterion(d, script),
+                                normalize=dict(kind=d["dataset"]["normalize"]))
     c["hash"] = "sha256:" + lab.digest(json.dumps(c, sort_keys=True))
     return c
 
@@ -312,6 +325,9 @@ def measure(d, code, script, slots, stop=None):
 
     if stop and stop():
         raise InterruptedError
+    if d.get("dataset"):
+        from . import datasets
+        return datasets.measure(d, code, script, slots, stop)
     try:
         response = _run_evaluator(
             code,
@@ -338,6 +354,9 @@ def measure(d, code, script, slots, stop=None):
 def probe(d, data):
     baseline, script = data[:2]
     gate = range(4, 8)
+    if d.get("dataset"):
+        from . import datasets
+        gate = datasets.indices(d["dataset"]["split"], "gate")
     try:
         a = measure(d, baseline, script, gate)
         b = measure(d, baseline, script, gate)
@@ -356,7 +375,13 @@ def describe(d):
     metric = d["metric"] + (
         " 越低越好" if d["direction"] == "minimize" else " 越高越好"
     )
+    info = d.get("dataset")
+    if info:
+        metric = f"{info['rows']} 行 · 预测 {info['targetColumn']} · {metric}"
     if d["step"] == 1:
+        if info:
+            return (f"{metric}。{d['files'][0]} · {d['files'][1]}。请核对代码。首次确认会自动安装独立计算依赖，"
+                    "可能需要几分钟。随后隔离复评两次基线，并验证无效候选。")
         if d.get("draft"):
             label = f"节点 {d['link']['number']} · " if d.get("link") else ""
             if d.get("baselineSource"):
@@ -373,6 +398,11 @@ def describe(d):
             + "。请先核对代码。确认后在隔离环境运行基线和无效候选。"
         )
     if d["step"] == 2:
+        if info:
+            part = info["split"]
+            return (f"{d['probe']['backend']} · 两次基线 {metric}，实测 {d['probe']['value']:.6g}。无效候选已拒绝。"
+                    f"探索 {part['rolloutShards']} 片 · 复评 {part['gateShards']} 片 · 留出 {part['testShards']} 片，"
+                    f"每片 {part['shardRows']} 行。")
         return f"{d['probe']['backend']} · 两次基线复评 {metric}，实测 {d['probe']['value']:.6g}。无效候选已拒绝。探索、复评、测试各分配 4、4、2 个分片，具体划分由评估器实现。"
     limits = budget(d)
     return (
@@ -441,7 +471,7 @@ def run(d, data, generate, publish, cancel):
         options={"mode": mode, "probed_script": True, "rotate_rollouts": workers > 4},
         workers=workers,
         sandbox=capability(),
-        script=script,
+        script="" if d.get("dataset") else script,
         candidate_timeout_seconds=8,
     )
     from .sciencediscovery_evolve.cancellation import StopGate, BUDGET
@@ -478,6 +508,10 @@ def run(d, data, generate, publish, cancel):
                 "直接返回完整、简洁的 Python 代码块，保留接口，不附推导或方案比较。"
                 "不得改变评估器、访问外部资源或读写文件。"
             )
+            if d.get("dataset"):
+                instruction = ("SD_PROGRAM 只返回完整 Python 代码块。实现 train_and_predict(train_path, test_path)，"
+                               "只读这两份 CSV，以训练集的 " + d["dataset"]["targetColumn"] +
+                               " 为目标。测试表不含目标列，按行返回等长的有限数值预测列表。禁止联网和访问其他文件。")
             if d.get("concise_retry"):
                 instruction += (
                     "上次输出被截断。本轮仅对父候选作一个小改动，保留全部必要接口。"
@@ -504,6 +538,14 @@ def run(d, data, generate, publish, cancel):
     failure = None
     with tempfile.TemporaryDirectory(prefix="sd-run-") as tmp:
         store = CandidateStore(Path(tmp))
+        test_slots = [8, 9]
+        if d.get("dataset"):
+            from dataclasses import replace
+            from . import datasets
+            root = Path(tmp) / "dataset"
+            datasets.stage(root, d, script)
+            spec = replace(spec, dataset_dir=str(root))
+            test_slots = datasets.indices(d["dataset"]["split"], "test")
 
         def emit(e):
             nonlocal failure
@@ -563,7 +605,7 @@ def run(d, data, generate, publish, cancel):
         raise ExperimentError("没有可用的搜索结果，请检查候选接口、依赖和评估器。")
     for n in dict.fromkeys([0, chosen]):
         try:
-            nodes[n]["test"] = measure(d, nodes[n]["text"], script, [8, 9], cancel.is_set)
+            nodes[n]["test"] = measure(d, nodes[n]["text"], script, test_slots, cancel.is_set)
         except ExperimentError as exc:
             stage = "基线" if not n else f"优选 #{n}"
             raise ExperimentError(f"{stage} 独立测试失败。{exc}") from None
@@ -586,8 +628,13 @@ def run(d, data, generate, publish, cancel):
         files=dict(zip([d["input"], *d["files"]], d["hashes"])),
         link=d.get("link"),
         rubric=describe_metric(d),
+        **({"dataset": d["dataset"]} if d.get("dataset") else {}),
     )
 
 
 def describe_metric(d):
+    if d.get("dataset"):
+        info = d["dataset"]
+        return (f"{d['metric']} · {d['direction']} · 预测 {info['targetColumn']} · "
+                f"{info['rows']} 行 · 种子 {info['split']['seed']}")
     return d["metric"] + " · " + d["direction"] + " · " + str(d["bounds"])

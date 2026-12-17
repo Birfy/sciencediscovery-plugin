@@ -100,7 +100,7 @@ def source(d):
 def reusable(state):
     d = state.get("design") or {}
     return (state.get("mode") == "evolve" and d.get("kind") == "program"
-            and d.get("status") == "done" and d.get("ix") == state.get("active")
+            and not d.get("dataset") and d.get("status") == "done" and d.get("ix") == state.get("active")
             and d.get("version") is not None and bool(d.get("job")))
 
 
@@ -133,6 +133,8 @@ async def from_winner(ops, state):
 def _fork(state, old, version, node, evaluator, *, selected):
     from . import experiment
 
+    if old.get("dataset"):
+        raise programs.ExperimentError("请将候选另存为基线并重新提交数据集清单。")
     draft = validate(dict(
         contract=(old.get("draft") or {}).get("contract") or old["objective"][-1200:],
         baseline=node["text"], evaluator=evaluator, metric=old["metric"],
@@ -168,7 +170,7 @@ def history(state):
     for job in reversed(state.get("experiments", [])):
         v = versions.get(job.get("version"))
         record = (v or {}).get("judgment") or {}
-        if (job.get("id") and job.get("method") in ("puct", "open")
+        if (not job.get("dataset") and job.get("id") and job.get("method") in ("puct", "open")
                 and job.get("files") and job.get("test") and job.get("nodes")
                 and record.get("id") == job["id"] and record.get("sample")
                 and job.get("objective") and job.get("metric") and job.get("scorecard")

@@ -363,13 +363,13 @@ class CheckFailed(ValueError):
 
 
 @asynccontextmanager
-async def fresh_research():
+async def fresh_research(*, executable=None):
     """Only used after verifying WorkSwarm has enabled our exact script."""
     from mcp import ClientSession, StdioServerParameters
     from mcp.client.stdio import stdio_client
 
     params = StdioServerParameters(
-        command=python_command(),
+        command=executable or python_command(),
         args=["-I", str(PACKAGE / "runtime_server.py")],
         env={},
     )

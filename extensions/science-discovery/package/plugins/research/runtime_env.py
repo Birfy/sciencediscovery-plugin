@@ -12,8 +12,11 @@ HERE = Path(__file__).resolve().parent.parent / "research"
 LOCK = HERE / "runtime-requirements.txt"
 
 
-def directory(root, host):
-    key = hashlib.sha256(os.fsencode(host) + LOCK.read_bytes()).hexdigest()[:16]
+DATA_LOCK = HERE / "dataset-requirements.txt"
+
+
+def directory(root, host, dataset=False):
+    key = hashlib.sha256(os.fsencode(host) + LOCK.read_bytes() + (DATA_LOCK.read_bytes() if dataset else b"")).hexdigest()[:16]
     return root / "venvs" / (sys.implementation.cache_tag + "-" + key)
 
 
@@ -88,22 +91,24 @@ def run(cmd, limit=30):
     )
 
 
-def works(exe):
+def works(exe, dataset=False):
     return Path(exe).is_file() and run(
-        [str(exe), "-I", str(HERE / "runtime_env.py"), "probe"]
+        [str(exe), "-I", str(HERE / "runtime_env.py"), "dataset" if dataset else "probe"]
     )
 
 
-def prepare(root, host=sys.executable):
-    env = directory(root, host)
+def prepare(root, host=sys.executable, *, dataset=False):
+    env = directory(root, host, dataset)
+    def verified(exe):
+        return works(exe, dataset=True) if dataset else works(exe)
     exe = interpreter(env)
     marker = env / ".verified"
     with install_lock(root):
         if env.is_symlink() or env.parent.is_symlink() or marker.is_symlink():
             raise RuntimeError("unsafe_directory")
-        if marker.is_file() and works(exe):
+        if marker.is_file() and verified(exe):
             return "private"
-        if not marker.exists() and works(host):
+        if not dataset and not marker.exists() and works(host):
             return "host"
         marker.unlink(missing_ok=True)
         # A partial previous install can be repaired in the same private prefix.
@@ -134,11 +139,12 @@ def prepare(root, host=sys.executable):
                 "15",
                 "-r",
                 str(LOCK),
+                *(["-r", str(DATA_LOCK)] if dataset else []),
             ],
             180,
         ):
             raise RuntimeError("wheels")
-        if not works(exe):
+        if not verified(exe):
             raise RuntimeError("probe")
         marker.write_text(str(int(time.time())), encoding="ascii")
         return "private"
@@ -146,3 +152,5 @@ def prepare(root, host=sys.executable):
 
 if __name__ == "__main__":
     verify()
+    if sys.argv[1:] == ["dataset"]:
+        import numpy, pandas, scipy, sklearn  # noqa: F401

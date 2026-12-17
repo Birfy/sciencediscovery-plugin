@@ -70,7 +70,7 @@ def summary(d):
             and (not d.get("input") or d.get("sample_error"))
             and d.get("status") == "design"
         ),
-        evidence={"codec": "字节测量", "program": "项目评估器", "text": "模型盲评"}.get(
+        evidence={"codec": "字节测量", "program": "数据集留出测试" if d.get("dataset") else "项目评估器", "text": "模型盲评"}.get(
             d.get("kind")
         )
         if d.get("status") == "done"
@@ -119,6 +119,8 @@ def summary(d):
             winner=job["test"][1],
         )
         result["files"] = job.get("files")
+        if job.get("dataset"):
+            result["dataset"] = job["dataset"]
         if "attempts" in job:
             result["attempts"] = job["attempts"]
             result["unscored"] = max(0, job["attempts"] - (len(job["nodes"]) - 1))
