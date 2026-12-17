@@ -40,6 +40,18 @@ def parallelism(rounds, workers):
     return workers
 
 
+def worker_hint(rounds, current):
+    if current > 1:
+        return "每批同步执行。发送「并行 1」可改为串行。"
+    for workers in range(2, MAX_WORKERS + 1):
+        try:
+            parallelism(rounds, workers)
+        except ExperimentError:
+            continue
+        return f"发送「并行 {workers}」可改为并行。"
+    return ""
+
+
 def budget(d):
     extended = (d.get("kind") == "program" and not d.get("local")
                 and d.get("extended") is True)
@@ -461,8 +473,7 @@ def describe(d):
     limits = budget(d)
     return (
         f"{d['algorithm']} · 最多 {d['rounds']} 次扩展 · {d.get('workers', 1)} 个工作器。"
-        + ("每批同步执行。可在主对话发送「并行 2」调整。" if d.get("workers", 1) > 1
-           else "可在主对话发送「并行 2」调整。")
+        + worker_hint(d["rounds"], d.get("workers", 1))
         + (
             "使用项目候选，不调用额外模型。"
             if d["local"]

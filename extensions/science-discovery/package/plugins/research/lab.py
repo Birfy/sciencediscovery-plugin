@@ -387,3 +387,15 @@ def restore(state, version_id):
     state.pop("version", None)
     state["detail"] = "trace"
     return True
+
+
+def experiment_goal(design):
+    """Remove the linked tree context from a display title, never the prompt."""
+    goal = design["objective"]
+    hypothesis = (design.get("link") or {}).get("hypothesis")
+    if hypothesis:
+        for delimiter in (" · ", "\n"):
+            prefix = hypothesis + delimiter
+            if goal.startswith(prefix) and goal[len(prefix):].strip():
+                return goal[len(prefix):].strip()
+    return goal

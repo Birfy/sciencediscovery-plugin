@@ -497,6 +497,24 @@ def metrics(*pairs):
     )
 
 
+def experiment_heading(d):
+    """Separate the task from the hypothesis already included in model context."""
+    def clip(value, size):
+        return value if len(value) <= size else value[:size].rstrip() + "…"
+
+    goal = d["objective"]
+    link = d.get("link") or {}
+    hypothesis = link.get("hypothesis")
+    if not hypothesis or not link.get("number"):
+        return text(clip(goal, 110))
+    goal = lab.experiment_goal(d)
+    return column(
+        text(clip(goal, 180), strong=True),
+        row(tag(f"研究树 · 节点 {link['number']}"), muted(clip(hypothesis, 58)), wrap=True),
+        gap="sm",
+    )
+
+
 def comparison(d, job):
     """Report only the measured holdout pair, never the search rewards."""
     if d["status"] != "done":
@@ -1374,8 +1392,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 section("实验进展", tag("草案已保留", "default")),
                 card(column(
                     section(experiment.TITLES[d["step"]], muted(f"步骤 {d['step']} / 4")),
-                    text(d["objective"] if len(d["objective"]) <= 110 else
-                         d["objective"][:110].rstrip() + "…"),
+                    experiment_heading(d),
                     muted("搜索未启动。在主对话选择 Evolve 可继续核对。"),
                     gap="sm",
                 )),
@@ -1394,8 +1411,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             blocks = [
                 section("实验进展", row(tag(experiment.algorithm(d), "default"),
                                     tag("已中断" if interrupted else experiment.STATUS[status], color))),
-                text(d["objective"] if len(d["objective"]) <= 110 else
-                     d["objective"][:110].rstrip() + "…"),
+                experiment_heading(d),
             ]
             if job.get("stop") == "budget_exhausted":
                 blocks.append(row(tag("预算不足", "warning"),
@@ -2062,11 +2078,11 @@ def chat_card(s, *, compact=False):
                 ], text("检索", size="small")))
             links.append(action("结束研究", "it_finish_" + token, type="text"))
         if r and not live:
-            links.append(action("节点实验", "it_experiment", type="text"))
+            links.append(action("收起说明" if s.get("experiment_help") else "如何验证节点", "it_experiment", type="text"))
             if s.get("experiment_help"):
                 cards.append(
                     muted(
-                        f"主对话发送「自动验证节点 {b.get('focus', 0) + 1}」生成可复核的计算实验，或「验证节点 {b.get('focus', 0) + 1}：experiment.json」使用项目清单。"
+                        f"在主对话发送「自动验证节点 {b.get('focus', 0) + 1}」生成草案。已有清单可发送「验证节点 {b.get('focus', 0) + 1}：work/run.json」。确认预算后才开始搜索。"
                     )
                 )
             if compact and not job and not s.get("chat_target"):

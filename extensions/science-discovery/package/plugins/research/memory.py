@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 from .sciencediscovery_memory_graph.local_graph import Graph
-from .lab import digest
+from .lab import digest, experiment_goal
 
 
 def snapshot(state):
@@ -13,6 +13,9 @@ def snapshot(state):
     if d.get("step") and d.get("objective") and d.get("status") != "done":
         data["design"] = {k: d[k] for k in ("id", "ix", "status", "algorithm", "objective")
                           if k in d}
+        anchor = d.get("link") or {}
+        if anchor.get("tree") and anchor.get("node"):
+            data["design"].update(objective=experiment_goal(d), tree=anchor["tree"], node=anchor["node"])
     return data
 
 
@@ -204,8 +207,13 @@ def project(state):
     owner = nodes.get("b" + str(d.get("ix", 0)))
     if owner and d.get("objective") and d.get("id") and d.get("status") in labels:
         method = "OpenEvolve" if d.get("algorithm") == "openevolve" else "PUCT"
-        link(owner, add("draft-" + d["id"], "实验", d["objective"][:240],
-                        method + " · " + labels[d["status"]]), "实验设计")
+        draft = add("draft-" + d["id"], "实验", d["objective"][:240],
+                    method + " · " + labels[d["status"]])
+        link(owner, draft, "实验设计")
+        if d.get("tree") and d.get("node"):
+            source = nodes.get(f"h{d['tree']}-{d['node']}")
+            if source:
+                link(source, draft, "关联实验")
     return dict(
         nodes=[n.props for n in nodes.values()],
         edges=[

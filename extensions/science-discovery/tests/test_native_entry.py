@@ -8,6 +8,45 @@ class NativeEntry(unittest.TestCase):
     def setUp(self):
         self.state = ui.unpack(SimpleNamespace(exists=False))
 
+    def test_linked_board_surfaces_manifest_goal_before_long_hypothesis(self):
+        hypothesis = "非常长的假设" * 100
+        for sep in (" · ", "\n"):
+            d = dict(objective=hypothesis + sep + "测量分组误差",
+                     link=dict(number=9, hypothesis=hypothesis))
+            heading = str(ui.experiment_heading(d))
+            self.assertIn("研究树 · 节点 9", heading)
+            self.assertLess(heading.index("测量分组误差"), heading.index("非常长"))
+            self.assertNotIn(hypothesis, heading)
+            self.assertEqual(d["objective"], hypothesis + sep + "测量分组误差")
+        self.assertIn("普通实验", str(ui.experiment_heading(dict(objective="普通实验"))))
+
+    def test_only_propose_workable_parallelism(self):
+        from package.plugins.research import programs
+        for rounds in range(1, 41):
+            hint = programs.worker_hint(rounds, 1)
+            if hint:
+                workers = int(hint.split("并行 ")[1].split("」")[0])
+                self.assertEqual(programs.parallelism(rounds, workers), workers)
+        self.assertFalse(programs.worker_hint(4, 1))
+        self.assertIn("并行 2", programs.worker_hint(8, 1))
+        self.assertIn("并行 1", programs.worker_hint(8, 2))
+
+    def test_graph_links_an_experiment_only_to_its_actual_node(self):
+        self.state["branches"][0]["research"] = dict(id="tree", nodes=[
+            dict(id="8", hypothesis="Long context", kind="candidate")])
+        anchor = dict(tree="tree", node="8", hypothesis="Long context")
+        self.state["design"] = dict(step=3, status="design", id="d", ix=0,
+            link=anchor, objective="Long context · Measure error", draft="not for display")
+        data = memory.snapshot(self.state)
+        self.assertNotIn("not for display", str(data))
+        self.assertEqual(data["design"]["objective"], "Measure error")
+        link = ["htree-8", "draft-d", "关联实验"]
+        self.assertIn(link, memory.project(data)["edges"])
+        anchor["tree"] = "other"
+        self.assertNotIn(link, memory.project(memory.snapshot(self.state))["edges"])
+        self.state["design"]["status"] = "done"
+        self.assertNotIn("draft-d", str(memory.project(memory.snapshot(self.state))))
+
     def test_idle_slot_stays_empty_even_for_a_legacy_picker(self):
         for picker in (None, "choose", "phases", "carry"):
             self.state["picker"] = picker

@@ -1,3 +1,25 @@
+# ScienceDiscovery 0.9.135 研究树节点实验与独立复算
+
+安装包 SHA-256 为 `1f6d736cd69972801ab571bd10d95959da4889ea63d42cc2227f4aad37fc02f9`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 实际操作
+
+- 延用 134 的留出集研究。研究树第 9 个节点（内部 ID 8）讨论分组验证。研究树的模型评分为 7.925，单独记录。点「如何验证节点」查看当前节点的两条命令，点「收起说明」关闭。帮助按钮只在显示树操作栏时可用，另一个会话验证见 help 和 closedHelp。输入「节点 9」可切回对应节点，见 returnNode。
+- 第一次在 134 主对话发送「验证节点 9：work/split135/run.json」，使用 proof/experiment。逐步核对基线、评估方法、预算，确认启动。PUCT 对两个模型候选计分，第 3 个回复被截断。没有新增成果，没有把截断回复送入评分。见 entry、design、probe、budget、progress、cut 与 interrupted.json。
+- 在扩展管理上传 135，核对 240 个文件，仅允许宿主设置两个成员的启用状态。旧实验仍显示两项计分。见 install 和 upgrade。本次改为只优化六个特征距离权重，固定数据、分组、归一化和基线。输入代码接口和评估器均已更换，属于新实验。
+- 将 proof/weights 目录放入当前会话 work，发送「验证节点 9：work/weights/run.json」。看板先显示清单目标，再显示假设，4 次扩展不再提示无效的「并行 2」。核对评估器后点「确认，继续」，bwrap 两次基线复评一致，拒绝坏程序。再点「确认，继续」，核对模型、预算并点「确认并启动」。保持图谱打开。实验中 25 个节点、33 条关系，点实验能看到「关联实验」。完成后自动更新为 31 个节点、43 条关系，保存 v3。见 weights、puct 系列、draftGraph、link 和 autoResult。
+- 同一会话再次发送相同命令，再发送「OpenEvolve」。按相同顺序批准，生成 v4。打开搜索回放和成果溯源，回研究树查看节点 9 两条实测，图谱为 37 个节点、55 条关系。见 open 系列、replay、trace、back、postGraph 和 postVersion。首次点图谱 v4 时面板关闭，重开后可定位「实测」，尚未稳定复现。
+
+## 真实结果
+
+通过 sdresearch 0.9.135 执行，两次各向 deepseek-flash 发出 4 个生成请求。每次都只得到两组不同权重。PUCT 复评最好的新权重 MAE 为 2.43975，OpenEvolve 为 2.66149，均高于基线 2.40559，两个引擎都保留基线，测试分片 MAE 均为 2.88228。未取得改进。调用数与独立方案数不同。原回复截断的问题仍可能出现，135 不会自动改写用户的实验。
+
+从公开 UCI Auto MPG 的 398 行记录按年份、产地组成 39 组，分配到十折。每次使用其余九折训练。引擎在十折中使用 4 折探索、4 折复评、2 折测试。测试分片没有参与择优，但各折的训练行会重叠。另用等折大小的随机划分比较同一基线，十折整组留出 MAE 2.63719，随机留出 2.46256。该差异仅代表这一数据集和划分，无法证明普遍偏差或聚类强度与误差的关系。对全部候选的额外复算为事后分析。
+
+解压后用 Python 3.12 运行 `python proof/check.py puct open`。脚本只读取字面量权重，独立计算最近邻及误差，不执行模型源码。验证原始 CSV、分片、程序哈希、实际调用记录、节点、v3 与 v4。数据来源及许可见 proof/source.md。可用 `sha256sum -c SHA256SUMS` 检查验收包内容。
+
+316 项回归测试和归档、回放检查通过。热升级后宿主直连仍为 130，实际实验由插件选择匹配的 135 服务。历史列表与搜索回放仍可能截断长假设，主对话切换节点后有时只显示「看板」。本轮未做 macOS、原版桌面同题运行或全新账户验证。
+
 # ScienceDiscovery 0.9.134 研究树恢复与材料溯源
 
 安装包 SHA-256 为 `a35607976e531d2fb73181b34b29d9dcfb073c7eecfc2ce24c67e7f4c18e44a7`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
