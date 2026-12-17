@@ -15,7 +15,7 @@ class Conversation(unittest.IsolatedAsyncioTestCase):
         for query in ("接着说", "继续说！", "继续研究", "确认并启动", "解释下评估方法"):
             self.assertIsNone(ui.pending_reply(dict(mode="evolve", design=d), query))
         self.assertIsNone(ui.pending_reply(dict(mode="off", design=d), "继续"))
-        self.assertIn("确认，继续", hint())
+        self.assertIn("核对预算", hint())
         self.assertNotIn("确认并启动", hint())
         d["step"] = 3
         self.assertIn("确认并启动", hint())

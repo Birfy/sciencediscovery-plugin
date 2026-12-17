@@ -2285,17 +2285,19 @@ def checkpoint_label(d):
     step = d["step"]
     return (
         "重新验证" if step == 1 and (d.get("dataset") or d.get("testGate")) and d.get("error")
-        else "确认，继续" if step != 3 else "确认并启动"
+        else "核对预算" if step == 2
+        else "确认并启动" if step == 3 else "确认，继续"
     )
 
 
 def confirm_experiment(d):
-    # Bind opening the notebook to the explicit launch gesture. A re-render
-    # or a model reply must not navigate the user's workspace.
+    # WorkSwarm opens panels after the click handler returns. The launch
+    # handler owns the entire run. Open on budget review so the notebook
+    # can show live measurements and never steal focus at completion.
     return action(
         checkpoint_label(d), "ed_yes_" + checkpoint_token(d),
         color="blue", variant="solid",
-        **({"openPanel": "notebook"} if d["step"] == 3 else {}),
+        **({"openPanel": "notebook"} if d["step"] == 2 else {}),
     )
 
 
@@ -2390,7 +2392,10 @@ def checkpoint(d):
             )
     elif d["status"] == "running":
         actions.append(action("停止实验", "ed_stop_" + token))
-    actions.append(action("进展看板", "ed_board", type="link", openPanel="notebook"))
+    if step == 2 and d["status"] == "design":
+        blocks.append(muted("下一步打开右侧看板，核对预算后仍需在主对话确认启动。"))
+    else:
+        actions.append(action("进展看板", "ed_board", type="link", openPanel="notebook"))
     blocks.append(row(*actions, wrap=True, gap="sm"))
     return Node("Card", {"size": "small"}, (column(*blocks, gap="sm"),))
 
@@ -4084,8 +4089,9 @@ class Research:
                     await self.validate_dataset(ops, state, snapshot)
                     return receipt
                 else:
+                    reviewing = d["step"] == 2
                     await experiment.forward(d, ops)
-                    if d.get("launch"):
+                    if reviewing:
                         state.update(page="evolve")
                         state.pop("picker", None)
                 d.pop("launch", None)

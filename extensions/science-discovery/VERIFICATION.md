@@ -1,3 +1,34 @@
+# ScienceDiscovery 0.9.150 长实验看板与科研入口
+
+安装包 SHA-256 为 `3e1777ce210f09e8381b56b958978fdff86a66b8e03fdc11c6b53513e0bcb40b`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 输入框和任务入口
+
+[原版 Composer 菜单](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/views/Composer.tsx#L628-L664) 提供「程序演进实验」和「研究思路树」。旧插件增加的「阶段」「接续」都已从普通会话移除。beta1 的原生输入框可选择 /idea-tree-team 和 /evolve-design 技能，无法通过公开扩展插槽在内部工具栏添加相同按钮。
+
+在桌面新会话发送「查看研究进度」，点「详情面板 → ＋ → 科研笔记」，看到两份已保存的研究。点返回后在首页打开「更多任务」，从五项中选文献调研，输入框提示如何开始检索。点退出后恢复普通会话。此次只核对入口，无新增检索。另点「已保存的研究」确认能返回同一份清单。恢复研究只载入记录，实验需单独启动。见验收包 entry 系列和 home.png、more.png、saved.png。
+
+## 复现与修改
+
+0.9.149 在启动处理器中请求打开面板。长实验实测点击后 4.05 秒仍无看板，点「查看进展」后 5.89 秒可见。该轮登记会话时因模型服务未在线出现 APIConnectionError，项目候选实验最终成功。旧版截图、计时和导出在 proof/before 与 proof/early.json。不能用短任务结束时看到面板证明长任务能实时自动展开。
+
+通过桌面覆盖安装 0.9.150，核对安装的 240 个文件，宿主对两个清单写入启用状态。宿主直连仍报告 0.9.143，插件自检并调用匹配版本的独立 sdresearch MCP 连接。实验记录中预检和执行均为 0.9.150。未重做全新安装。
+
+每个引擎用一个新会话，先发「查看研究进度」分配工作区，未恢复旧记录。把 proof/auto 内文件放入会话 work 目录。在主对话分别发送 `Evolve：--algorithm puct work/run.json` 或 `Evolve：--algorithm openevolve work/run.json`。确认评估方法后两次基线一致，无效候选被拒绝。在第 2 步点「核对预算」打开右侧看板。此时两份导出均为第 3 步 design，无搜索作业和成果版本。最后点「确认并启动」才搜索，完成时不再请求切换页签。
+
+| 实测 | 首次采样看到看板 | 首次看到复评 MAE | 首次看到完成 | 页签 |
+| --- | --- | --- | --- | --- |
+| PUCT | 1.25 秒 | 12.78 秒 | 47.15 秒 | 14.22 秒已切到任务，直到完成后仍停留在任务，主动点查看结果才返回历史实验 |
+| OpenEvolve | 1.33 秒 | 12.79 秒 | 44.89 秒 | 一直停留在看板，自动出现实测值和历史实验 |
+
+时间从最后一次点击起算，来自界面轮询，不代表准确的计算耗时。proof/*log.jsonl 的 view、task、live、done、fail、history、raw 依次记录实验进展、任务进度、查看进展、查看结果、查看原因、历史实验和复评 MAE 的可见文本。
+
+## 真实数据与复算
+
+[UCI Auto MPG](https://doi.org/10.24432/C5859H)，R. Quinlan，1993，CC BY 4.0。列选取、原始校验值和许可见 proof/source.md。运行[原版 planSplit](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/api/src/evolution/dataset.ts) 产生 seed 42 分片，398 行分成训练 258、探索 40、复评 80、留出 20。两个引擎在 bwrap 中各运行六个项目提供的单变量回归程序，未请求模型生成候选。按复评误差选择车重模型 #4，复评 MAE 从 7.87779 降到 3.45181 mpg，留出 MAE 从 6.08116 降到 2.96100 mpg。两引擎均发布 v1。留出集已在之前测试中使用过，仅用于回归验证。排量模型事后复算留出误差更低，不据此重选。
+
+解压验收包，运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`（Python 3.11+）。脚本用标准库重算三个实验的候选、分数、留出误差和成果摘要，核对启动前后记录与界面采样。333 项自动化测试通过，归档和回放检查另附。未在本轮重测模型生成、原版 Desktop 同题全流程或 macOS，不能据此认定全面对齐。
+
 # ScienceDiscovery 0.9.149 首装、专家状态与 Evolve 看板
 
 安装包 SHA-256 为 `46421045494e1cd84d35eca5f9499504beaf7efcdf2f373d7db2c637c4e0af44`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
