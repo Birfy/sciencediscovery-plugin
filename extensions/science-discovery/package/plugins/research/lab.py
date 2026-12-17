@@ -173,7 +173,31 @@ def workflow(state):
     return ""
 
 
-def save(state, turn, answer, model=None, trace=None, source=None, collect=True):
+def literature_snapshot(searches):
+    """Freeze this turn's retrieved metadata separately from user-selected citations."""
+    from copy import deepcopy
+
+    rows, logs, indices = [], [], {}
+    for search in searches:
+        included = []
+        for row in search["rows"]:
+            doi = (row.get("doi") or "").strip().casefold()
+            ident = row.get("identifier")
+            key = doi or (row.get("source") or search["source"], ident)
+            if (not doi and not ident) or key not in indices:
+                rows.append({k: v for k, v in row.items() if k != "abstract"})
+                indices[key] = len(rows)
+            included.append(indices[key])
+        logs.append(dict({k:v for k,v in search.items() if k != "rows"},
+                         returned=len(search["rows"]), included=included))
+    if len(logs) == 1:
+        result = dict({k:v for k,v in logs[0].items() if k not in ("returned","included")}, rows=rows)
+    else:
+        result = dict(source="multiple", query=logs[0]["query"], searches=logs, rows=rows)
+    return deepcopy(result)
+
+
+def save(state, turn, answer, model=None, trace=None, source=None, collect=True, lookups=None):
     if not answer.strip():
         return
     versions = state.setdefault("versions", [])
@@ -199,14 +223,10 @@ def save(state, turn, answer, model=None, trace=None, source=None, collect=True)
         sources=list(branch["notes"]),
         mcp=state.get("mcp"),
     )
-    if state["mode"] == "literature" and branch.get("papers"):
-        papers = branch["papers"]
-        record["literature"] = {
-            **papers,
-            "rows": [
-                {k: v for k, v in x.items() if k != "abstract"} for x in papers["rows"]
-            ],
-        }
+    if lookups is None and state["mode"] == "literature" and branch.get("papers"):
+        lookups = [branch["papers"]]
+    if lookups:
+        record["literature"] = literature_snapshot(lookups)
     from .conversation import accepted
 
     record["citations"] = accepted(state)

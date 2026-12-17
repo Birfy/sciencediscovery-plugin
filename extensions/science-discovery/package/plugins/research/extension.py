@@ -568,6 +568,10 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     if data.get("failed")
                     else []
                 ),
+                *([muted(data["provider"])] if data.get("provider") else []),
+                *([muted(data["at"])] if data.get("at") else []),
+                *([muted("查文献 host：公开关键词或编号")]
+                  if state.get("mcp") and state["mcp"] in setup_sd.paper_providers(setup_sd.report()) else []),
                 muted("查文献：urban heat island　·　五库联合检索"),
                 muted(
                     "可指定来源，例如「查文献 arxiv：urban heat island」。仅发送公开检索词。"
@@ -1603,6 +1607,10 @@ def literature_trace(snapshot):
         if "included" in search:
             prefix = label.get(search["source"], search["source"]) + " · "
         yield text(prefix + search["query"])
+        if search.get("provider"):
+            yield muted(search["provider"])
+        if search.get("error"):
+            yield text(search["error"], type="danger")
         if search.get("at"):
             yield muted(search["at"])
         if search.get("failed"):
@@ -1610,7 +1618,8 @@ def literature_trace(snapshot):
         if "included" in search:
             refs = "、".join(map(str, search["included"])) or "无"
             yield muted(f"返回 {search['returned']} 条 · 传入编号 {refs}")
-    yield muted("以下为检索结果，未核对全文。")
+    if snapshot["rows"]:
+        yield muted("以下为检索结果，未核对全文。")
     for i, item in enumerate(snapshot["rows"], 1):
         yield text(f"{i}　" + item["title"])
         yield muted(" · ".join(filter(None, [
@@ -1869,7 +1878,8 @@ def chat_card(s, *, compact=False):
                 cards.append(
                     text("实测 v" + str(run["version"]) + " · " + run["summary"])
                 )
-    elif mode == "literature" and b.get("papers"):
+    elif (mode == "literature" and b.get("papers") and b.get("paper_request")
+          and b["paper_request"] == s.get("chat_request")):
         papers = b["papers"]
         cards.append(
             row(
@@ -3990,20 +4000,23 @@ class Research:
                 source, query = lookup
                 st.update(mode="literature", page="papers")
                 try:
-                    papers = await asyncio.wait_for(
-                        setup_sd.search(query, source), timeout=23
-                    )
+                    request = (setup_sd.host_papers(st.get("mcp"), query, 5)
+                               if source == "host" else setup_sd.search(query, source))
+                    papers = await asyncio.wait_for(request, timeout=23)
                     control = "仅依据 papers 返回的题录和摘要作答。按 rows 原始顺序从 1 编号，严禁重排或重编号。用简短列表逐条列出标题、标识、链接及证据等级。不使用其他来源或重复检索。"
                 except Exception as exc:
                     papers = dict(
                         source=source,
-                        query="检索未完成",
+                        query=setup_sd.public_terms(query) or "检索未完成",
                         rows=[],
                         error=str(exc)
                         if isinstance(exc, setup_sd.LiteratureUnavailable)
+                        else "未能完成检索。请检查已授权的宿主文献工具。" if source == "host"
                         else "未能完成检索。请检查宿主 sdliterature 连接或切换来源。",
                     )
                     control = "文献检索未完成。说明失败并建议检查连接或更换来源，禁止补写引用。"
+                if source == "host" and st.get("mcp"):
+                    papers["provider"] = st["mcp"]
                 st["branches"][st["active"]]["papers"] = papers
             if (
                 st.get("mode") == "tree"
@@ -4073,9 +4086,11 @@ class Research:
                     sources=st["branches"][st["active"]]["notes"],
                     mcp=st.get("mcp"),
                     query_sha=lab.digest(q) if q else None,
+                    direct_lookup=lookup,
+                    lookups=[papers] if lookup else [],
                     trace=[
                         dict(
-                            name=setup_sd.TOOL,
+                            name=papers.get("provider") or ("host" if source == "host" else setup_sd.TOOL),
                             id="lookup",
                             sha=lab.digest(json.dumps(papers, sort_keys=True))
                             if not papers.get("error")
@@ -4325,10 +4340,20 @@ class Research:
             current = state["active"], state["mode"]
             if data:
                 state["active"], state["mode"] = data["ix"], data["mode"]
+            lookups = data.get("lookups", []) if data else []
+            branch = conversation.current(state)
+            branch.pop("paper_request", None)
+            if lookups:
+                last = lookups[-1]
+                if state["mode"] == "literature":
+                    branch["paper_request"] = data.get("request_id")
+                if last.get("error") or not last["rows"]:
+                    branch["papers"] = last
             lab.save(
                 state,
                 event.event_input.turn_id,
                 event.event_input.answer,
+                lookups=lookups,
                 model=model,
                 trace=data["trace"] if data else None,
                 collect=not (data and isinstance(data.get("control"), composer.Notice)),

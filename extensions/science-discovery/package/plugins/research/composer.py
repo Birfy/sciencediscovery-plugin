@@ -252,7 +252,7 @@ def experiment(state, objective, seed=""):
 
 def bibliography(q):
     m = re.fullmatch(
-        r"查文献(?:\s+(all|arxiv|crossref|pubmed|europepmc|openalex|doi|arxivid))?\s*[:：][ \t]*([^\n]+)",
+        r"查文献(?:\s+(all|arxiv|crossref|pubmed|europepmc|openalex|doi|arxivid|host))?\s*[:：][ \t]*([^\n]+)",
         q,
         re.I,
     )

@@ -1,3 +1,23 @@
+# ScienceDiscovery 0.9.85 宿主文献检索、失败隔离与引用导出
+
+安装包 SHA-256 为 `c329a8e61dc5ca8f29c17d749c67b3e1cb61d0f250a63a7c994a322745c1b4e3`。在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式，从 0.9.83 覆盖安装中间构建 0.9.84，再安装 0.9.85，均使用「扩展 → 我的扩展 → 创建 → 上传文件创建」。使用前一轮在宿主配置的 publicpapers，实际调用[原版 SD 的 MCP 服务](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/gateway/src/sciencediscovery_gateway/public_biomed_mcp.py)。没有修改宿主，没有独立前端。
+
+| 版本与操作 | 实际结果 | 验收包内证据 |
+|---|---|---|
+| 0.9.83 直接调用宿主 MCP | PubMed、arXiv 各 3 条，Europe PMC 报 HTTP 504 | proof 中的 pubmed_search、arxiv_search、europe-pmc_search 三个 JSON |
+| 0.9.84 完全退出并重开，主会话选择研究报告，授权宿主 PubMed，要求查 urban heat island 三条 | v2 模型实调一次，返回 3 条元数据。另将第 3 条 PMID 43184710 记为证据 | prev-restart.png、prev-pubmed.png、prev-selected.png、proof/papers2.json |
+| 同一会话撤销旧授权，改为 Europe PMC，查相同短语 | v3 真实请求收到 HTTP 503。主会话和右侧面板显示来源、状态码，当前轮没有题录，未自动切换来源。先前手选的 1 条证据仍保留 | prev-europe.png、proof/chat3.json、v0003-selected.csl.json |
+| 切换到宿主 arXiv，查 attention mechanism 三条 | v4 返回 3 条。与宿主直查编号逐项一致。第 2、3 条相关性弱，不能视为筛选通过 | prev-arxiv.png、proof/papers4.json、v0004-retrieved.csl.json |
+| 主对话输入「查文献 host：attention mechanism」后再发一条不需要检索的普通消息 | v5 指令和模型各请求一次，5 条文献被导出为 10 条。保留此失败样本。v6 普通消息没有新请求，未带旧文献卡片 | prev-direct.png、prev-plain.png、proof/events.txt、chat5.json、chat6.json |
+| 再覆盖安装 0.9.85 并重启 | 核对 232 个文件，只有两份子插件清单被宿主添加启用标记。原 9 个专家模板、17 项技能和 52 个工具的清单未变 | upgrade.png、installed.txt、versions.txt、proof/boot85.txt、reboot85.json |
+| 0.9.85 回到原会话，重选授权，再发同一条 arXiv 指令 | 升级恢复了 6 个版本和已选证据，未自动恢复第三方授权。v7 主指令调用一次，模型重复请求直接复用同轮结果。实际 MCP 只收到 1 次请求，CSL 只导出 5 条。再点主对话第一条的「记为证据」保存 2002.00741v1 | restart.png、resolved.png、chat-selected.png、proof/papers7.json、events85.txt |
+| 改为 Europe PMC，发送「查文献 host：urban heat island」 | v8 仍收到 HTTP 503，模型重复请求复用同一错误，仅一次 MCP 请求。文献区没有旧条目。撤销授权后发送无需工具的普通消息，v9 未再次检索，也没有旧题录卡片 | failure-closed.png、plain.png、proof/chat8.json、chat9.json |
+| 两次通过「成果 → 导出研究包」下载并核对 | v1–v6 记录与文档未改变，v5 历史重复项原样保留。v7 检索结果 5 条，v8 和 v9 无本轮检索引用，已手选文献 2 条。引用文件的版本前缀随版本更新 | prev-audit84.png、audit85.png、proof/audit84-export.json、audit85-export.json、v*.csl.json |
+
+解压验收包后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本校验两次导出文档、引用文件和部分工具响应的哈希，对照网关请求次数与各轮授权来源。真实测试使用 deepseek-flash，24 次成功的 HTTP 响应包括宿主的辅助请求。模型请求记录仅保留时间、状态、摘要等元数据，报告版本的 model 字段仍为空。214 项自动化测试通过。两种实验算法的离线回放仅为附加检查，本次没有用它们代替桌面实验。
+
+限制仍包括 Europe PMC 上游不可用、关键词相关性不稳定、部分宿主工具仍须依赖宿主原有发现机制。以上为同一 Linux 配置下分版本验证，未在 0.9.85 逐条重跑所有旧流程，未覆盖 macOS。不同来源重复题录的 DOI 归并有单元测试，跨库桌面实测仍待补。历史记录不回写，旧导出包不会自动清理重复条目。
+
 # ScienceDiscovery 0.9.83 宿主 MCP 复用和复核取消
 
 在 Debian 13 x86_64 的 WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式，从 0.9.81 依次升级至中间构建 0.9.82 和 0.9.83。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」导入 ZIP，未改动宿主。使用[原版 SD 的 MCP 服务](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/gateway/src/sciencediscovery_gateway/public_biomed_mcp.py) 构造真实的宿主已有工具情形。在本次隔离配置中，事先通过宿主的 mcp.register_custom、mcp.connect 注册为 publicpapers。模块文件 SHA-256 为 `46b048e160b2a183edf657f160eba13fab43896a696bdc6e496dc6d54d191f38`。此服务用于验收，不要求用户另装。

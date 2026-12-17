@@ -324,26 +324,46 @@ async def literature(ops, turn, state, args):
         or not 1 <= limit <= 10
     ):
         return dict(error="仅传入公开检索词或文献标识（1–250 字符），每次取 1–10 条。")
+    # The explicit command has already called the user's chosen MCP. The
+    # model may ask for the same data but must never trigger a second search.
+    direct = turn.get("direct_lookup")
+    if direct:
+        original, _ = direct
+        item = turn["lookups"][0]
+        if (state["active"] != turn["ix"] or query != item["query"]
+                or (source != original and "source" in args)
+                or (original == "host" and state.get("mcp") != turn["mcp"])):
+            return dict(error="本轮已处理指定检索。修改检索词或来源请另发消息。")
+        service = item.get("provider") or ("host" if original == "host" else "sdliterature.search")
+        if item.get("error"):
+            return dict(error=item["error"], service=service, reused=True)
+        return dict(**item, service=service, reused=True, saved=True,
+                    evidence="本轮已检索，题录和可用摘要，非全文。")
     if turn.get("literature_calls", 0) >= 5:
         return dict(error="本轮已完成五次文献检索请求，请汇总已有证据并列出缺口。")
     turn["literature_calls"] = turn.get("literature_calls", 0) + 1
     ix = state["active"]
     permission = state.get("mcp")
+    # Keep attempts on this turn, even when the branch has an older successful search.
+    entry = dict(query=query, source=source, rows=[])
+    if source == "host" and permission:
+        entry["provider"] = permission
+    turn.setdefault("lookups", []).append(entry)
+
+    def failure(message):
+        entry["error"] = message
+        return dict(error=message, source=source, service="host" if source == "host" else "sdliterature")
+
     try:
         request = (setup_sd.host_papers(permission, query, limit) if source == "host"
                    else setup_sd.search(query, source, limit))
         papers = await asyncio.wait_for(request, timeout=23)
     except setup_sd.LiteratureUnavailable as exc:
-        return dict(error=str(exc), service="host" if source == "host" else "sdliterature")
+        return failure(str(exc))
     except (TimeoutError, ConnectionError, OSError):
-        return dict(
-            error="文献服务超时或网关不可达。可缩小检索范围或稍后重试。", source=source
-        )
-    except (ValueError, RuntimeError, KeyError):
-        return dict(
-            error="文献来源未返回可核实的题录。可改用其他来源或核对文献标识。",
-            source=source,
-        )
+        return failure("文献服务超时或网关不可达。可缩小检索范围或稍后重试。")
+    except (ValueError, RuntimeError, KeyError, TypeError):
+        return failure("文献来源未返回可核实的题录。可改用其他来源或核对文献标识。")
     # Do not let a slow result overwrite another branch or lose the tool reply
     # if a concurrent panel action advances the state version.
     prepared = turn.get("prepared_tree")
@@ -353,7 +373,7 @@ async def literature(ops, turn, state, args):
         snap = await recovery.get(ops, STATE)
         latest = unpack(snap)
         if source == "host" and latest.get("mcp") != permission:
-            return dict(error="授权已经变更，本次未采用返回的题录。")
+            return failure("授权已经变更，本次未采用返回的题录。")
         if (
             latest["active"] == ix
             and latest["branches"][ix]["name"] == state["branches"][ix]["name"]
@@ -367,7 +387,8 @@ async def literature(ops, turn, state, args):
             "SD paper snapshot not saved: %s", type(exc).__name__
         )
         if source == "host":
-            return dict(error="未能确认会话授权，本次未采用返回的题录。")
+            return failure("未能确认会话授权，本次未采用返回的题录。")
+    entry.update(papers)
     if (prepared == (ix, branch.get("objective")) and not branch.get("research")
             and not branch.get("skip_lookup") and papers["rows"]):
         turn.setdefault("tree_searches", []).append(papers)

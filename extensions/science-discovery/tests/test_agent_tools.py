@@ -745,3 +745,24 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(await self.host.call(event, self.ops, switch), (inactive,))
         self.assertFalse(self.snap.exists)
+
+class ExplicitLookup(unittest.IsolatedAsyncioTestCase):
+    async def test_explicit_mcp_already_called(self):
+        entry = dict(query="topic",provider="mcp_a_pubmed_search",source="pubmed", rows=[])
+        turn = dict(ix=0, mcp=entry["provider"], direct_lookup=("host","topic"), lookups=[entry])
+        state = dict(active=0, mcp=turn["mcp"])
+        args = dict(source="host",query="topic")
+        with patch.object(tools.setup_sd,"host_papers") as host, patch.object(tools.setup_sd,"search") as aggregate:
+            result = await tools.literature(None,turn,state,args)
+            self.assertTrue(result["reused"])
+            self.assertEqual(result["service"],turn["mcp"])
+            for kw in (dict(args,query="other"),dict(args,source="all")):
+                self.assertIn("error",await tools.literature(None,turn,state,kw))
+            self.assertIn("error",await tools.literature(None,turn,dict(state,mcp=None),args))
+            entry["error"]="HTTP 503"
+            result = await tools.literature(None,turn,state,args)
+            self.assertEqual(result["error"],entry["error"])
+            self.assertTrue(result["reused"])
+            self.assertEqual(len(turn["lookups"]),1)
+            host.assert_not_called()
+            aggregate.assert_not_called()

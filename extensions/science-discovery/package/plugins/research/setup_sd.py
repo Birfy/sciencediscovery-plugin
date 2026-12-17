@@ -685,6 +685,11 @@ async def host_papers(permission, query, limit):
         if plan["used"].get(key) != entry:
             raise LiteratureUnavailable("已授权的宿主文献工具离线或已变更，请自检后重新核对。")
         reply = await rpc("mcp_app.call_tool", dict(**entry, arguments=args))
+    if reply.get("isError"):
+        detail = reply.get("structuredContent") or {}
+        code = detail.get("statusCode") if isinstance(detail, dict) else None
+        error = f"HTTP {code}" if type(code) is int and 400 <= code <= 599 else "请求失败"
+        raise LiteratureUnavailable(f"{permission} · {error}，本次未取得题录。")
     papers = paper_records(reply, query, source, limit)
     papers["provider"] = permission
     return papers

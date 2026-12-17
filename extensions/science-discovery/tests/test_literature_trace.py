@@ -49,3 +49,47 @@ class LiteratureTrace(unittest.TestCase):
             self.assertEqual(item["issued"], {"date-parts": [[2021]]})
             self.assertNotIn("abstract", item)
         self.assertEqual(len(artifacts[0]["versions"]), 2)
+
+    def test_report_turn_preserves_only_its_own_searches(self):
+        state = dict(active=0,mode="report", branches=[dict(
+            name="topic",notes=[],papers=dict(query="prior",source="all",rows=[dict(title="prior")]))])
+        paper = dict(title="Current", identifier="1", authors=["Author"], abstract="private")
+        host = dict(query="topic", source="pubmed", rows=[paper], provider="mcp_a_pubmed_search")
+        error = dict(query="topic", source="host", rows=[], error="HTTP 504")
+        lab.save(state, "report", "body", lookups=[host,error])
+        paper["authors"][0] = "changed"
+        snap = state["versions"][0]["literature"]
+        self.assertEqual(snap["source"],"multiple")
+        self.assertEqual(snap["rows"],[dict(title="Current",identifier="1",authors=["Author"])])
+        self.assertEqual(snap["searches"][0]["included"],[1])
+        self.assertEqual(snap["searches"][1]["error"],"HTTP 504")
+        self.assertEqual(snap["searches"][1]["included"],[])
+        state["mode"]="literature"
+        lab.save(state,"unrelated","body",lookups=[])
+        lab.save(state,"failed","body",lookups=[error])
+        self.assertNotIn("literature",state["versions"][1])
+        self.assertFalse(state["versions"][2]["literature"]["rows"])
+        from package.plugins.research.evidence import reference_lists
+        self.assertEqual([x[0] for x in reference_lists(state["versions"])],
+                         ["references/v0001-retrieved.csl.json"])
+
+    def test_literature_button_bound_to_the_actual_request(self):
+        from package.plugins.research import extension as ui, composer
+        self.assertEqual(composer.bibliography("查文献 host：keyword"), ("host","keyword"))
+        paper = dict(title="Current", identifier="1", authors=[],year="2025",abstract="test")
+        state = dict(active=0, mode="literature", chat_request="first",
+                     branches=[dict(name="topic", notes=[], paper_request="first",
+                                    papers=dict(source="pubmed", rows=[paper]))])
+        self.assertIn(ui.paper_key(state,paper,0), str(ui.chat_card(state)))
+        state["chat_request"] = "next"
+        self.assertNotIn("Current",str(ui.chat_card(state)))
+
+    def test_multiple_calls_dedup_without_losing_membership(self):
+        item = dict(source="arxiv", identifier="1", title="A", doi="10.9876/ABC")
+        other = dict(item, identifier="2", source="other", doi="10.9876/abc")
+        third = dict(source="other", identifier="1", title="B")
+        first = dict(source="arxiv",query="a",rows=[item,third])
+        second = dict(source="host",query="b",rows=[third,other])
+        snapshot = lab.literature_snapshot([first,second])
+        self.assertEqual(snapshot["rows"],[item,third])
+        self.assertEqual([x["included"] for x in snapshot["searches"]],[[1,2],[2,1]])
