@@ -304,6 +304,8 @@ def describe(d):
     if d["step"] == 1:
         if d.get("draft"):
             label = f"节点 {d['link']['number']} · " if d.get("link") else ""
+            if d.get("baselineSource"):
+                label += d["author"] + " · 模型生成新候选 · "
             return label + metric + "。请核对代码。确认后隔离试跑两次基线，并验证无效候选会被拒绝。"
         return (
             ("节点 " + str(d["link"]["number"]) + " · " if d.get("link") else "")

@@ -1,3 +1,25 @@
+# ScienceDiscovery 0.9.100 沿用优选代码继续实验
+
+桌面环境为 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖安装，未改动宿主。ZIP 的 SHA-256 为 `e8435fa9d025f93b4cb63472b245d01bdf9f5a1aea1440fdacc771b6c792b4e5`。
+
+[原版关于从已有版本继续优化的说明](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/evolve.md#L29)。本次在同一研究树第 6 个节点，使用已完成的程序实验优选代码创建新草案。新实验使用新的运行标识，需重新确认。历史版本、候选和评分均保留。适用于能通过完整性检查、能装入会话草案的程序与评估器。尚未实现从任意历史候选或中断时的整个种群恢复。
+
+| 操作 | 结果 | 证据 |
+|---|---|---|
+| 在 0.9.98 重新打开既有研究树会话，查看 OpenEvolve 的 4 个项目候选。升级到 0.9.99，核对安装目录和宿主服务 | 235 个文件一致，两个子插件由宿主启用。宿主 MCP 仍报 0.9.98，插件自检显示使用同版本服务。自检后宿主技能、专家模板及 MCP 清单与升级前一致 | prior.png、install99.png、restored.png、proof/installed99.txt、proof/versions99.txt、proof/resources.json、proof/hot.json |
+| 对话框下点「沿用优选」并打开代码核对页 | 旧版 v3 复评优选 #2 在独立测试曾退步约 0.17%。新基线准确采用该候选的 beta = -0.1 和原评估器，保留原始代码、指标方向和研究节点 | openDraft.png、openCode.png、proof/v3.json、proof/measure.py |
+| 逐步确认试跑和模型预算，选「提高预算」再「确认并启动」 | 隔离环境两次复评基线 MAE 均约 0.0451048，评估器拒绝无效候选。仅授权一个模型候选，原四个项目文件不参与新一轮扩展 | openProbe.png、openBudget.png、openStart.png |
+| OpenEvolve 以 v3 优选为起点，DeepSeek Flash 返回完整候选后由引擎隔离评测 | 生成 v4，β 从 −0.10 变成 −0.11，服务报告 63,190 token。复评 MAE 从 0.04510478 降至 0.04510416，独立测试从 0.04521070 升至 0.04521859，退步 0.0175%。看板显示退步 | openResult.png、proof/v4.json |
+| 对话框下再次点「沿用优选」，输入「改用 PUCT」 | v4 优选的 SHA-256 与下一轮基线一致。0.9.99 已经切换算法，但额外调用了会话模型解释设置。测试代理只允许此题的候选生成，拒绝了多余调用，主对话报 HTTP 403。此时尚未开始 PUCT | puctDraft.png、puctSetting.png、puctProbe.png |
+| 0.9.99 确认并启动 PUCT，使用 v4 代码、相同评估器及提高预算 | 服务报告 28,198 token，候选为 β = 0。原脚本只检查数值类型、有限性和绝对值上限，未强制非零。候选复评误差较大，v5 保留原基线。独立测试 MAE 持平。零值不满足研究假设，不能据此认为目标已实现 | puctBudget.png、puctStart.png、puctResult.png、trace99.png、proof/v5.json |
+| 覆盖安装 0.9.100，核对 v1–v5 后，在测试模型代理停止的情况下点「沿用优选」，发送「改用 OpenEvolve」「改用 PUCT」「改成 2 次扩展」，试跑评估器后取消 | 切换和修改预算均在本地确认。未产生额外版本、评测或节点变化。分栏时「沿用优选」「看板」「切换」同一行，新增实验入口用加号。变更模型预算仍需重新确认 | install100.png、restored100.png、openSetting100.png、puctSetting100.png、rounds100.png、probe100.png、proof/layout.json、proof/hotCheck.json |
+| 0.9.100 为节点 6 提交独立的 work/nonzero100/strict.json，基线文件为 v5，固定四个项目候选。评估器在零值时抛出异常 | PUCT 跳过异常项，保存 v6。OpenEvolve 提前停止，零个新增有效候选，无新版本。此处在同一会话另行提交更正清单，未自动重试。插件报错仍笼统 | puctStrictResult.png、openevolveStrictResult.png、proof/strictFailure.json、proof/nonzero.py |
+| 0.9.100 再提交 work/nonzero100/contract.json，零值时按协议写入 valid=false，保持基线、四个项目候选和评分公式不变 | OpenEvolve v7、PUCT v8 均排除 β = 0，实测 −0.07、0.2、0.01 三个候选。两者复评都保留 −0.11，独立测试误差持平。目标未达成。节点卡片保留最近 6 个实验，材料仍有 7 条，全部成果 v1–v8 可查 | openevolveContractResult.png、puctContractResult.png、trace100.png、proof/contract.py、proof/v6.json 至 v8.json |
+
+复核时在解压目录运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本读取常数返回值，用正弦加法公式独立复算各分片的平均绝对误差，不执行候选。复评分为 1 减去验证分片的平均绝对误差，选择时不看独立测试分片。v1–v3 是此前已有记录，v4–v5 是本次 0.9.99 的两次真实模型实验，v6–v8 是 0.9.100 的真实项目候选实验。后者无模型生成费用。两份模型请求摘要仅包含候选生成，未记录代理拦截的叙述请求。HTTP 200 表示流已打开，最终结果另由引擎记录与独立复算核实。240 项自动化测试是补充证据。
+
+完全退出后重新打开同一会话，实测 0.9.100 的 PUCT、OpenEvolve、研究树都通过宿主 MCP 自检。8 个成果、7 项实验、分支和当前设计与退出前逐项一致，见 proof/boot.txt、proof/restored.json、reopened.png、end100.png。两次真实模型实验在 0.9.99 上完成。最终包重新验证了设置指令、运行入口、严格评估器、项目候选、版本和重启恢复，未重复付费生成。仍需改善脚本异常诊断，避免把非零等文字约束误当成评估器已经实施的约束。
+
 # ScienceDiscovery 0.9.98 研究树运行中的暂停与恢复
 
 在 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式操作。未修改宿主。安装包 SHA-256 为 `e36f32db62917308e940ed723a82aef193c52fc756f4dcd8411ef20e3e5d338b`。

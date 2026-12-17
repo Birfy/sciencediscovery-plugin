@@ -95,3 +95,51 @@ def source(d):
     base, evaluator = frozen(d)
     return (f"# {d['author']} · {d['hashes'][0]}\n# baseline.py\n\n" + base +
             "\n\n# ---------- evaluate.py ----------\n\n" + evaluator)
+
+
+def reusable(state):
+    d = state.get("design") or {}
+    return (state.get("mode") == "evolve" and d.get("kind") == "program"
+            and d.get("status") == "done" and d.get("ix") == state.get("active")
+            and d.get("version") is not None and bool(d.get("job")))
+
+
+async def from_winner(ops, state):
+    """Fork a verified prior result. Do not copy model, permissions or budget."""
+    from . import experiment
+
+    if not reusable(state):
+        raise programs.ExperimentError("请回到已完成程序实验的原分支。")
+    old = state["design"]
+    job = old["job"]
+    version = next((v for v in state.get("versions", []) if v["id"] == old["version"]), None)
+    winner = next((n for n in job["nodes"] if n["index"] == job["winner"]), None)
+    judgment = (version or {}).get("judgment") or {}
+    if (not winner or not version or version.get("cut")
+            or version["branch"] != old["ix"] or version["turn"] != "evolve-" + old["id"]
+            or job.get("version") != version["id"] or judgment.get("id") != job["id"]
+            or judgment.get("winner") != job["winner"]
+            or not (version["sha"] == winner["sha"] == lab.digest(winner["text"]))
+            or version["text"] != winner["text"]
+            or job["files"] != dict(zip([old["input"], *old["files"]], old["hashes"]))
+            or job["files"] != judgment.get("files")):
+        raise programs.ExperimentError("无法核实原成果、优选代码或文件摘要，请重新提交实验清单。")
+    if old.get("link"):
+        anchor = link(state, old["link"]["number"])
+        if any(anchor[k] != old["link"][k] for k in ("tree", "node")):
+            raise programs.ExperimentError("原研究节点已变化，请重新选择节点。")
+    _, evaluator, *_ = await programs.frozen(ops, old)
+    draft = validate(dict(
+        contract=(old.get("draft") or {}).get("contract") or old["objective"][-1200:],
+        baseline=winner["text"], evaluator=evaluator, metric=old["metric"],
+        direction=old["direction"], bounds=list(old["bounds"]),
+    ))
+    parent = dict(version=version["id"], candidate=winner["index"], sha=winner["sha"],
+                  evaluator=lab.digest(evaluator))
+    d = experiment.create(state, "", dict(algorithm=old["algorithm"]))
+    d.update(kind="program", step=1, input="会话实验草案", link=old.get("link"),
+             objective=old["objective"], author=f"沿用 v{version['id']} 优选 #{winner['index']}",
+             baselineSource=parent, draft=draft, metric=draft["metric"], bounds=draft["bounds"],
+             direction=draft["direction"], files=["baseline.py", "evaluate.py"],
+             hashes=[digest(draft), parent["sha"], parent["evaluator"]])
+    return d

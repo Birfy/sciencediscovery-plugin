@@ -2,7 +2,7 @@
 
 from dataclasses import replace
 from pathlib import Path
-from . import ideas, experiment, codec, conversation, continuity
+from . import ideas, experiment, codec, conversation, continuity, design
 import threading
 
 from . import prompt_sd, runtime_client, artifacts, agent_tools, output_files
@@ -289,10 +289,15 @@ def composer_controls(state):
                 simple("自动" if d and d.get("auto") else "逐步确认", "ed_pace")
             )
         elif d["status"] != "running":
-            picks.append(simple("新实验", "ed_new", icon="plus"))
-        picks.append(
-            simple("看板", "ed_board", icon="chart-column", openPanel="notebook")
-        )
+            if design.reusable(state):
+                picks.append(simple("沿用优选", "ed_fork_" + d["id"]))
+                picks.append(simple("", "ed_new", icon="plus", **{"aria-label": "新实验"}))
+            else:
+                picks.append(simple("新实验", "ed_new", icon="plus"))
+        if design.reusable(state):
+            picks.append(simple("看板", "ed_board", openPanel="notebook"))
+        else:
+            picks.append(simple("看板", "ed_board", icon="chart-column", openPanel="notebook"))
         line = row(*picks, simple("切换", "picker_choose"), gap="none", wrap=True)
         if not d or not d["step"]:
             return column(
@@ -305,6 +310,8 @@ def composer_controls(state):
         # A restored run has no message anchor. Keep terminal details in
         # its board rather than projecting them below every new message.
         if d["status"] in ("done", "failed", "cancelled"):
+            if d.get("fork_error"):
+                return column(line, muted(d["fork_error"]), gap="sm")
             return line
         if not d.get("request") or d.get("migrated") or d.get("draft") and d["status"] == "design":
             if d.get("draft") and d["status"] == "design":
@@ -318,6 +325,8 @@ def composer_controls(state):
                     muted(d.get("error") or experiment.describe(d)),
                     row(action("确认并启动" if d["step"] == 3 else "确认，继续",
                                "ed_yes_" + token, color="blue", variant="solid"),
+                        *([action("标准预算" if d.get("extended") else "提高预算",
+                                  "ed_budget_" + token, type="text")] if d["step"] == 3 else []),
                         action("取消", "ed_stop_" + token, type="text"),
                         muted("本轮请求精简代码" if d.get("concise_retry") else "主对话可调整算法和扩展次数"), wrap=True),
                     gap="sm",
@@ -1288,6 +1297,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 text(d["objective"] if len(d["objective"]) <= 110 else
                      d["objective"][:110].rstrip() + "…"),
             ]
+            if d.get("baselineSource"):
+                src = d["baselineSource"]
+                blocks.append(muted(f"基线来自 v{src['version']} · 优选 #{src['candidate']} · {src['sha'][:10]}"))
             if summary:
                 title, smaller, values, change, verdict, tone = summary
                 winner = job["winner"]
@@ -2868,7 +2880,6 @@ class Research:
                         )
                     )
             elif ref == "@draft" and state.get("design", {}).get("draft"):
-                from . import design
                 file = dict(name="experiment-source.py", content=design.source(state["design"]))
             elif ref == "@tree" and state["branches"][state["active"]].get("research"):
                 from . import canvas
@@ -3597,6 +3608,19 @@ class Research:
                     running["manual_study"] = True
                 await self.run_study(ops, state, key.split("_")[1])
                 return receipt
+            if key.startswith("ed_fork_"):
+                old = state.get("design")
+                if (running or sid in self.jobs or not design.reusable(state)
+                        or key != "ed_fork_" + old["id"] or event.event_input.target.slot_id != BAR):
+                    return receipt
+                try:
+                    d = await design.from_winner(ops, state)
+                except experiment.programs.ExperimentError as exc:
+                    old["fork_error"] = str(exc)
+                    d = old
+                await recovery.put(ops, STATE, state, expected_version=snapshot.version)
+                await self.repaint(ops, d)
+                return receipt
             if key.startswith(("ed_yes_", "ed_stop_", "ed_edit_", "ed_retry_", "ed_budget_")):
                 d = state.get("design")
                 if (
@@ -4166,6 +4190,10 @@ class Research:
                     elif draft and d["status"] == "design":
                         reply = ("已生成实验草案，尚未运行。\n\n" + draft["contract"]
                                  + "\n\n请核对基线和评估器。确认后才会隔离试跑。")
+                elif ed and d.get("draft") and d["kind"] == "program":
+                    # Settings and checkpoint confirmations are deterministic.
+                    # Never send approved code to a second agent for narration.
+                    reply = experiment.draft_reply(d)
                 self.inflight[sid] = dict(
                     local_reply=reply,
                     request_id=req if time.monotonic() - when < 180 else None,

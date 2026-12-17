@@ -110,6 +110,8 @@ def summary(d):
             winner=job["test"][1],
         )
         result["files"] = job.get("files")
+        if job.get("baselineSource"):
+            result["baselineSource"] = job["baselineSource"]
     if job.get("id") and job["id"] != d["id"]:
         result["jobId"] = job["id"]
     if d.get("kind") == "codec" and d["status"] == "done" and job.get("holdout"):
@@ -329,6 +331,8 @@ async def message(s, q, skills, ops):
         for key in ("objective", "kind", "input", "link", "rounds", "draft", "author",
                     "metric", "bounds", "direction", "files", "hashes", "ix"):
             d[key] = old[key]
+        if old.get("baselineSource"):
+            d["baselineSource"] = dict(old["baselineSource"])
         return True
     link = None
     node = re.fullmatch(
@@ -611,6 +615,16 @@ def algorithm(d):
     return "OpenEvolve" if d["algorithm"] == "openevolve" else "PUCT"
 
 
+def draft_reply(d):
+    if d.get("error"):
+        return d["error"]
+    if d["status"] != "design" or d["step"] == 3:
+        return describe(d)
+    return (f"{algorithm(d)} · {d['rounds']} 次扩展 · "
+            + ("提高预算" if d.get("extended") else "标准预算")
+            + "。尚未启动搜索。\n\n" + describe(d))
+
+
 def facts(d):
     return dict(
         task=d["objective"],
@@ -707,6 +721,8 @@ def save(s, d, job):
                         )[-10:]
                         r["materials"] = json.dumps(material, ensure_ascii=False)
                         break
+        if d.get("baselineSource"):
+            job["baselineSource"] = dict(d["baselineSource"])
         v["judgment"] = {
             k: v for k, v in job.items() if k != "nodes" and k != "version"
         }
