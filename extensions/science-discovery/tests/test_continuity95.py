@@ -65,6 +65,17 @@ class Transfers(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(ValueError):
                 c.domain(dict(self.meta, **kw), self.ctx)
 
+    def test_resume_after_exit_keeps_chat_inactive(self):
+        for with_version in (True, False):
+            src = report()
+            src["mode"] = "off"
+            if not with_version:
+                src.pop("versions")
+            dest = empty()
+            c.resume(dest, c.snapshot(src, "a"))
+            self.assertEqual(dest["mode"], "off")
+            self.assertEqual(dest["page"], "versions" if with_version else "tree")
+
     def test_redaction(self):
         item = c.snapshot(report(), "a")
         s = empty()

@@ -1,3 +1,42 @@
+# ScienceDiscovery 0.9.147 研究恢复、桌面求积实验与原始指标
+
+安装包 SHA-256 为 `73d50fb3bf2917c1d9e51f24b3f5a75605f268f2ca841c2707a319ff58592267`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 常用操作
+
+[原版 Composer 设置菜单](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/views/Composer.tsx#L628-L664) 有「程序演进实验」「研究思路树」，没有单独的「阶段」「接续」按钮。WorkSwarm 的 [ChatPanel](https://github.com/openJiuwen-ai/jiuwenswarm/blob/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753/jiuwenswarm/channels/web/frontend/src/components/ChatPanel/index.tsx#L2729-L2770) 在输入框外提供上下插槽。普通对话不显示「阶段」「接续」。在「详情面板 → ＋ → 科研笔记」选「更多任务」可切换调研、设计、分析、复核或报告。在开启宿主记忆的同一工作区，用空白会话的「已保存的研究」恢复之前的课题。恢复不会自动启动实验。
+
+## 验证步骤
+
+1. 在桌面「扩展 → 我的扩展 → 创建 → 上传文件创建」依次安装 144、145、146 和 147。逐个核对安装目录与 ZIP 内 240 个文件，宿主启用了两份成员清单。宿主直连依然返回 143，独立连接执行实验实测 145。见 installed145.txt、versions145.txt 和各实验 JSON 的 probe、job。
+2. 各建一个原生任务，登记 Quad9 课题，未启动研究树。把 proof/quad/ 三份文件放入各自工作目录 work 下。在主对话发送 `Evolve：--algorithm puct work/experiment.json` 或将 puct 换成 openevolve。检查代码，连续两步分别点「确认，继续」，隔离环境实测基线两次，拒绝无效程序。核对预算后点「确认并启动」并点「看板」。实验由 sdresearch MCP 驱动。宿主模型 deepseek-flash 通过本地测试转发连接到真实服务，转发限定任务及请求类型。proof/*-chat.jsonl 仅记请求摘要、时间和状态等，不含鉴权或回复正文。client_gone 也在正常完成后记录。
+3. 跑同一份求积清单，输入为区间 [0,1] 上九个等距点。四类函数为指数、余弦、有理函数和多项式。以解析积分为参照，平均绝对误差 MAE 越小越好。总计 10 个分片，4 个探索、4 个复评、2 个测试。梯形基线复评 0.00485586794，测试 0.00784848421。候选按复评分选优，测试结果在选定后计算。
+
+| 插件 | 引擎 | 生成次数 | 服务报告 token | 候选 1 复评 | 候选 2 复评 | 优选 | 优选测试 MAE |
+|---|---|---:|---:|---:|---:|---:|---:|
+| 0.9.144 | puct | 2 | 8184 | 1.2e-05 | 2e-06 | #2 | 3.562092015e-06 |
+| 0.9.145 | openevolve | 2 | 11870 | 1.158802442e-05 | 1.843917053e-06 | #2 | 3.562092015e-06 |
+| 0.9.145 | puct | 2 | 11993 | 1.158802442e-05 | 1.843917053e-06 | #2 | 3.562092015e-06 |
+
+144 复现上游事件把原始指标舍入至小数点后六位，低于 0.0000005 的正误差可能变为 0。145 在插件内只对有限原始指标取消舍入。归一化计分与选优未改。基线引用试跑，候选引用复评事件，旧记录缺值不回推。用安装目录内的 experiment.summary 从各自真实状态导出 get_evolve_run 所用摘要，见 *-summary.json。本次未单独用模型调用查询工具。
+
+## 失败和复算
+
+最初 143 的 PUCT 计划三次扩展，第二次服务 HTTP 200 但输出截断。未发布成果。见 puctInterrupted.png、proof/interrupted.json、proof/initial 和 proof/partial.txt。事后用原版评分器复算当时唯一完整候选，其测试误差约 2.95e-7，仅供排查。随后限制为教材复合公式并缩至两次扩展，评估器及分片未换，测试数据已经看过，不能作为全新盲测或算法优劣依据。
+
+解压验收包，在有 bubblewrap 的 Linux 上先检查候选代码，再执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/replay.py`。复算器独立实现解析值，隔离执行各份代码，核对生成次数、归一化分数、原始指标、留出结果、优选和成果哈希。复算器额外算出的非优选测试值仅供审计。原版对照用 [ScienceDiscovery 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407) Python 服务环境执行 `python3 proof/original.py <原版源码目录> puct144.json puct.json openevolve.json`。原版脚本评分器与分片模块哈希见 original.txt。145 通过 328 项回归测试、归档和回放校验通过。离线校验不计作桌面操作。
+
+## 图谱和跨会话恢复
+
+- 145 在 PUCT 运行时打开「科研笔记 → 图谱」，不刷新不切走。读到 2 个节点、1 条关系。实验完成后自动变为 7 个节点、6 条关系，问题关联到 v1 candidate.py。见 puctGraphBefore.png 与 puctGraphAfter.png。打开搜索回放和 OpenEvolve 成果溯源。图谱只截取阅读器正文。
+- 退出 Evolve 后，普通对话无工具条。实点「更多任务」和「已保存的研究」。145 在已有研究时仍让人选择一份进度，但为了保护当前课题，实际只显示「忘记」。146 根据会话内容给出正确操作。溯源页单列实验编号，说明引擎使用的散列属于评分规则，代码另有完整哈希。见 taskMenu146.png、saved146.png 和 trace147.png。
+- 146 在个人工作区保存 PUCT，点新建任务，输入「查看研究进度」，打开「详情面板 → ＋ → 科研笔记」，点击第一项的「恢复研究」。恢复的副本与原始成果一致，但自动进入了研究报告。见 resumed146.png。147 再次创建空白任务，按相同步骤操作，退出前已关闭的模式不会再次激活，显示成果 v1。见 list147.png、recover147.png、restored147.png。老会话若已切为报告模式不会强制改变。
+- 147 还实点原实验及两份恢复会话的 Evolve 页签。proof/recovered.txt 依次为 147 恢复、146 恢复、PUCT 原件、OpenEvolve 原件，记录会话尾号、模式、状态、版本数、任务 JSON 和源码的 SHA-256。四份完整任务信息及对应成果均与升级前相符。宿主直连仍为 143，独立自检报告为 147。147 安装后 240 个文件核验、331 项测试、归档与回放检查通过。
+
+## 范围
+
+真实双引擎模型生成发生在 145。146、147 只改交互、恢复、溯源展示和版本配置，在桌面上复用真实记录，未重发付费生成请求。未在原版 Desktop 上用相同清单重新设计和运行实验，未验证 macOS、用户本机、此版全新冷启动或跨设备同步。本轮没有运行研究树扩展。图谱只验证本次完成实验时自动更新，不代表所有来源都已覆盖。
+
 # ScienceDiscovery 0.9.143 本地压缩实验、MCP 版本与升级
 
 安装包 SHA-256 为 `07c8c9215bd8de2b94064fbda6befa1f21e32e77060afa9800afe8839f0627d3`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

@@ -199,6 +199,12 @@ def graph_card(state):
     )
 
 
+def tool_trace_label(tool):
+    if tool["name"] == "mcp_sdresearch_evolve_run":
+        return f"{tool['name']} · 实验编号 {tool.get('id') or '未记录'} · 评分规则 {tool.get('sha') or '未记录'}"
+    return tool["name"] + " · " + (tool["sha"] or "无文本")
+
+
 def notebook_start():
     return column(
         section("开始研究", action("已保存的研究", "carry_list", type="text", icon="clock")),
@@ -234,8 +240,11 @@ def saved_studies(state):
     if shelf.get("items"):
         head.append(action("项目图谱", "project_graph", openPanel="reader", type="text"))
     rows = [row(*head, wrap=True)]
-    if state.get("carry_note"):
-        rows.append(muted(state["carry_note"]))
+    note = state.get("carry_note")
+    if shelf and note in (None, "", "选择要接续的研究。"):
+        note = continuity.list_hint(state, shelf.get("items", []))
+    if note:
+        rows.append(muted(note))
     entries = shelf.get("items", [])
     start = min(state.get("shelf_offset", 0), max(0, (len(entries) - 1) // 3 * 3))
     if len(entries) > 3:
@@ -269,7 +278,7 @@ def saved_studies(state):
     if shelf and continuity.occupied(state):
         rows.append(
             muted(
-                "保存本次研究的笔记、版本和实验进度。每个会话保留一份，在新会话恢复。"
+                "「保存进度」会记录笔记、版本和实验进度。每个会话保留最近一份。"
             )
         )
     return column(*rows, gap="sm")
@@ -1234,10 +1243,10 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 text(v["previous"] or "首份成果"),
                 muted("当时额外授权的 MCP 工具"),
                 text(v.get("mcp") or "无"),
-                muted("已调用工具与返回内容摘要"),
+                muted("工具调用记录"),
                 *(
                     [
-                        text(x["name"] + " · " + (x["sha"] or "无文本"))
+                        text(tool_trace_label(x))
                         for x in v.get("tools", [])
                     ]
                     or [text("未记录工具调用")]
@@ -1521,6 +1530,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         tag("基线" if not x["index"] else f"#{x['index']}",
                             "success" if chosen else "default"),
                         column(text(name, strong=chosen),
+                               *([muted(measurement)] if (measurement := programs_measurement(d, x)) else []),
                                *([muted(f"正文同 #{repeats[x['index']]}")] if x["index"] in repeats else []),
                                *([muted(" · ".join(f"{v:g}" for v in x["grading"]["values"])
                                        + f"   σ {x['grading']['stddev']:.3f}")] if x.get("grading") else []),
@@ -2008,7 +2018,7 @@ def chat_card(s, *, compact=False):
     job = s.get("pending") or {}
     live = s.get("idea_live")
     if s.get("origins"):
-        cards.append(muted("接续自 · " + s["origins"][-1]["title"][:38]))
+        cards.append(muted("恢复自 · " + s["origins"][-1]["title"][:38]))
     if mode == "tree":
         cfg = ideas.config(s)
         if live:
@@ -2247,6 +2257,20 @@ def checkpoint_token(d):
         if "tokenBudget" in d:
             token += f"_{d['tokenBudget']}"
     return token
+
+
+def programs_measurement(design, node):
+    if design["kind"] != "program" or not design.get("metric"):
+        return ""
+    label = design["metric"]
+    if label in ("mae", "rmse", "r2"):
+        label = label.upper()
+    direction = "↓" if design.get("direction") == "minimize" else "↑"
+    if "gateValue" in node:
+        return f'复评 {label} {direction}  {node["gateValue"]:.8g}'
+    if "probeValue" in node:
+        return f'试跑 {label} {direction}  {node["probeValue"]:.8g}'
+    return ""
 
 
 def checkpoint_label(d):
@@ -4415,12 +4439,14 @@ class Research:
                 if loaded:
                     local_reply = "已接续研究，保留原进度。未启动新一轮。"
                 elif checkpoint == "list" and items:
+                    if not continuity.occupied(st):
+                        local_reply = "已保存的研究（按保存时间从新到旧）"
                     preview = []
                     for i, item in enumerate(items, 1):
                         title = re.sub(r"[^\w\u4e00-\u9fff ，。、·-]", " ", item["title"])
                         preview.append(f"{i}. {title} · {item['info']}")
                     local_reply += "\n\n" + "\n".join(preview)
-                    local_reply += "\n\n在空白会话发送「接续研究 1」可恢复第一项。"
+                    local_reply += "\n\n在空白会话发送「恢复研究 1」可恢复第一项。恢复进度不会启动实验。"
                 st["carry_note"] = msg
                 resume_request = None
                 if (

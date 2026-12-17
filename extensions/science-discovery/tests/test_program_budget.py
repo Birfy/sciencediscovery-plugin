@@ -11,6 +11,29 @@ from package.plugins.research import experiment, extension, programs, runtime_cl
 
 
 class ProgramBudget(unittest.IsolatedAsyncioTestCase):
+    def test_engine_event_preserves_finite_submicro_measurements(self):
+        from package.plugins.research.sciencediscovery_evolve import events
+        raw = {"mae": 1.0443295114098694e-08, "bad": float("inf")}
+        event = events.evaluated(1, .9, {}, raw_criteria=raw)
+        self.assertEqual(event["rawCriteria"], {"mae": raw["mae"]})
+        node = {}
+        programs.retain_measurement(node, event, {"metric": "mae"})
+        self.assertEqual(node["gateValue"], raw["mae"])
+
+    def test_raw_measurements_not_inferred_from_normalized_rewards(self):
+        d = dict(kind="program", metric="mae", direction="minimize", probe=dict(value=.125))
+        baseline = {}
+        programs.retain_measurement(baseline, dict(type="seeded"), d)
+        self.assertEqual(extension.programs_measurement(d, baseline), "试跑 MAE ↓  0.125")
+        for value, rendered in [(0,"0"), (1.04321e-9,"1.04321e-09"), (100,"100")]:
+            n = {"score": 1}
+            programs.retain_measurement(n, dict(type="evaluated",rawCriteria=dict(mae=value)), d)
+            self.assertEqual(extension.programs_measurement(d,n), "复评 MAE ↓  "+rendered)
+        for raw in (None, {}, {"mse":123}, {"mae":float("nan")}, {"mae":True}):
+            n = {"score": 1}
+            programs.retain_measurement(n, dict(type="evaluated",rawCriteria=raw), d)
+            self.assertEqual(extension.programs_measurement(d,n), "")
+
     def test_expanded_plan_requires_current_confirmation(self):
         plan = dict(kind="program", algorithm="puct", step=3, local=False,
                     id="trial", status="design", rounds=3, model="session",

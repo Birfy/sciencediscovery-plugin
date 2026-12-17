@@ -134,6 +134,12 @@ def summary(d):
             baseline=job["test"][0],
             winner=job["test"][1],
         )
+        measured = [
+            dict(index=node["index"], value=node["gateValue"])
+            for node in job.get("nodes", []) if "gateValue" in node
+        ]
+        if measured:
+            result["gateMeasurements"] = dict(metric=job["metric"], direction=job["direction"], candidates=measured)
         result["files"] = job.get("files")
         if job.get("dataset"):
             result["dataset"] = job["dataset"]

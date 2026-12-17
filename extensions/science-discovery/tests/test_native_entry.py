@@ -20,6 +20,29 @@ class NativeEntry(unittest.TestCase):
             self.assertEqual(d["objective"], hypothesis + sep + "测量分组误差")
         self.assertIn("普通实验", str(ui.experiment_heading(dict(objective="普通实验"))))
 
+    def test_saved_study_hint_matches_actions_on_upgrade(self):
+        self.state.update(shelf=dict(items=[dict(title="A", token="a", info="v1")]),
+                          carry_note="选择要接续的研究。")
+        empty = str(ui.saved_studies(self.state))
+        self.assertIn("恢复研究", empty)
+        self.assertIn("不会自动运行", empty)
+        self.assertNotIn("接续", empty)
+        self.state["branches"][0]["name"] = "B"
+        full = str(ui.saved_studies(self.state))
+        self.assertIn("新建任务", full)
+        self.assertNotIn("carry_load_", full)
+        self.assertIn("保存进度", full)
+        for q in ("恢复研究 1", "接续研究 1"):
+            self.assertEqual(ui.continuity.parse(q), "load:1")
+        self.assertIsNone(ui.continuity.parse("恢复研究 11"))
+        self.state["carry_note"] = "保存失败"
+        self.assertIn("保存失败", str(ui.saved_studies(self.state)))
+
+    def test_scorecard_hash_is_labeled_separately_from_result(self):
+        tool = dict(name="mcp_sdresearch_evolve_run", id="abc", sha="aaa")
+        self.assertIn("实验编号 abc · 评分规则 aaa", ui.tool_trace_label(tool))
+        self.assertEqual(ui.tool_trace_label(dict(name="read", sha="x")), "read · x")
+
     def test_only_propose_workable_parallelism(self):
         from package.plugins.research import programs
         for rounds in range(1, 41):

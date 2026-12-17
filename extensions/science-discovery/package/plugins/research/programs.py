@@ -509,6 +509,20 @@ class RolloutPlan:
                 for i in range(n_workers)]
 
 
+def retain_measurement(node, event, design):
+    """Keep the evaluator's raw units. Normalized scores can be clipped."""
+    if design.get("testGate"):
+        return
+    if event["type"] == "seeded":
+        key = "probeValue"
+        value = (design.get("probe") or {}).get("value")
+    else:
+        key = "gateValue"
+        value = (event.get("rawCriteria") or {}).get(design["metric"])
+    if type(value) in (int, float) and math.isfinite(value):
+        node[key] = value
+
+
 def run(d, data, generate, publish, cancel):
     from .sciencediscovery_evolve.engine import RunSpec
     from . import engines
@@ -646,9 +660,14 @@ def run(d, data, generate, publish, cancel):
                     provider="baseline" if not n else "project" if choices else "model",
                     label=d["files"][0] if not n else f"候选 {n}",
                 )
-                publish(nodes[n])
+                if k == "seeded":
+                    retain_measurement(nodes[n], e, d)
+                    publish(nodes[n])
             elif n in nodes and k == "evaluated":
                 nodes[n].update(gate=e.get("gateScore"), rollout=e.get("rolloutScore"))
+                retain_measurement(nodes[n], e, d)
+                if n:
+                    publish(nodes[n])
             elif n in nodes and k == "merged":
                 nodes[n]["accepted"] = e.get("accepted", False)
 

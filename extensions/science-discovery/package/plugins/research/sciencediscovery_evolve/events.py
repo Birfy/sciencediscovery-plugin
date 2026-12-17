@@ -261,7 +261,9 @@ def evaluated(
         for key, value in raw_criteria.items():
             number = finite(value)
             if number is not None:
-                measured[key] = round(number, 6)
+                # ScienceDiscovery WorkSwarm plugin change. Small error
+                # metrics must survive the event stream without becoming zero.
+                measured[key] = number
         event["rawCriteria"] = measured
     return event
 

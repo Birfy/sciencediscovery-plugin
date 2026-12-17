@@ -41,7 +41,7 @@ def parse(q):
         return "list"
     if q in ("继续上次研究", "接续上次研究"):
         return "load:1"
-    m = re.fullmatch(r"(接续研究|继续研究|忘记研究进度)\s*#?(10|[1-9])", q)
+    m = re.fullmatch(r"(接续研究|恢复研究|继续研究|忘记研究进度)\s*#?(10|[1-9])", q)
     if m:
         return ("drop:" if m[1] == "忘记研究进度" else "load:") + m[2]
 
@@ -180,7 +180,7 @@ def snapshot(s, sid):
 
 def resume(s, item):
     if occupied(s):
-        raise LookupError("当前会话已有研究。请在同一项目的新会话接续，保留这份进度。")
+        raise LookupError("当前会话已有研究。请在同一工作区新建任务后恢复。")
     data = deepcopy(item["data"])
     raw = json.dumps(data, ensure_ascii=False, sort_keys=True)
     if lab.digest(raw) != item["sha"] or forbidden(raw):
@@ -194,11 +194,10 @@ def resume(s, item):
     data["origins"] = (data.get("origins", []) + [origin])[-8:]
     for v in data.get("versions", []):
         v.setdefault("origin", origin)
-    if data["mode"] == "off":
-        data["mode"] = (
-            "tree" if data["branches"][data["active"]].get("research") else "report"
-        )
+    # Loading a checkpoint must not activate a mode the user already closed.
     data["page"] = data["mode"] if data["mode"] in ("tree", "evolve") else "versions"
+    if data["mode"] == "off" and not data.get("versions"):
+        data["page"] = "evolve" if data.get("design", {}).get("step") else "tree"
     s.clear()
     s.update(data)
 
@@ -221,6 +220,14 @@ def describe(item):
     )
 
 
+def list_hint(s, rows):
+    if not rows:
+        return "还没有保存的研究。"
+    if occupied(s):
+        return "当前会话已有研究。要恢复其他进度，请在同一工作区新建任务，再打开「已保存的研究」。"
+    return "点「恢复研究」载入进度。恢复后不会自动运行实验。"
+
+
 async def perform(ops, s, cmd):
     sid = ops.session_context.session_id
     s.pop("shelf", None)
@@ -229,13 +236,13 @@ async def perform(ops, s, cmd):
         ref, enabled, personal = await host(ops)
         if not enabled and not cmd.startswith("drop:"):
             raise LookupError(
-                "宿主记忆已关闭，无法保存或接续。仍可按编号忘记已保存的进度。"
+                "宿主记忆已关闭，无法保存或恢复。仍可按编号忘记已保存的进度。"
             )
         old = await recovery.get(ops, ref)
         rows = old.value if old.exists else []
         s["shelf"] = dict(personal=personal, items=[describe(i) for i in rows])
         if cmd == "list":
-            return "选择要接续的研究。" if rows else "当前范围还没有保存的研究。"
+            return list_hint(s, rows)
         if cmd == "save":
             item = snapshot(s, sid)
             rows = [item] + [i for i in rows if i["session"] != item["session"]]
