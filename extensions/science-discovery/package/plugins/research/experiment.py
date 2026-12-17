@@ -100,6 +100,9 @@ def summary(d):
     if d.get("kind") == "program" and not d.get("local"):
         result["budget"] = programs.budget(d)
         result["modelTokens"] = job.get("modelTokens", d.get("modelTokens"))
+    if d["status"] == "cancelled" and d.get("stoppedRequest"):
+        result["stoppedRequest"] = dict(d["stoppedRequest"])
+        result["usageIncomplete"] = d["stoppedRequest"]["phase"] == "model" or result.get("modelTokens") is None
     if d["status"] == "running" and d.get("pendingModel"):
         result["pendingModel"] = d["pendingModel"]
     if d.get("kind") == "program" and d["status"] == "done" and job.get("test"):
@@ -190,8 +193,29 @@ def create(s, q, flags=None):
     return d
 
 
+def cancel(d):
+    """Keep the last observed phase, never the request payload or a live marker."""
+    pending = d.pop("pendingModel", None)
+    if (d.get("step") == 4 and d.get("kind") == "program" and not d.get("local")
+            and isinstance(pending, dict) and pending.get("phase") in ("model", "returned")
+            and type(pending.get("number")) is int and pending["number"] > 0):
+        d["stoppedRequest"] = dict(phase=pending["phase"], number=pending["number"])
+    d.pop("launch", None)
+    d.update(status="cancelled", auto=False)
+
+
+def can_retry(d):
+    return d["status"] == "failed" or (
+        d["status"] == "cancelled" and d["step"] == 4 and d["kind"] == "program"
+        and bool(d.get("draft") or d.get("input"))
+    )
+
+
 def migrate(s):
     if s.get("design"):
+        d = s["design"]
+        if d.get("status") == "cancelled" and "pendingModel" in d:
+            cancel(d)
         return
     b = s["branches"][s["active"]]
     r = b.get("run") or {}
@@ -418,7 +442,7 @@ async def message(s, q, skills, ops):
             "停止实验",
             "停止运行",
         ):
-            d["status"] = "cancelled"
+            cancel(d)
             return True
         return False
     if cmd or not d or not d["step"] or d.get("new"):
@@ -429,7 +453,7 @@ async def message(s, q, skills, ops):
             flags["auto"] = True
         d = create(s, body, flags)
     elif d["status"] in ("design", "unsupported") and q in ("取消", "取消实验", "停止", "结束实验"):
-        d.update(status="cancelled")
+        cancel(d)
     elif d["status"] in ("done", "cancelled", "failed"):
         if q in ("重新运行", "重新开始", "重试", "重试实验"):
             previous = d
@@ -571,6 +595,12 @@ def describe(d):
             or "请发送「自动设计实验：计算目标与指标」准备草案，或用「实验清单：experiment.json」指定已有项目基线和评估器。"
         )
     if d["status"] == "cancelled":
+        stop = d.get("stoppedRequest")
+        if stop:
+            number = stop["number"]
+            when = (f"等待第 {number} 次模型回复时已停止。"
+                    if stop["phase"] == "model" else f"第 {number} 次模型回复已收到，评估完成前已停止。")
+            return when + "本次未生成成果。已提交的请求仍可能计费。"
         return "已取消本次实验。"
     if d["status"] == "failed":
         reason = d.get("error") or "实验中断，发送「重试」重新设计。"

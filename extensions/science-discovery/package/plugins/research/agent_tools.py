@@ -494,8 +494,8 @@ async def invoke(host, ops, name, args):
             return dict(status="not_found")
         if d["status"] not in ("running", "design", "unsupported"):
             return experiment.summary(d)
-        d.update(status="cancelled", request=req)
-        d.pop("launch", None)
+        experiment.cancel(d)
+        d["request"] = req
         await recovery.put(ops, STATE, s, expected_version=snap.version)
         if d["id"] in host.searches:
             host.searches[d["id"]][0].set()

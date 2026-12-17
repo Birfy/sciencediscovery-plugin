@@ -1372,6 +1372,12 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 )
             elif status == "done":
                 blocks.append(card(text(experiment.describe(d))))
+            elif status == "cancelled" and d.get("stoppedRequest"):
+                blocks.append(card(column(
+                    section("已停止搜索", muted(f"已计分 {count} / {d['rounds']}")),
+                    text(experiment.describe(d)),
+                    gap="sm",
+                )))
             elif interrupted:
                 blocks.append(card(column(
                     section("搜索中断", muted(f"已计分 {count} / {d['rounds']}")),
@@ -1396,7 +1402,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             partial = design.interrupted(state)
             if partial:
                 blocks.append(muted(f"保留了 {len(partial)} 个已计分候选。可在主对话点「选基线」重新验证。"))
-            if status == "failed" and mode == "evolve" and d["ix"] == ix:
+            if experiment.can_retry(d) and mode == "evolve" and d["ix"] == ix:
                 short = d["kind"] == "program" and "输出上限" in (d.get("error") or "")
                 blocks.append(row(
                     action("重新验证", f"ed_retry_{d['id']}_{d['step']}", type="primary"),
@@ -3432,7 +3438,7 @@ class Research:
                 st = unpack(snap)
                 d = st.get("design", {})
                 if d.get("status") == "running":
-                    d.update(status="cancelled")
+                    experiment.cancel(d)
                     if d["id"] in self.searches:
                         self.searches[d["id"]][0].set()
                 if running:
@@ -3731,7 +3737,7 @@ class Research:
                 ):
                     return receipt
                 if key.startswith("ed_retry_"):
-                    if d["status"] != "failed" or d["ix"] != state["active"]:
+                    if not experiment.can_retry(d) or d["ix"] != state["active"]:
                         return receipt
                     # The previous anchor can belong to a plain chat on older builds.
                     # Retrying from the board starts a fresh, unapproved design.
@@ -3740,7 +3746,7 @@ class Research:
                 elif key.startswith("ed_stop_"):
                     if d["status"] not in ("design", "running"):
                         return receipt
-                    d.update(status="cancelled")
+                    experiment.cancel(d)
                 elif d["status"] != "design":
                     return receipt
                 elif key.startswith("ed_budget_"):
@@ -3753,8 +3759,13 @@ class Research:
                     await experiment.forward(d, ops)
                 d.pop("launch", None)
                 await recovery.put(ops, STATE, state, expected_version=snapshot.version)
+                # Once the cancellation is durable, signal the model task before
+                # any potentially slow panel refresh.
+                if d["status"] == "cancelled":
+                    await self.launch(ops, d)
                 await self.repaint(ops, d)
-                await self.launch(ops, d)
+                if d["status"] != "cancelled":
+                    await self.launch(ops, d)
                 return receipt
             if key.startswith("cancel_review_"):
                 if not cancel_review(state, key) or sid in self.jobs:

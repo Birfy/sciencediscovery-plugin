@@ -1,3 +1,28 @@
+# ScienceDiscovery 0.9.106 在模型生成程序期间停止实验
+
+安装包 SHA-256 为 `ead7c8569e003dc03e0e19f71d9416bb817f4d02dd0118394b31c82f9d002702`。在 Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14 下运行 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版。未修改宿主。版本标识差异见 0.9.105 的环境说明。
+
+对照 [原版 SD 的停止语义](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/cancellation.py#L15-L33)。本次验证用户主动停止，保留已经计分的进展，不追加留出测试。预算耗尽时的收尾另行验证。
+
+| 桌面操作 | 结果 | 证据 |
+|---|---|---|
+| 0.9.105 在研究树节点 6 沿用已中止实验的 #1，确认基线和预算，OpenEvolve 收到首段流后点「停止实验」 | 已取消，未出现新候选，原始状态仍留有 pendingModel。点击至本地客户端断开约 0.893 秒 | prior.png、oldBudget.png、oldStart.png、oldStopped.png、proof/old.jsonl、proof/oldAfter.json、proof/oldDelayed.json |
+| 「我的扩展」上传 0.9.106，回到原会话点「重新验证」 | 235 项核对通过。旧记录显示已取消，历史检查点未保留请求阶段。新实验回到第 1 步，需要重新确认。宿主 MCP 注册 0.9.106，热升级时实际响应仍为 0.9.105，插件自检发现差异，试跑使用 0.9.106 | install106.png、installed.txt、versions.txt、upgrade.png、retry.png、proof/retry.json、hotProbe.png |
+| 选择提高预算，确认并启动 OpenEvolve，收到首段流后点停止 | 客户端约 0.557 秒后断开。看板说明正在等待第 1 次模型回复时停止，0/1 计分。记录中只保留停止阶段和编号，清除 pendingModel | openBudget.png、openStart.png、openStopped.png、proof/open.jsonl、proof/openBefore.json、proof/openAfter.json |
+| 退出测试 Electron，再启动并打开同一会话看板 | 记录与退出前一致，未重发。4 项服务、17 个技能及 9 个专家模板清单保持一致。三项引擎自检都报 0.9.106。刚启动时网关尚未就绪，等待就绪后复查通过 | reopened.png、proof/openRestart.json、proof/boot.txt、proof/resources.json、proof/hot.json、proof/reboot.json |
+| 再次重新验证，在主对话发送「改用 PUCT」，确认试跑和提高后的预算，收到首段流后点停止 | 新 ID 仍指向节点 6 的同一基线。客户端约 0.463 秒后断开。看板显示已停止，计分仍为 0/1 | puctProbe.png、puctBudget.png、puctStart.png、puctStopped.png、proof/switch.json、proof/puct.jsonl、proof/puctAfter.json |
+| PUCT 重新验证，使用标准预算，在非流式请求发出后点击停止 | 点击至客户端关闭约 0.253 秒。约 81.5 秒后上游返回 HTTP 200，此时客户端已关闭。再次核对状态，未写入迟到结果 | standardProbe.png、standardBudget.png、standardStart.png、standardStopped.png、proof/standard.jsonl、proof/standardLate.json |
+
+## 验证方法和边界
+
+沿用节点 6 的五点差分实验，基线 β 为 −0.07。四次在已安装的桌面端使用主对话确认并通过 sdresearch 试跑。以用户指定的模型服务为上游，测试机的本地转发器仅允许指定的 deepseek-flash 程序请求。每次放行一个请求，记录原始请求的 SHA-256、模型名称、流式标志、时间与 HTTP 状态，不归档密钥、请求正文或模型输出。没有使用录制的模型回复。old、open、puct、standard 的记录均在 proof 目录。Before 表示停止前，After 表示停止后，Late 表示稍后读回的状态。
+
+计时从自动化调用点击动作前的时间戳起，到本机转发器读到客户端 EOF 为止，包含界面响应延迟。流式测试先观察到上游 HTTP 200 和首行响应，未检查首行是否含候选代码。链路断开只能证明本地客户端已经关闭。对端可能继续运行，服务端计费需按服务商记录核对。标准预算下，测试转发器主动等待已发出请求的上游响应，以便检查迟到的数据能否影响会话。
+
+各次都只有基线计分，未发布新候选、优选、留出测试或 v14。已将现场会话的版本、实验列表和分支逐项与 v13 时的快照比较，布尔结果保存在 unchanged，不公开全部会话。安装包内未包含测试转发器。独立复核可在解压目录运行 `sha256sum -c SHA256SUMS` 及 `python3 proof/check.py`。脚本读取基线常量，由三角恒等式复算 576 个验证点的 MAE 为 0.045106880289，核对已保存的候选来源、评估器哈希、请求阶段、事件顺序和重启状态。它无法代替现场的网络与桌面测试。
+
+253 项单元测试通过。archive.log 和 replay.log 含离线检查，不能作为模型实测结果。未覆盖服务商账单、全部模型后端、已收到候选但尚未评估时停止的桌面操作、预算耗尽后的最终评估、原队列续跑或其他平台。热升级后宿主 MCP 仍可能保留旧连接。Linux 开发容器在实验已停的情况下退出也复现了服务树退出告警，仅剩 Z 状态 esbuild。两份宿主报告均未提交成功。
+
 # ScienceDiscovery 0.9.105 桌面重启与实验恢复
 
 安装包 SHA-256 为 `f577cf3be4fa202ca463c5b9487d406f25cd8bb172fe9127f7e3d2f83c767a4d`。Debian 13 x86_64 容器，Xvfb，Python 3.12.14，Electron 43.7.6，个人模式，未修改宿主。WorkSwarm 使用 [v0.2.11.beta1 的源码](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753)，运行入口 main.cjs 与该标签的 Git blob 一致。标签内 Electron package.json 标为 0.2.5.beta1，顶层 pyproject.toml 标为 0.2.9.beta5。测试为开发构建，未覆盖正式分发包或 macOS。

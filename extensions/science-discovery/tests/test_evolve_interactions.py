@@ -38,6 +38,39 @@ class Interactions(unittest.IsolatedAsyncioTestCase):
         ui.update(self.state, "pick_off", None)
         self.assertNotIn("草案已保留", str(ui.view(ui.PANEL, self.state)))
 
+    async def test_stop_during_generation(self):
+        d = self.plan
+        d.pop("error")
+        d.update(status="running", kind="program", input="run.json", launch=True,
+                 pendingModel=dict(number=2, phase="model", payload="secret"), modelTokens=17)
+        self.assertTrue(await experiment.message(self.state, "停止实验", [], None))
+        self.assertFalse(d["auto"])
+        self.assertNotIn("launch", d)
+        self.assertNotIn("pendingModel", d)
+        self.assertEqual(d["stoppedRequest"], {"number": 2, "phase": "model"})
+        for state in (self.state, recovery.clean(self.state)):
+            summary = experiment.summary(state["design"])
+            self.assertTrue(summary["usageIncomplete"])
+            self.assertEqual(summary["evaluated"], 0)
+            self.assertNotIn("secret", str(summary))
+            panel = str(ui.view(ui.PANEL, state))
+            self.assertIn("等待第 2 次模型回复时已停止", panel)
+            self.assertIn("仍可能计费", panel)
+            self.assertIn("重新验证", panel)
+            self.assertNotIn("重新验证", str(ui.reply_view(state, "original")))
+
+    def test_cancelled_legacy_reply_is_not_pending(self):
+        d = self.plan
+        d.update(status="cancelled", kind="program", modelTokens=44,
+                 pendingModel=dict(phase="returned", number=1))
+        experiment.migrate(self.state)
+        experiment.migrate(self.state)
+        self.assertNotIn("pendingModel", d)
+        self.assertIn("评估完成前已停止", experiment.describe(d))
+        self.assertFalse(experiment.summary(d)["usageIncomplete"])
+        self.assertFalse(experiment.can_retry(d))
+        self.assertFalse(experiment.can_retry(dict(d, input="example", step=2)))
+
     async def test_terminal_and_live_turns_are_read_only(self):
         for status in ["failed", "cancelled", "done", "running"]:
             self.plan.update(status=status)
