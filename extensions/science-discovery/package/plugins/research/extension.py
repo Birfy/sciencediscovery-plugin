@@ -909,7 +909,12 @@ def view(slot, state, image_url=None, files=None, preview=None):
             )
         v = next((x for x in versions if x["id"] == state.get("version")), versions[-1])
         from . import evidence
-        if evidence.reproduction(state, v):
+        project = evidence.project_action(v)
+        if project:
+            export = row(export, action(
+                f"附源码复算 v{v['id']}", project, openPanel="reader"
+            ), wrap=True)
+        elif evidence.reproduction(state, v):
             export = row(export, action(
                 f"复算包 v{v['id']}", "export_reproduction", openPanel="reader"
             ), wrap=True)
@@ -1302,6 +1307,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             section(f"成果版本　{len(versions)} / {lab.VERSION_LIMIT}", export),
             card(
                 row(icon("file-text"), picker, wrap=True),
+                *([muted("附源码复算会读取项目清单，核对并附上基线和评估器。")] if project else []),
                 row(icon("git-branch"), muted("  ›  ".join(v["path"])), wrap=True),
                 row(
                     muted(f"{len(v['sources'])} 条证据"),
@@ -3867,6 +3873,20 @@ class Research:
                 finally:
                     self.jobs.discard(sid)
                 return receipt
+            if isinstance(key, str) and key.startswith("export_project_"):
+                from . import evidence
+                target = event.event_input.target
+                if (target.slot_id != PANEL or target.instance_key not in ("", "notebook")
+                        or state.get("page") != "versions" or not state.get("versions")):
+                    return receipt
+                current = state.get("version") or state["versions"][-1]["id"]
+                selected = next((v for v in state.get("versions", []) if v["id"] == current), {})
+                if key != evidence.project_action(selected):
+                    return receipt
+                state["export_project"] = key
+                key = "export_reproduction"
+            elif key in ("export_sd", "export_reproduction"):
+                state.pop("export_project", None)
             if key in ("export_sd", "export_reproduction"):
                 state.pop("export_version", None)
                 if key == "export_reproduction" and state.get("versions"):

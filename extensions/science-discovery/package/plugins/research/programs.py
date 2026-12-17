@@ -177,8 +177,7 @@ async def read_file(ops, name, limit):
         ) from None
 
 
-async def load(ops, name):
-    src = await read_file(ops, path(name, ".json"), 8192)
+def parse_manifest(src):
     try:
         m = json.loads(src)
         if (
@@ -219,6 +218,12 @@ async def load(ops, name):
             "清单无效。请提供 objective、baseline、evaluator，候选数应等于预算（1–40），指标范围必须递增。"
         ) from None
     workers = parallelism(rounds, m.get("workers", 1))
+    return m, names, rounds, workers
+
+
+async def load(ops, name):
+    src = await read_file(ops, path(name, ".json"), 8192)
+    m, names, rounds, workers = parse_manifest(src)
     data = [
         await read_file(
             ops, str(PurePosixPath(name).parent / f), 64000 if i == 1 else 12000
@@ -227,12 +232,12 @@ async def load(ops, name):
     ]
     meta = dict(
         input=name,
-        objective=task,
+        objective=m["objective"],
         rounds=rounds, workers=workers,
-        metric=metric,
-        direction=direction,
-        bounds=[lo, hi],
-        local=bool(choices),
+        metric=m.get("metric", "quality"),
+        direction=m.get("direction", "maximize"),
+        bounds=m.get("range", [0, 1]),
+        local=bool(m.get("candidates")),
         files=names,
         hashes=[lab.digest(x) for x in [src, *data]],
     )

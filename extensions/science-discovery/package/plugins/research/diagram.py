@@ -150,7 +150,19 @@ async def export_page(ops, state, token):
     materials = None
     if number:
         selected = next((v for v in state["versions"] if v["id"] == number), {})
-        materials = evidence.reproduction(state, selected)
+        if state.get("export_project"):
+            from . import programs
+            try:
+                materials = await evidence.project_reproduction(ops, selected, state["export_project"])
+            except (programs.ExperimentError, KeyError, TypeError, ValueError) as exc:
+                message = str(exc) if isinstance(exc, programs.ExperimentError) else "记录不完整，无法核验。"
+                return await publish_html(ops, (
+                    '<meta charset="utf-8"><main style="font:15px/1.7 system-ui;margin:32px">'
+                    f'<h3>未生成 v{int(number)} 复算包</h3><p>{escape(message)}</p>'
+                    '<p>回到「成果」重新点击「附源码复算」，也可导出不附源码的普通研究包。</p></main>'
+                ))
+        else:
+            materials = evidence.reproduction(state, selected)
         if not materials:
             return await publish_html(ops, '<meta charset="utf-8"><p>该版本缺少可核验的草案或源码，请返回成果页重新选择。</p>')
         extra = (f"<p>含 v{int(number)} 的基线、评估器、优选代码及测试分片。"
@@ -166,6 +178,8 @@ async def export_page(ops, state, token):
         if len(payload) < 990000
         else "<p>研究包超出宿主的单文件限制，请先单独保存所需版本。</p>"
     )
+    disclosure = ("附有所选实验的项目基线和评估器，未附加其他项目文件或完整会话。"
+                  if materials and state.get("export_project") else "未附加完整会话和项目原文件。")
     html = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'">
     <meta name="referrer" content="no-referrer">
@@ -174,7 +188,7 @@ async def export_page(ops, state, token):
     a{{display:inline-block;font-weight:600;background:#315ae8;color:white;border-radius:9px;padding:8px 18px;text-decoration:none;margin-top:12px}}</style>
     <small>ScienceDiscovery　/　研究包</small><h2>{escape(state["branches"][0]["name"])}</h2>
     <div>{len(state["branches"])} 个分支　·　{nodes} 个研究树节点　·　{len(state.get("versions", []))} 个版本　·　{len(raw) / 1024:.1f} KB</div>
-    <p>包含本会话的研究树、证据、演化记录、成果正文及溯源。可能包含敏感内容，分享前请检查。未附加完整会话和项目原文件。</p>
+    <p>包含本会话的研究树、证据、演化记录、成果正文及溯源。可能包含敏感内容，分享前请检查。{disclosure}</p>
     {extra}{link}</html>"""
     return await publish_html(ops, html)
 

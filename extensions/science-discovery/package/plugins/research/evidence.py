@@ -93,6 +93,71 @@ def reproduction(state, v):
     )
 
 
+def project_action(v):
+    """Offer an explicit action only for a complete, identified project result."""
+    from . import programs
+
+    job = v.get("judgment") or {}
+    hashes = job.get("files") or {}
+    name = job.get("sample")
+    if (v.get("cut") or v.get("file") != "candidate.py" or not job.get("test")
+            or job.get("method") not in ("puct", "open")
+            or not isinstance(name, str) or name not in hashes
+            or not re.fullmatch("[0-9a-f]{32}", job.get("id", ""))
+            or not isinstance(v.get("text"), str)):
+        return None
+    try:
+        programs.path(name, ".json")
+    except programs.ExperimentError:
+        return None
+    sha = sha256(v["text"].encode()).hexdigest()
+    if v.get("sha") != sha or not any(
+        n.get("index") == job.get("winner") and n.get("sha") == sha
+        for n in job.get("nodes", [])
+    ):
+        return None
+    return f"export_project_{v['id']}_{job['id']}"
+
+
+async def project_reproduction(ops, v, action):
+    """Read only the selected run's manifest and two hash-locked source files."""
+    from pathlib import PurePosixPath
+    from . import programs
+    from .sciencediscovery_evolve.shard_roles import cases_for
+
+    if not action or action != project_action(v):
+        raise programs.ExperimentError("所选成果已变化，请回到成果页重新选择。")
+    job = v["judgment"]
+    name, hashes = job["sample"], job["files"]
+
+    async def verified(label, key, relative, limit):
+        if key not in hashes:
+            raise programs.ExperimentError(f"缺少{label}的原始摘要，无法核验。")
+        content = await programs.read_file(ops, relative, limit)
+        if sha256(content.encode()).hexdigest() != hashes[key]:
+            raise programs.ExperimentError(f"{label}已变化。请恢复到实验时的版本后重试。")
+        return content
+
+    manifest = await verified("清单", name, name, 8192)
+    m, names, _, _ = programs.parse_manifest(manifest)
+    if (job["metric"] != m.get("metric", "quality")
+            or job["direction"] != m.get("direction", "maximize")):
+        raise programs.ExperimentError("评分指标或方向与已保存的实验不一致。")
+    parent = PurePosixPath(name).parent
+    sources = {"candidate.py": v["text"]}
+    for label, key, dest, limit in (("基线", names[0], "baseline.py", 12000),
+                                    ("评估器", names[1], "evaluate.py", 64000)):
+        sources[dest] = await verified(label, key, str(parent / key), limit)
+    return sources, dict(
+        version=v["id"], runId=job["id"], method=job["method"], metric=job["metric"],
+        direction=job["direction"], test=job["test"], scorecard=job["scorecard"],
+        shards=list(cases_for([8, 9], 10, 0)),
+        sha256={k: sha256(value.encode()).hexdigest() for k, value in sources.items()},
+        contract=m["objective"], manifestSha256=hashes[name],
+        runtimeVersion=job.get("runtimeVersion"), workers=job.get("workers", 1),
+    )
+
+
 def reference_lists(history):
     """Keep search hits separate from references deliberately saved as evidence."""
     for version in history:
@@ -160,7 +225,7 @@ def archive(state, token, *, reproduce=None):
         add("experiment/run.json", encode(metadata))
         instructions = (
             f"\n\n## v{metadata['version']} 复算材料\n\n"
-            "research/experiment 下为未经信任的生成代码。请先审阅，仅在隔离环境运行。"
+            "research/experiment 下的代码可能来自项目文件或模型。请先审阅，仅在隔离环境运行。"
             "使用相同 Python 环境，分别将 baseline.py 和 candidate.py 作为 candidate.py，"
             "与 evaluate.py 放入不同的干净目录。将 SCIENCE_AGENT_SHARDS 设为 run.json "
             "中 shards 的逗号分隔值，SCIENCE_AGENT_RESULT 设为各自的结果文件路径。"
@@ -179,6 +244,9 @@ def archive(state, token, *, reproduce=None):
     omissions = [
         "不含会话原文、外部项目文件、运行环境和完整执行轨迹。截断的版本只包含保存的片段。"
     ]
+    if reproduce and "manifestSha256" in reproduce[1]:
+        omissions[0] = ("附有所选成果的项目基线、评估器和优选代码。未附加其他项目文件、"
+                        "会话原文、运行环境或完整执行轨迹。截断的版本只包含保存的片段。")
     files["README.md"] = (
         "# ScienceDiscovery · WorkSwarm\n\nresearch/tree.json 保存研究树、证据与演化记录。"
         "history.json 保存版本来源与完整正文摘要。version-*.md 是留存正文。\n\n"
@@ -203,9 +271,9 @@ def archive(state, token, *, reproduce=None):
         createdAt=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.108",
+            version="0.9.109",
             plugin="science.discovery.native",
-            pluginVersion="0.9.108",
+            pluginVersion="0.9.109",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

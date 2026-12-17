@@ -105,3 +105,66 @@ class PackageTests(unittest.TestCase):
         j = v["judgment"]
         j["files"]["project.json"] = j["files"].pop("会话实验草案")
         self.assertIsNone(evidence.reproduction(self.state, v))
+
+
+class ProjectPackage(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        from types import SimpleNamespace
+        from unittest.mock import AsyncMock
+
+        self.manifest = json.dumps(dict(
+            baseline="src/base.py", evaluator="grader.py", objective="Measure loss",
+            metric="loss", direction="minimize", candidates=["trial.py"],
+        ))
+        self.data = {"work/run.json": self.manifest, "work/src/base.py": "base",
+                     "work/grader.py": "private-evaluator"}
+        files = {"work/run.json": lab.digest(self.manifest), "src/base.py": lab.digest("base"),
+                 "grader.py": lab.digest("private-evaluator"), "trial.py": lab.digest("trial")}
+        self.v = dict(file="candidate.py", id=3, text="trial", sha=lab.digest("trial"),
+                      judgment=dict(method="open", sample="work/run.json", files=files,
+                                    id="1"*32, test=[1, 0], winner=1, scorecard="score",
+                                    metric="loss", direction="minimize",
+                                    nodes=[dict(index=1, sha=lab.digest("trial"))]))
+        self.action = evidence.project_action(self.v)
+        async def read(path):
+            return dict(status="ready", file={"content": self.data[path]})
+        self.ops = SimpleNamespace(session=SimpleNamespace(read_file=AsyncMock(side_effect=read)))
+
+    async def test_export_only_verified_project_inputs(self):
+        self.assertTrue(self.action)
+        self.assertIsNone(evidence.reproduction({}, self.v))
+        self.ops.session.read_file.assert_not_called()
+        src, meta = await evidence.project_reproduction(self.ops, self.v, self.action)
+        self.assertEqual(self.ops.session.read_file.await_count, 3)
+        self.assertEqual(src, {"baseline.py": "base", "evaluate.py": "private-evaluator",
+                               "candidate.py": "trial"})
+        self.assertEqual(meta["shards"], [9, 6])
+        self.assertEqual(meta["manifestSha256"], lab.digest(self.manifest))
+        self.assertEqual(meta["sha256"], {k: lab.digest(v) for k,v in src.items()})
+
+    async def test_no_read_for_stale_action_and_incomplete_result(self):
+        from package.plugins.research.programs import ExperimentError
+        for v in [dict(self.v, id=1), dict(self.v, cut=True), dict(self.v, text="changed")]:
+            with self.assertRaises(ExperimentError):
+                await evidence.project_reproduction(self.ops, v, self.action)
+        self.ops.session.read_file.assert_not_called()
+
+    async def test_input_mismatch_aborts_on_first_changed_file(self):
+        from package.plugins.research.programs import ExperimentError
+        for count, path in enumerate(self.data, 1):
+            self.data[path] += "!"
+            self.ops.session.read_file.reset_mock()
+            with self.assertRaisesRegex(ExperimentError, "已变化"):
+                await evidence.project_reproduction(self.ops, self.v, self.action)
+            self.assertEqual(self.ops.session.read_file.await_count, count)
+            self.data[path] = self.data[path][:-1]
+
+    async def test_forbidden_path_never_read(self):
+        from package.plugins.research.programs import ExperimentError
+        j = self.v["judgment"]
+        j["sample"] = "../run.json"
+        j["files"][j["sample"]] = lab.digest(self.manifest)
+        self.assertIsNone(evidence.project_action(self.v))
+        with self.assertRaises(ExperimentError):
+            await evidence.project_reproduction(self.ops, self.v, self.action)
+        self.ops.session.read_file.assert_not_called()

@@ -1,3 +1,34 @@
+# ScienceDiscovery 0.9.109 项目实验复算包
+
+安装包 SHA-256 为 `be8f3f4ab09e0434fd2399d967efad41b944ffe224704e1b02de8d271f2466d1`。实测使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14，未修改宿主。版本标识差异见 0.9.105 的环境说明。
+
+## 操作和边界
+
+在「科研笔记 → 成果」选中已完成的项目程序实验，点击「附源码复算 v…」，在 SD 阅读器下载 .sdresearch。该按钮对应选中的版本和实验标识。只有项目清单、基线、评估器和优选代码都能匹配运行时的摘要，才会生成附源码包。通过宿主的会话文件接口读取，不读取项目里的其他候选。普通「导出研究包」只打包会话已保存的内容，仍可能含成果代码。打包不会执行代码。
+
+研究包是 evidence 类型。复算文件在逻辑路径 research/experiment 下，含 baseline.py、evaluate.py、candidate.py 和 run.json。run.json 提供实验标识、指标、方向、测试分片、期望结果和源码摘要。此功能用于复算最终留出分数，不重演模型生成过程和搜索队列。依赖环境、原始项目目录及外部数据未附带。分享前须检查代码和会话资料。
+
+## 实测
+
+| 桌面操作 | 结果 | 证据 |
+|---|---|---|
+| 上传 ZIP 覆盖 0.9.108，进入原会话 | 核对 235 个安装文件。原有 21 份成果保留，历史项目实验出现新入口 | install.png、installed.txt、before.png、after.png |
+| 选择 OpenEvolve v21 下载复算包 | 包内有四个复算文件，基线与优选 MAE 分别为 0.045233081870 和 0.045131772842 | v21.png、proof/v21 |
+| 在测试项目的评估器追加一行注释，再点 v21 | 提示评估器已变化，没有下载链接。此时导出普通研究包仍成功，不含上述四个文件 | changed.png、normal.png、proof/changes.txt |
+| 恢复评估器再导出同一版本 | 四个文件与原 v21 逐字节相同，无需新建实验 | restored.png、proof/results.json |
+| 切换到 PUCT 项目候选 v17 和 OpenEvolve 会话草案 v15，分别导出 | v17 复算出 0.045233081870 → 0.045234387547，v15 为 0.045187018903 → 0.045232784742，均保留真实退步 | select17.png、select15.png、v17.png、v15.png、proof/v17、proof/v15 |
+| 关闭并重启测试桌面，再次导出 v21 | 两次选择之间的 v15 仍可见。重新选择 v21 后四个复算文件与重启前一致。9 份专家模板、17 项技能和 4 组服务工具快照一致 | reopened.png、reboot.png、proof/before.json、proof/hot.json、proof/boot.json |
+
+在扩展热升级后，宿主 MCP 配置显示 0.9.109，原连接仍回报 0.9.108。导出无需重启。冷启动后 PUCT、OpenEvolve、研究树三项均回报 0.9.109，见 versions.txt 和 proof/boot.txt。依赖沿用原环境。本轮没有再次请求模型，v20 和 v21 的真实模型请求及实验记录见 0.9.108。
+
+## 独立检查
+
+从真实桌面下载普通研究包一份、复算包五份。校验包清单、对象摘要、全部版本正文与历史摘要。通过原版 [SD 导入实现](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/packages/research-package/src/index.ts#L768) 的内存导入和流式导入分别读取六个包，比较记录与下载包摘要。两种路径均通过。见 proof/import.mts、proof/import.log。此项验证为原版导入库实测，未在原版 Desktop 界面逐个导入。
+
+复算包的基线和候选代码分别在新的 bubblewrap 隔离目录中执行，测试分片为 9、6。十次执行均返回有效指标，数值与保存记录完全一致。见 proof/isolated.txt 和 proof/results.json。另以三角恒等式对 288 个留出点独立复算，容差 1e−10。验收材料保留三份不同实验的复算文件和摘要，省略含其他会话记录的整包。下载、解压后运行 `sha256sum -c SHA256SUMS` 及 `python3 proof/check.py` 即可核对。该校验只读取数值与源码摘要，不执行下载的候选程序。
+
+补充检查包括 262 项单元测试、安装包归档和回放。未验证 Windows、macOS、多用户和超限研究包。项目文件已删除或被修改时需恢复原始输入才可生成复算包。宿主单个界面资源限制仍影响超大导出。
+
 # ScienceDiscovery 0.9.108 程序实验的扩展预算和同步并行
 
 安装包 SHA-256 为 `339db4cd9e7532f3fe478d39de7477ba6034088380730d257cea60f3390174ee`。实测使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14，未修改宿主。版本标识差异见 0.9.105 的环境说明。
