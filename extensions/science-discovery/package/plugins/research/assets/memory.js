@@ -20,6 +20,7 @@ function locate(n) {
 function row(parent,relation,n) {
   const b = append(parent,"button","","row");
   append(b,"small",relation);
+  if(relation.startsWith("→ 引用") || relation.startsWith("← 引用")) b.classList.add("citation");
   append(b,"span",n.title);
   if(n.experiment) append(b,"small",n.experiment,"experiment");
   b.title = n.goal || n.title;
@@ -50,9 +51,9 @@ function dot(n,x,y,root=false) {
     if (event.key === "Enter" || event.key === " ") {event.preventDefault();locate(n)}
   };
   draw(g,"title",{},n.title);
-  const tone = {文献:"#087967",证据:"#087967",成果:"#6552b7",演化:"#99530b",工具:"#566276",运行:"#12637d",输入文件:"#4f6e49"};
+  const tone = {文献:"#087967",证据:"#087967",成果:"#6552b7",演化:"#99530b",工具:"#566276",运行:"#12637d",输入文件:"#4f6e49",来源文件:"#117868"};
   draw(g,"circle",{cx:x,cy:y,r:root?29:19,fill:root?"#215fce":tone[n.kind]||"#46688f"});
-  draw(g,"text",{x,y:y+4,"text-anchor":"middle",fill:"white","font-size":n.kind.length>2?10:13},n.kind);
+  draw(g,"text",{x,y:y+4,"text-anchor":"middle",fill:"white","font-size":n.kind.length>=4&&!root?8:n.kind.length>2?10:13},n.kind);
   const title = Array.from(n.title);
   draw(g,"text",{x,y:y+(root?46:35),"text-anchor":"middle",fill:"var(--fg)","font-size":12},
        title.length>9?title.slice(0,8).join("")+"…":n.title);
@@ -66,7 +67,12 @@ function show(n) {
   article.replaceChildren();
   append(article,"span",n.kind,"tag");
   append(article,"b",n.title);
-  if(n.experiment) {
+  if(Number.isInteger(n.referenceCount)) {
+    append(article,"p","正文中有 "+n.referenceCount+" 项可追溯引用。输入版本和证据快照仅表示当时的可用材料。","reference-count");
+    const details=append(article,"details","");
+    append(details,"summary","保存时间、校验值与正文摘录");
+    append(details,"small",n.detail);
+  } else if(n.experiment) {
     append(article,"span",n.experiment,"algorithm");
     if(n.goal) append(article,"p",n.goal);
     if(n.measurement) append(article,"strong",n.measurement);
@@ -76,8 +82,10 @@ function show(n) {
   } else if(n.detail) append(article,"small",n.detail);
   article.scrollTop=0;
   const nearby=new Set();
-  for(const [a,b,t] of data.edges) {
-    if (a!==n.key && b!==n.key) continue;
+  const related=data.edges.filter(([a,b])=>a===n.key||b===n.key);
+  const rank=([a,b,t])=>t.startsWith("引用") ? (a===n.key ? 0 : 1) : 2;
+  related.sort((a,b)=>rank(a)-rank(b));
+  for(const [a,b,t] of related) {
     const v=graph.get(a===n.key?b:a);
     if(!v) continue;
     nearby.add(v);
@@ -89,7 +97,7 @@ function show(n) {
   const ordered=Array.from(nearby);
   const visible=n.kind==="运行"
     ? ordered.sort((a,b)=>Number(a.kind==="输入文件")-Number(b.kind==="输入文件")).slice(0,8)
-    : ordered.slice(-8);
+    : related.some(edge=>rank(edge)<2) ? ordered.slice(0,8) : ordered.slice(-8);
   const points=visible.map((v,i) => {
     const angle=i*2*Math.PI/visible.length-Math.PI/2;
     const x=230+158*Math.cos(angle),y=153+119*Math.sin(angle);

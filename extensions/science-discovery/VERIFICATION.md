@@ -1,3 +1,25 @@
+# ScienceDiscovery 0.9.172 科研记忆图谱中的报告来源
+
+安装包 SHA-256 为 `cd71a99acac22788a4dde27b3b2668ee8af4930ec6634f5c7878218b6b5b5363`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 对照范围
+
+原版 [Desktop 固定版本](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop) 的报告可逐处点击文件来源，实测见 170 的原版记录。原版图谱分别处理 [派生输入](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/memory-graph/src/sciencediscovery_memory_graph/query.py#L530-L546) 和 [正向及反向引用](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/memory-graph/src/sciencediscovery_memory_graph/query.py#L1410-L1439)。本轮仅对照该实现，没有在原版图谱上重跑同一组报告。
+
+## 实际操作与结果
+
+1. 恢复 Linux 测试桌面后重启 171。打开真实报告会话的「科研笔记 → 图谱」。v4 正文标注文件和 v2，结果却都列为来源文件或输入版本。v2 和 v3 的关系未区分，三个报告的名称均为「主问题」。见 before171.png、v4before.png。
+2. 「扩展 → 我的扩展 → 创建 → 上传文件创建」上传 172，见 upload172.png、installed172.png。安装目录逐一核对 241 个文件。版本检查见 versions.txt。宿主直接调用 sdresearch 仍返回 143，插件独立连接已通过 172 自检。未改 WorkSwarm 的 MCP 配置。
+3. 回到同一任务，原来的阅读器页签已载入 172 的图谱，仍为 7 个节点、18 条关系。点 v4 看到两项引用，文件 v1 与报告 v2。v3 作为输入保留。沿引用点进 v2，再点文件 v1，看到 v2、v3、v4 的反向关联。v3 两处引用同一文件只计一次。见 after172.png、v4after.png、v2after.png、fileafter.png、v3after.png。
+4. 保持图谱打开，发「查文献 doi：10.1038/nature14539」。宿主 mcp_sdliterature_search 返回 Crossref 题录，图谱自动变成 10 个节点和 23 条关系。发「记为证据 1」变为 11 个节点和 25 条关系。点击证据和题录，确认关联文献与本次检索成果 v5。返回 v4，新增证据没有写回旧报告。见 live172.png、record172.png、liveSave172.png、evidence.png、paper.png、v4later.png。
+5. 打开「科研笔记 → 成果」，选择 v4，点「溯源 → 关联图谱」。加载完成前短暂显示原位置。新增一条人工核对笔记再发「撤回证据 2」。关系数从 25 增至 26 再回到 25，图谱起点一直是 v4。见 trace4.png、center4.png、focus4.png、focusedNew.png、focusedUndo.png。
+
+## 复核与限制
+
+运行 `python proof/check.py`，核对升级前后报告、供给模型的材料、实际引用、题录和阅读器图数据。visible.json、newNote.json、undoNote.json 取自实际打开的阅读器，省略节点详情。报告和六条 HTTP 成功记录来自 171 的真实模型批次。本轮只新查题录和图谱，未重新生成报告，未读取论文全文。370 项自动测试通过。
+
+普通图谱内点击只改变临时位置。内容刷新回到本次打开时指定的起点，无法保留每一次跳转。WorkSwarm beta1 的[消息桥接策略](https://github.com/openJiuwen-ai/jiuwenswarm/blob/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753/jiuwenswarm/channels/web/frontend/src/features/webui/iframeMessageBridge.ts#L8-L12) 未向本插件开放该能力。引用依据为受支持的正文标记，不代表核验了文献内容。未覆盖 macOS、全新安装、多人并发和原版整套引用路径。
+
 # ScienceDiscovery 0.9.171 从报告消息查看来源
 
 安装包 SHA-256 为 `a3a1e928e535dbb466e1f038f278afc83e4735d10ebef484d093ce0e946ec1d4`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

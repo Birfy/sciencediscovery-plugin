@@ -39,6 +39,43 @@ class ReportRefs(unittest.TestCase):
         lab.save(s,"another","Different report")
         self.assertFalse(ui.update(s,key,None))
 
+    def test_graph_separates_citations_from_snapshot_even_after_exit(self):
+        from package.plugins.research import memory
+        self.report["citations"][0]["url"] = "https://example.org"
+        self.state.update(mode="off", active=0)
+        self.branch["notes"].clear()
+        graph = memory.project(memory.snapshot(self.state))
+        node = next(n for n in graph["nodes"] if n["key"] == "v2")
+        self.assertEqual(node["referenceCount"], 2)
+        self.assertIn(["v2", "v1", "引用成果"], graph["edges"])
+        self.assertIn(["v2", "e"+lab.digest("42 · A paper"), "引用证据"], graph["edges"])
+        self.assertIn(["v2", "e"+lab.digest("record"), "证据快照"], graph["edges"])
+        self.assertNotIn(["v2","v1","输入版本"], graph["edges"])
+
+    def test_graph_sourcefile_and_report_aliases_do_not_shift(self):
+        from package.plugins.research import memory
+        self.report["citations"][0]["url"] = "https://example.org"
+        self.state["versions"][0].update(file="uploads/x.txt",source_mime="text/plain")
+        self.report["inputs"][0]["sourcefile"] = True
+        self.report["text"] = "[sourcefile1] [sourcefile1] `[evidence1]` [artifact1]"
+        self.report["sha"] = lab.digest(self.report["text"])
+        graph = memory.project(memory.snapshot(self.state))
+        self.assertEqual(next(n for n in graph["nodes"] if n["key"] == "v1")["kind"], "来源文件")
+        self.assertEqual([e for e in graph["edges"] if e[-1].startswith("引用")],
+                         [["v2","v1","引用文件"]])
+        self.state["versions"][0]["text"] = "tampered"
+        graph = memory.project(memory.snapshot(self.state))
+        self.assertFalse(any(e[-1].startswith("引用") for e in graph["edges"]))
+
+    def test_graph_disregards_old_or_partial_reports(self):
+        from package.plugins.research import memory
+        self.report["citations"][0]["url"] = "https://example.org"
+        for patch in [dict(reference_schema=None),dict(cut=True),dict(sha="bad")]:
+            current = dict(self.state, versions=[self.state["versions"][0],dict(self.report,**patch)])
+            graph = memory.project(memory.snapshot(current))
+            self.assertFalse(any(e[-1].startswith("引用") for e in graph["edges"]))
+            self.assertFalse(any("referenceCount" in n for n in graph["nodes"]))
+
     def refs(self):
         return report_refs.reader(self.state, self.report)["references"]
 

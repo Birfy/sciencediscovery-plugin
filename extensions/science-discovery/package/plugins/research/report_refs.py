@@ -152,16 +152,15 @@ def packet(state, report):
     return first
 
 
-def shortcuts(state, report):
-    """Two compact links in citation order. Full references remain in the reader."""
+def cited(state, report):
+    """Yield unique, verified inline sources in the saved report's citation order."""
     import re
-    if (state.get("mode") != "report" or report.get("branch") != state["active"]
-            or report.get("reference_schema") != 1 or report.get("cut")
+    if (report.get("reference_schema") != 1 or report.get("cut")
             or digest(report.get("text", "")) != report.get("sha")):
-        return []
+        return
     snapshot = reader(state, report)
     if not snapshot:
-        return []
+        return
     by_label = {item["label"]: item for item in snapshot["references"]}
     # Skip code, escaped brackets, Markdown links and images. Only frozen
     # aliases may open a record. Never interpret paths in the generated text.
@@ -170,7 +169,6 @@ def shortcuts(state, report):
         r"(?<![!\\])\[((?:sourcefile|evidence|artifact)[1-9]\d?)\](?![\[(])",
         report["text"], re.S,
     )
-    rows = []
     delimiter = None
     for match in matches:
         if match[1]:
@@ -182,8 +180,16 @@ def shortcuts(state, report):
         if delimiter:
             continue
         item = by_label.pop(match[2], None)
-        if not item or item.get("error"):
-            continue
+        if item and not item.get("error"):
+            yield item
+
+
+def shortcuts(state, report):
+    """Only the active report may expose message actions."""
+    if state.get("mode") != "report" or report.get("branch") != state["active"]:
+        return []
+    rows = []
+    for item in cited(state, report):
         kind = item["kind"]
         if kind == "evidence":
             title = (item.get("paper") or {}).get("title") or item["text"]
