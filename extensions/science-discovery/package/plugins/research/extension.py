@@ -373,7 +373,8 @@ def composer_controls(state):
                 line = row(*picks, simple("返回", "ed_back_" + d["id"]), gap="none", wrap=True)
                 return column(line, muted(d["fork_error"]), gap="sm") if d.get("fork_error") else line
         if not d or not d["step"]:
-            alg = "OpenEvolve" if state.get("algorithm") == "openevolve" else "PUCT"
+            alg = "OpenEvolve" if experiment.preferred_algorithm(state) == "openevolve" else "PUCT"
+            auto = d.get("auto") if d else state.get("next_auto")
             picks.append(
                 menu(
                     "ed_algorithm",
@@ -383,7 +384,9 @@ def composer_controls(state):
                 )
             )
             picks.append(
-                simple("自动" if d and d.get("auto") else "逐步确认", "ed_pace")
+                menu("ed_confirm", "检查点确认方式",
+                     [("manual", "逐步确认"), ("auto", "自动运行文本或压缩实验")],
+                     text("自动运行" if auto else "逐步确认", size="small"))
             )
         elif d["status"] not in ("running", "checking"):
             if sources or partial or previous or design.reusable(state):
@@ -401,13 +404,11 @@ def composer_controls(state):
                             **({} if design.reusable(state) else {"icon": "chart-column"})))
         line = row(*picks, gap="none", wrap=True)
         if not d or not d["step"]:
-            return column(
-                line,
-                muted(
-                    d.get("fork_error") or "在上方描述优化目标和衡量标准。确认预算后才会启动实验。"
-                ),
-                gap="sm",
-            )
+            if d.get("fork_error"):
+                return column(line, muted(d["fork_error"]), gap="sm")
+            if auto:
+                return column(line, muted("发送文本或压缩任务后将自动验证并运行，可能消耗模型额度。"), gap="sm")
+            return line
         # A restored run has no message anchor. Keep terminal details in
         # its board rather than projecting them below every new message.
         if d["status"] in ("done", "failed", "cancelled"):
@@ -508,6 +509,8 @@ def composer_controls(state):
         return line
     if mode == "tree" and state.get("it_edit"):
         return column(line, tree_settings(state), gap="sm")
+    if mode in ("tree", "literature") and state.get("guided_mode") == mode:
+        return line
     help = {
         "tree": "在上方输入研究问题，确认后再展开假设。",
         "literature": "发送「查文献：公开检索词」开始检索。",
@@ -1434,9 +1437,17 @@ def view(slot, state, image_url=None, files=None, preview=None):
     if page == "evolve":
         d = state.get("design")
         if not d or not d["step"]:
+            engine = "OpenEvolve" if experiment.preferred_algorithm(state) == "openevolve" else "PUCT"
+            auto = d.get("auto") if d else state.get("next_auto")
             blocks = [
-                section("实验进展", tag("尚未开始", "default")),
-                msg("在主对话选择 Evolve，输入任务并发送。这里将显示实验进度。"),
+                section("实验进展", tag("等待任务" if mode == "evolve" else "尚未开始", "default")),
+                card(column(
+                    section("搜索算法", text(engine, strong=True)),
+                    section("检查点", text("文本和压缩自动运行" if auto else "逐步确认")),
+                    muted("程序实验需要逐步确认。实际运行后，这里会显示候选和评分。"),
+                )),
+                muted("在主对话描述目标、约束和评分方法，或发送「实验清单：work/run.json」。"
+                      if mode == "evolve" else "在主对话发送「程序演进实验」开始设计。"),
             ]
         elif mode != "evolve" and d["status"] == "design":
             # Leaving design mode saves the checkpoint but removes its live actions.
@@ -2371,6 +2382,8 @@ def entry_guide(state, query, skills):
     if state.get("idea_live") or d.get("status") in ("running", "checking"):
         return "当前任务仍在进行。请先查看进展，本次没有切换任务或启动新一轮。"
     update(state, "stage", mode)
+    if mode in ("tree", "literature"):
+        state["guided_mode"] = mode
     if mode == "tree":
         branch = conversation.current(state)
         if branch.get("research") or branch["name"] != "主问题":
@@ -2718,7 +2731,16 @@ def update(state, key, value):
         if d:
             d["algorithm"] = value
         return True
-    if key in ("ed_new", "ed_algo", "ed_pace"):
+    if key == "ed_confirm":
+        d = state.get("design")
+        if state["mode"] != "evolve" or (d and d.get("step")) or value not in ("auto", "manual"):
+            return False
+        if d:
+            d["auto"] = value == "auto"
+        else:
+            state["next_auto"] = value == "auto"
+        return True
+    if key in ("ed_new", "ed_algo"):
         d = state.get("design")
         if d and d["status"] in ("running", "checking"):
             return False
@@ -2727,8 +2749,6 @@ def update(state, key, value):
         if key == "ed_algo":
             state["algorithm"] = "openevolve" if d["algorithm"] == "puct" else "puct"
             d["algorithm"] = state["algorithm"]
-        if key == "ed_pace":
-            d["auto"] = not d["auto"]
         return True
     if key == "ed_trace":
         d = state.get("design") or {}
@@ -2757,6 +2777,10 @@ def update(state, key, value):
     if key == "stage" and isinstance(value, str) and value in MODES:
         state.pop("picker", None)
         if state["mode"] != value:
+            state.pop("guided_mode", None)
+            state.pop("next_auto", None)
+            if state.get("design") and not state["design"].get("step"):
+                state["design"]["auto"] = False
             state.pop("file_context", None)
         state["mode"] = value
         state["plain_chat"] = value == "off"

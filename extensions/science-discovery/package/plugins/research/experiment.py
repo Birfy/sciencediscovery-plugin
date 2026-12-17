@@ -163,7 +163,15 @@ def summary(d):
     return result
 
 
+def preferred_algorithm(state):
+    """An unsubmitted fork has its own selection. Finished runs do not set defaults."""
+    draft = state.get("design") or {}
+    value = draft.get("algorithm") if not draft.get("step") else None
+    return value or state.get("algorithm", "puct")
+
+
 def create(s, q, flags=None):
+    s.pop("next_auto", None)
     # Chat commands, panel actions and model tools all replace the same design.
     old = s.get("design")
     if old and old.get("status") in ("done", "cancelled", "failed"):
@@ -178,7 +186,7 @@ def create(s, q, flags=None):
         id=uuid.uuid4().hex,
         ix=s["active"],
         objective=q[:1800],
-        algorithm=flags.get("algorithm", s.get("algorithm", "puct")),
+        algorithm=flags.get("algorithm", preferred_algorithm(s)),
         auto=flags.get("auto", False),
         step=1 if q else 0,
         status="design" if not q or k != "unknown" else "unsupported",
@@ -518,11 +526,11 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
             if link:
                 meta["objective"] = link["hypothesis"] + " · " + meta["objective"]
                 b["focus"] = link["number"] - 1
-            d = create(
-                s,
-                name,
-                cmd[1] if cmd else dict(algorithm=(d or {}).get("algorithm", "puct")),
-            )
+            flags = cmd[1] if cmd else {}
+            if not node and not spec:
+                # Retrying an existing manifest keeps that run's actual engine.
+                flags = dict(algorithm=prior_plan["algorithm"])
+            d = create(s, name, flags)
             if not node and not spec and "workers" in prior_plan:
                 meta["workers"] = prior_plan["workers"]
             if not node and not spec and not meta.get("local") and "tokenBudget" in prior_plan:
@@ -554,7 +562,8 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
         if not cmd and kind(q) == "unknown":
             return False
         body, flags = cmd or (q, {})
-        if not cmd and d and d.get("auto"):
+        if not cmd and ((d and not d.get("step") and d.get("auto"))
+                        or (not d and active and s.get("next_auto"))):
             flags["auto"] = True
         d = create(s, body, flags)
     elif d["status"] in ("design", "unsupported") and q in ("取消", "取消实验", "停止", "结束实验"):

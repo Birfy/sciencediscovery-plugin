@@ -548,7 +548,7 @@ async def invoke(host, ops, name, args):
             return dict(error="通用实验请在评估器中处理数据，不可同时传入 samplePath。")
         if repair:
             statement = d["objective"]
-        alg = d["algorithm"] if repair else args.get("algorithm", "puct")
+        alg = d["algorithm"] if repair else args.get("algorithm", experiment.preferred_algorithm(s))
         if not (path or statement) or alg not in ("puct", "openevolve"):
             return dict(error="需要 statement 或项目内 manifestPath，以及受支持的算法")
         if d and d["status"] == "design" and d.get("objective"):

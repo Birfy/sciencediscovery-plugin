@@ -1,3 +1,35 @@
+# ScienceDiscovery 0.9.161 实验算法选择与独立复算
+
+安装包 SHA-256 为 `164501e7b3b65cf170cad2048dab874cd09428b02d6f55b0690e68995d457d14`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 原版入口
+
+在 Linux Chromium 连接原版 Desktop 页面和本地原版 API，打开[会话设置](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/views/Composer.tsx#L628-L664)，点「程序演进实验」，见 originalEntry.png。默认 PUCT，可改为 OpenEvolve，可指定检查点需要人工确认。另一个入口「研究思路树」用来探索不同假设。原版这里没有「阶段」和「接续」。插件通过主对话和科研笔记提供入口，未复制原版设置弹窗及所有自定义参数。
+
+## 操作与结果
+
+1. 在 160 选择 /evolve-design，再切换 OpenEvolve，只发送「实验清单：work/run.json」。保存的偏好为 openevolve，首个检查点却成了 PUCT，见 algo160.png、manifest160.png 和 proof/bug160.json。
+2. 桌面上传 161。首次短等待超时，随后确认已启用，核验 240 个文件，见 install161.png 和 installed.txt。启动自检见 versions.txt。热升级后宿主直连仍报告 143，实验实际调用插件独立连接的 161 版 sdresearch.evolve_run。
+3. 将 proof/inputs 下实验文件放入测试会话的 work 目录。新任务发送「程序演进实验」，选 OpenEvolve，保留逐步确认。打开看板核对，发送与上次相同的清单。确认评估方法，试跑后核对预算，再点「确认并启动」。另开新任务切到 OpenEvolve 再切回 PUCT，重复流程。见 menu.png、board161.png、open*.png、puct*.png、explicitPuct.png。两次从首个确认界面到保存的成果均采用所选算法。
+4. 另开新任务选择「自动运行文本或压缩实验」，看到额度提示。未提交实验，点击退出后会话模式为 off，没有待跑实验，见 auto*.png 和 proof/exit.json。这里仅验证选择与退出。
+
+## 可复算的结果
+
+测试带符号整数对和零的最大公约数。使用同一组本地候选和测试，两个引擎各在受限子进程中评估基线与三个候选，均选中 euclid.py。扩展的父节点分别为 PUCT 的 0、1、1 和 OpenEvolve 的 0、1、2。两次实验 ID 不同，完整记录在 proof/puct.json 和 proof/open.json。候选来自工作区，本次没有让模型生成代码。测试集已知，成绩不能推断泛化能力或比较算法优劣。
+
+| 实现 | 探索 | 筛选 | 留出 |
+|---|---|---|---|
+| solver.py | 65/150 | 57/139 | 27/68 |
+| unit.py | 90/150 | 84/139 | 38/68 |
+| positive.py | 72/150 | 71/139 | 36/68 |
+| euclid.py | 150/150 | 139/139 | 68/68 |
+
+解压验收包，在根目录运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本使用标准库重新计算 357 个样例的结果、分组及摘要，对照服务记录和成果源码，不执行归档内候选。另有 351 项回归检查通过，见 tests.txt。
+
+## 仍有差距
+
+160 复现专家名称显示两次及已有会话再次选择斜杠技能时请求缺少所选技能。见 live160.png、tree160.png、reopen160.png、firstSkill.png、secondSkill.png 和 proof 内的两份 issue 草稿及精简记录。未在上游 develop 复测。没有改动宿主。本轮未做原版同题运行、模型出题或生成、macOS 安装、全新环境冷启动或全量回归验收。
+
 # ScienceDiscovery 0.9.160 主对话引导与实验保护
 
 安装包 SHA-256 为 `a1051897a62525de144916e97e2a17dc9e5a2c1ce5a57184b56239f8050f9b92`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
