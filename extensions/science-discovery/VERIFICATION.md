@@ -1,3 +1,36 @@
+# ScienceDiscovery 0.9.111 数据集基线验证与模型实验
+
+安装包 SHA-256 为 `3f38bf709f6ca4e66a98e329bdc76b721b1e6586f6c4603f763654950a76595a`。使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖安装，核验 237 个文件。未修改宿主。
+
+## 桌面验收
+
+- 将 0.9.110 的测试专用数据集虚拟环境移到备份目录。用上一版的项目清单在主对话双击「确认，继续」，看到「准备计算环境 1 / 2」，核对确认入口已收起。点「取消验证」后，既有的安装进程在后台完成，未启动基线或搜索。已取消状态和 23 个成果版本保持不变。对应 prepare、cancelled、settled 记录。
+- 将本包 proof/mpg111 放在会话 work/ 目录下，在 Evolve 新实验发送「实验清单：work/mpg111/run.json」，再发「改用 PUCT」。审核后在 base.py 末尾追加一行注释，点击确认。插件报文件已变化，未运行。恢复文件，双击「重新验证」，同一实验显示「准备计算环境」和「验证基线」，随后停在第二步等待确认。旧按钮对应的验证标识已失效。
+- 确认基线复评结果，核对调用上限和模型，再点「确认并启动」。此清单没有 candidates。这一轮只允许两条符合数据集编程任务的模型请求通过临时转发器。保留请求摘要、响应码和时间，不保存密钥、请求正文或推理内容。模型服务为用户指定端点。标准模式每次输出上限 16,000 token，超时 120 秒。
+
+## 基线与模型结果
+
+两条标准请求均收到 HTTP 200。首个候选完成评分，第二条输出达到上限，未采用截断代码，未发布新成果。truncated.json 和 first.py 记录了这次失败和首个候选。独立复算的首个候选复评 RMSE 为 3.156955，实验未完成，其留出分仅为事后复算值。
+
+另建单独的一轮任务，使用同一份 UCI Auto MPG、同一套原版分片和 single.json。改用一元线性回归的明确约束，主对话发送「确认」完成基线验证，预算页点「提高预算」再确认启动。只有这一条额外流式请求，单次上限 96,000 token，服务返回 1,242 token。两个任务共三条生成请求，均使用指定端点的 deepseek-flash。临时转发器已关闭。
+
+| 结果 | 复评 RMSE | 留出 RMSE |
+|---|---:|---:|
+| 训练集均值基线 | 8.917175 | 7.595448 |
+| v24 · PUCT 车重一元回归 | 4.448468 | 3.882977 |
+
+分数是 10 行一片的 RMSE 再取均值。使用 SD 44ce4080 的 planSplit 重新生成划分，与上一版逐行相同。绝对误差与均方根误差的数值不可直接比较。本次验证只说明这份清单的一轮 PUCT 任务已完成，不能推断两轮任务或其他约束也能稳定完成。
+
+解压后运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。后者无需插件或模型，使用标准库独立拟合并核对源码、请求、版本和分数。另已用不依赖插件的 proof/replay.py 在 Linux bubblewrap 中逐片重跑基线、首个中断任务的有效候选和 v24 源码。复跑前请先审查源码，使用装有 pandas 2.2.3、NumPy 2.2.6 的独立虚拟环境执行 `python -I proof/replay.py`。数据来源与许可见 proof/source.md。
+
+## 重启与限制
+
+在同一会话另建 restart.json 项目实验，确认后看到「验证基线」，退出测试 Electron，再启动并打开原会话。界面显示「验证已中断」。点「重新验证」后同一实验复评成功，32 个分片上的 MAE 为 7.026887，与原版分片独立复算吻合。手动取消，未启动此项搜索。v24 得到保留。安装前、覆盖升级后、重启后的 9 个专家、17 个技能和 4 个 MCP 服务清单相同。补充检查通过 269 项单元测试、归档及回放。
+
+热升级后宿主原始 MCP 响应仍为 0.9.110，插件的受控 sdresearch 进程实测为 0.9.111，重启后三个宿主查询均为 0.9.111。较长验证在宿主日志中仍出现 webui.dispatch 超时，实测界面能自行更新到下一步。取消使本次结果失效，已启动的依赖安装或隔离子进程可能继续到本次操作结束。Linux 退出时还复现了进程组只剩僵尸 esbuild 导致更新被阻止。宿主两份问题报告均未提交成功。
+
+此轮没有覆盖 macOS、Windows、数据集 OpenEvolve 模型生成、并行或全部其他评分指标。原版实测对照使用 TypeScript planSplit，未在原版 Desktop 重走同一汽车数据任务。
+
 # ScienceDiscovery 0.9.110 数据集实验
 
 安装包 SHA-256 为 `4d940f9a93d114d1cb04d0b429cfa60cb671dd8b02e7b5701bfab808fb38f9bf`。以 [原版 SD 的数据集划分](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/api/src/evolution/dataset.ts) 为基准，使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主。

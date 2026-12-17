@@ -8,7 +8,7 @@ import threading
 from . import prompt_sd, runtime_client, artifacts, agent_tools, output_files
 from . import lab, diagram, setup_sd, structures, assist, composer
 from . import recovery
-import asyncio, uuid, logging, time
+import asyncio, uuid, logging, time, math
 import json
 import re
 from contextvars import ContextVar
@@ -90,6 +90,18 @@ DENIED = "本批包含科研模式未授权的工具，未执行。文献检索�
 
 def text(value, **props):
     return Node("Text", {"value": value, **props})
+
+
+def card(*items):
+    return Node("Card", {"size": "small"}, tuple(items))
+
+
+def section(title, *right):
+    return row(text(title, strong=True), *right, justify="between", wrap=True)
+
+
+def tag(label, color="processing"):
+    return Node("Tag", {"children": label, "color": color})
 
 
 def action(label, key, **props):
@@ -326,7 +338,7 @@ def composer_controls(state):
             picks.append(
                 simple("自动" if d and d.get("auto") else "逐步确认", "ed_pace")
             )
-        elif d["status"] != "running":
+        elif d["status"] not in ("running", "checking"):
             if sources or partial or previous or design.reusable(state):
                 if not sources and not partial and not previous:
                     picks.append(simple("沿用优选", "ed_fork_" + d["id"]))
@@ -565,15 +577,6 @@ def view(slot, state, image_url=None, files=None, preview=None):
         gap="sm",
         justify="start",
     )
-
-    def card(*items):
-        return Node("Card", {"size": "small"}, tuple(items))
-
-    def section(title, *right):
-        return row(text(title, strong=True), *right, justify="between", wrap=True)
-
-    def tag(label, color="processing"):
-        return Node("Tag", {"children": label, "color": color})
 
     def panel(*items):
         return Node(
@@ -1397,6 +1400,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 )))
             else:
                 heading = experiment.TITLES[d["step"]]
+                if status == "checking":
+                    heading = "隔离试跑" if d["probeStage"] == "baseline" else "准备计算环境"
                 if status in ("failed", "cancelled", "unsupported"):
                     heading = experiment.STATUS[status]
                 desc = experiment.describe(d)
@@ -2142,6 +2147,8 @@ def chat_card(s, *, compact=False):
 
 def checkpoint_token(d):
     token = d["id"] + "_" + str(d["step"])
+    if d["step"] == 1 and d.get("probeEpoch"):
+        token += "_" + d["probeEpoch"]
     if d["step"] == 3 and d.get("kind") == "program" and d.get("workers", 1) != 1:
         token += f"_w{d['workers']}"
     if d["step"] == 3 and d.get("kind") == "program" and not d.get("local"):
@@ -2157,6 +2164,17 @@ def checkpoint(d):
     if not step:
         return muted(experiment.describe(d))
     token = checkpoint_token(d)
+    if d.get("status") == "checking":
+        baseline = d["probeStage"] == "baseline"
+        return card(column(
+            section("验证基线" if baseline else "准备计算环境",
+                    tag("2 / 2" if baseline else "1 / 2", "processing")),
+            text(experiment.describe(d)),
+            row(muted(f"{experiment.algorithm(d)} · 搜索尚未启动"),
+                action("取消验证", "ed_stop_" + token, type="text"),
+                justify="between", wrap=True),
+            gap="sm",
+        ))
     blocks = [
         row(
             Node(
@@ -2193,7 +2211,8 @@ def checkpoint(d):
         actions.extend(
             [
                 action(
-                    "确认，继续" if step != 3 else "确认并启动",
+                    "重新验证" if step == 1 and d.get("dataset") and d.get("error")
+                    else "确认，继续" if step != 3 else "确认并启动",
                     "ed_yes_" + token,
                     color="blue",
                     variant="solid",
@@ -2442,7 +2461,7 @@ def update(state, key, value):
         return True
     if key in ("ed_new", "ed_algo", "ed_pace"):
         d = state.get("design")
-        if d and d["status"] == "running":
+        if d and d["status"] in ("running", "checking"):
             return False
         if key == "ed_new" or not d:
             d = experiment.create(state, "")
@@ -3173,6 +3192,75 @@ class Research:
             except Exception:
                 logging.getLogger(__name__).debug("Research frame unavailable: %s", slot)
 
+    async def validate_dataset(self, ops, state, snapshot):
+        """Own one probe across dependency setup and the verified MCP call.
+
+        beta1 expires event capabilities when the handler returns. Keep the
+        operation attached and publish progress before doing slow work. Only
+        commit a result if the same session still owns this exact attempt.
+        """
+        programs = experiment.programs
+        d = state["design"]
+        epoch = uuid.uuid4().hex[:16]
+        d.update(status="checking", probeEpoch=epoch, probeStage="prepare", auto=False)
+        for key in ("error", "adjust", "probe"):
+            d.pop(key, None)
+        try:
+            await recovery.put(ops, STATE, state, expected_version=snapshot.version)
+        except RuntimeError:
+            return "实验状态已变化，请查看当前进度。"
+        await self.repaint(ops, d)
+
+        async def change(**values):
+            for _ in range(3):
+                snap = await recovery.get(ops, STATE)
+                fresh = unpack(snap)
+                live = fresh.get("design") or {}
+                if (live.get("id") != d["id"] or live.get("probeEpoch") != epoch
+                        or live.get("status") != "checking"):
+                    return None
+                if fresh.get("mode") != "evolve" or fresh.get("active") != d["ix"]:
+                    experiment.cancel(live)
+                else:
+                    live.update(values)
+                    if live["status"] != "checking":
+                        live.pop("probeStage", None)
+                try:
+                    await recovery.put(ops, STATE, fresh, expected_version=snap.version)
+                except RuntimeError:
+                    continue
+                await self.repaint(ops, live)
+                return live if live["status"] != "cancelled" else None
+            raise RuntimeError("验证进度保存失败。")
+
+        stopped = "本次验证已结束，未启动搜索。"
+        try:
+            # Validate before installation and again before submitting. Only
+            # send immutable reviewed bytes, never the current file paths.
+            await programs.frozen(ops, d)
+            plan = dict(d, status="design")
+            plan.pop("probeStage", None)
+            async with runtime_client.transport("evolve_probe", {"plan": plan}) as rpc:
+                if not await change(probeStage="baseline"):
+                    return stopped
+                data = await programs.frozen(ops, d)
+                probe = await runtime_client.submit(rpc, "evolve_probe", dict(plan=plan, data=data))
+                if (probe.get("backend") not in ("bwrap", "seatbelt")
+                        or type(probe.get("value")) not in (int, float)
+                        or not math.isfinite(probe["value"])):
+                    raise programs.ExperimentError("未收到有效基线，搜索尚未启动。")
+            await programs.frozen(ops, d)
+        except asyncio.CancelledError:
+            await change(status="design", error="验证已中断。请重新验证。")
+            raise
+        except Exception as exc:
+            message = str(exc) if isinstance(exc, programs.ExperimentError) else (
+                "基线验证失败。请检查隔离权限、计算依赖和科研服务。")
+            return message if await change(status="design", error=message) else stopped
+        history = [*d["history"], experiment.describe(plan)]
+        saved = await change(status="design", step=2, history=history, probe=probe)
+        return experiment.describe(saved) if saved else stopped
+
     async def launch(self, ops, d):
         if not d:
             return
@@ -3453,7 +3541,7 @@ class Research:
                 snap = await recovery.get(ops, STATE)
                 st = unpack(snap)
                 d = st.get("design", {})
-                if d.get("status") == "running":
+                if d.get("status") in ("running", "checking"):
                     experiment.cancel(d)
                     if d["id"] in self.searches:
                         self.searches[d["id"]][0].set()
@@ -3760,7 +3848,7 @@ class Research:
                     await experiment.message(state, "重试", [], ops)
                     d = state["design"]
                 elif key.startswith("ed_stop_"):
-                    if d["status"] not in ("design", "running"):
+                    if d["status"] not in ("design", "checking", "running"):
                         return receipt
                     experiment.cancel(d)
                 elif d["status"] != "design":
@@ -3771,6 +3859,9 @@ class Research:
                     d["extended"] = not d.get("extended")
                 elif key.startswith("ed_edit_"):
                     d["adjust"] = True
+                elif d["step"] == 1 and d.get("dataset"):
+                    await self.validate_dataset(ops, state, snapshot)
+                    return receipt
                 else:
                     await experiment.forward(d, ops)
                 d.pop("launch", None)
@@ -4207,10 +4298,17 @@ class Research:
             ed = (
                 False
                 if special or stage in conversation.PHASE
-                else await experiment.message(st, q, skills, ops)
+                else await experiment.message(st, q, skills, ops, defer_dataset=True)
             )
             if ed:
                 d = st["design"]
+                if d.pop("validateDataset", False):
+                    reply = await self.validate_dataset(ops, st, snap)
+                    self.inflight[sid] = dict(
+                        lookup_only=True, local_reply=reply, attached=True, passive=True,
+                        turn=event.event_input.turn_id, since=time.monotonic(), trace=[],
+                    )
+                    return output
                 if (
                     d["status"] == "running"
                     and d["id"] not in self.searches

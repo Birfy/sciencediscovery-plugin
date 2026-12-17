@@ -497,7 +497,7 @@ async def invoke(host, ops, name, args):
             return dict(error="请用户明确要求停止实验")
         if not d or args.get("runId") != d["id"]:
             return dict(status="not_found")
-        if d["status"] not in ("running", "design", "unsupported"):
+        if d["status"] not in ("running", "checking", "design", "unsupported"):
             return experiment.summary(d)
         experiment.cancel(d)
         d["request"] = req
@@ -527,7 +527,7 @@ async def invoke(host, ops, name, args):
     if (
         (turn.get("agent_action") and not repair)
         or sid in host.jobs
-        or (d and d["status"] == "running")
+        or (d and d["status"] in ("running", "checking"))
     ):
         return dict(error="本轮已提交，或已有任务在运行，请查询已有进度。")
     if name == "create_evolve_run":

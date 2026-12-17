@@ -50,7 +50,7 @@ def digest(obj):
 async def generate(ops, s, goal, *, number=None, rounds=3, algorithm="puct"):
     from . import assist, runtime_client, experiment
 
-    if s.get("design", {}).get("status") == "running" or s.get("idea_live"):
+    if s.get("design", {}).get("status") in ("running", "checking") or s.get("idea_live"):
         raise programs.ExperimentError("已有任务运行中，请在结束后设计实验。")
     anchor = link(s, number) if number is not None else None
     subject = (anchor["hypothesis"] + "\n" if anchor else "") + goal.strip()

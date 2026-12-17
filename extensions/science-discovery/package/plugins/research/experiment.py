@@ -12,6 +12,7 @@ TITLES = [
 ]
 STATUS = {
     "design": "等待确认",
+    "checking": "正在验证",
     "running": "搜索中",
     "failed": "未完成",
     "done": "已完成",
@@ -97,6 +98,8 @@ def summary(d):
         draftHash=d["hashes"][0] if d.get("draft") else None,
         local=d.get("local", False),
     )
+    if d.get("status") == "checking":
+        result["phase"] = d["probeStage"]
     if d.get("kind") == "program":
         result["workers"] = d.get("workers", 1)
         if job.get("executionMode"):
@@ -209,6 +212,7 @@ def cancel(d):
             and type(pending.get("number")) is int and pending["number"] > 0):
         d["stoppedRequest"] = dict(phase=pending["phase"], number=pending["number"])
     d.pop("launch", None)
+    d.pop("probeStage", None)
     d.update(status="cancelled", auto=False)
 
 
@@ -360,12 +364,18 @@ def design_edit(q, kind):
     return bool(re.fullmatch(rf"{setting}(?:[，,、 ]+{setting})*[。！!]?", q, re.I))
 
 
-async def message(s, q, skills, ops):
+async def message(s, q, skills, ops, *, defer_dataset=False):
     if not q and not skills:
         return False
     cmd = command(q, skills)
     d = s.get("design")
     active = s["mode"] == "evolve"
+    if d and d.get("status") == "checking":
+        if active and q.rstrip("。") in ("取消", "停止", "取消验证", "停止验证", "停止实验", "取消实验"):
+            cancel(d)
+            return True
+        # A second confirmation must not authorize the next checkpoint.
+        return False
     short_retry = bool(
         d and d.get("status") == "failed" and "输出上限" in (d.get("error") or "")
         and q in ("重新运行", "重新开始", "重试", "重试实验")
@@ -536,6 +546,8 @@ async def message(s, q, skills, ops):
         if confirm:
             if confirm[1] and int(confirm[1]) != d["step"]:
                 d["error"] = "该检查点已过期，请查看当前步骤。"
+            elif defer_dataset and d["step"] == 1 and d.get("dataset"):
+                d["validateDataset"] = True
             else:
                 await forward(d, ops)
             return True
@@ -647,6 +659,10 @@ def describe(d):
     k = d["kind"]
     if not d["step"]:
         return "请在主对话说明优化目标和指标，或发送「实验清单：项目相对路径」。"
+    if d["status"] == "checking":
+        if d["probeStage"] == "baseline":
+            return "计算环境已就绪。正在隔离复评两次基线，并检查无效候选。"
+        return "正在核对文件和计算环境。首次使用会安装依赖，可能需要几分钟。"
     if d["status"] == "unsupported":
         return (
             d.get("error")

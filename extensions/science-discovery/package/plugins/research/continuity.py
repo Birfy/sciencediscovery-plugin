@@ -140,7 +140,7 @@ def display_title(item):
 def snapshot(s, sid):
     if not occupied(s):
         raise LookupError("还没有可保存的课题或成果。")
-    if s.get("idea_live") or s.get("design", {}).get("status") == "running":
+    if s.get("idea_live") or s.get("design", {}).get("status") in ("running", "checking"):
         raise LookupError("请等本轮结束或暂停后保存。")
     data = deepcopy({k: s[k] for k in KEEP if k in s})
     for v in data.get("versions", []):

@@ -64,6 +64,9 @@ def clean(state):
         d = data["design"] = dict(d, auto=False)
         for key in ("launch", "request", "adjust", "new", "migrated", "pendingModel", "source_job", "fork_error"):
             d.pop(key, None)
+        if d.get("status") == "checking":
+            d.pop("probeStage", None)
+            d.update(status="design", error="上次验证已中断。请重新验证，搜索尚未启动。")
         if d.get("status") == "running":
             d.update(status="failed", interruption=True, error="服务已重启，上次搜索已中断。")
         if d.get("status") == "design" and d.get("step"):
@@ -116,7 +119,7 @@ async def get(ops, ref):
             data = snap.value
             active = data.get("idea_live") or data.get("design", {})
             previous = active.get("worker") if active else None
-            if previous and previous != _WORKER and (data.get("idea_live") or active.get("status") == "running"):
+            if previous and previous != _WORKER and (data.get("idea_live") or active.get("status") in ("running", "checking")):
                 # The desktop worker was replaced. A saved running label is not
                 # evidence that a task still has an attached model transport.
                 clean_state = clean(data)
@@ -136,7 +139,7 @@ async def get(ops, ref):
 async def put(ops, ref, value, *, expected_version):
     if getattr(ref, "scope", "") == "session":
         active = value.get("idea_live") or value.get("design", {})
-        if value.get("idea_live") or active.get("status") == "running":
+        if value.get("idea_live") or active.get("status") in ("running", "checking"):
             active["worker"] = _WORKER
     result = await ops.state.set(ref, value, expected_version=expected_version)
     if getattr(result, "is_set", True) is False:
