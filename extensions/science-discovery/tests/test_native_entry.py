@@ -43,6 +43,25 @@ class NativeEntry(unittest.TestCase):
         self.assertIn("实验编号 abc · 评分规则 aaa", ui.tool_trace_label(tool))
         self.assertEqual(ui.tool_trace_label(dict(name="read", sha="x")), "read · x")
 
+    def test_resources_show_actual_expert_state_not_historical_import_counts(self):
+        rows = [
+            dict(id="sd-a", installed=True),
+            dict(id="a", installed=False, displayName={"zh":"未安装的自定义专家"}),
+            dict(id="sd-b", installed=True),
+            dict(id="sd-other", installed=True),
+        ]
+        status = ui.setup_sd.expert_status(rows, ["sd-a", "sd-b", "sd-c"])
+        self.assertEqual(status, dict(installed=1, pending=["未安装的自定义专家"], missing=["sd-c"]))
+        self.state["page"] = "tools"
+        no_data = str(ui.view(ui.PANEL, self.state))
+        self.assertIn("暂时无法读取专家状态", no_data)
+        self.assertNotIn("已安装 0 项", no_data)
+        self.state["_expert_status"] = status
+        detail = str(ui.view(ui.PANEL, self.state))
+        self.assertIn("已安装 1 项，待安装 1 项", detail)
+        self.assertIn("未安装的自定义专家", detail)
+        self.assertIn("未找到 1 份模板", detail)
+
     def test_only_propose_workable_parallelism(self):
         from package.plugins.research import programs
         for rounds in range(1, 41):

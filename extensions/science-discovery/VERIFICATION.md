@@ -1,3 +1,30 @@
+# ScienceDiscovery 0.9.149 首装、专家状态与 Evolve 看板
+
+安装包 SHA-256 为 `46421045494e1cd84d35eca5f9499504beaf7efcdf2f373d7db2c637c4e0af44`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 先配置模型，再开始对话
+
+在「扩展 → 我的扩展 → 创建 → 上传文件创建」导入 ZIP。导入成功后，插件仍可能在准备依赖。首次使用请到「设置 → 模型」配置或选择可用模型。创建任务后可在「详情面板 → ＋ → 科研笔记 → 工具与资源」查看连接状态。首次运行不需要手工执行 pip。
+
+## 首次安装和升级
+
+- 两次分别创建空用户目录，没有 SD 私有环境或用户 pip 缓存。使用同一套测试机系统依赖及 WorkSwarm 源码和 Python 运行环境。桌面使用宿主上传对话框。计时按测试机秒级时间戳及 0.5 秒采样估算，受网络和机器负载影响。
+- 147 从提交到三服务通过约 23 秒。见 proof/upgrade/stages.txt。未配置模型，在宿主技能菜单选择程序演进实验后提交本地压缩请求，宿主在派发前提示未配置模型。见 proof/upgrade/submitted.png。宿主 [模型检查](https://github.com/openJiuwen-ai/jiuwenswarm/blob/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753/jiuwenswarm/server/runtime/agent_adapter/interface_deep.py#L10508-L10526) 在该路径上早于插件接收消息。
+- 另一空账号直接装 148。提交时测试机时间戳 1797524569，约第 3 秒开始准备环境，第 18 秒发现独立 Python 环境的校验标记，第 25 秒自检结束。见 before.txt、stages.txt、proof/cleanInstall.txt、proof/cleanVersions.txt。导入中已经能查询 MCP，此时专家数为 0。等待安装完成后再次读取，三项服务直连，PUCT、OpenEvolve 和研究树的 engine_status 均返回 148 和 ready。在这个桌面实例通过宿主 mcp_app.call_tool 取回 Crossref 的 Deep learning 和 arXiv 的 Attention Is All You Need。见 proof/doi_lookup.json 及 arxiv_get_paper.json。这两次读取由测试程序调用宿主接口，未通过模型。
+- 在第一账号覆盖安装 148 后点「刷新状态」。两次首装与升级后的 17 项技能、9 份模板、三个 MCP 的工具名清单一致。六位专家已安装。到「专家 → 我的专家」点击「研究洞察汇总」的安装，重新打开工具与资源显示已安装 7 项、待安装 2 项。只改变该项的安装和连接状态。截图和摘要位于 proof/upgrade。专家状态在资源页渲染时查询，未自动安装用户此前停用的模板。
+
+## 从主对话实测启动
+
+测试实例已有会话模型配置，模型转发未开启。通过宿主上传 148 和 149。在每个新任务发送「Evolve：--algorithm puct 优化无损压缩，本地搜索 6 次扩展，要求逐字节还原。 样本：license.txt」，另用 openevolve 替换 puct 复测。将 proof/license.txt 放到该任务的工作目录。点两次「确认，继续」核对基线和预算，然后点「确认并启动」。输入文件来自公开许可证文本。没有请求生成候选，使用引擎的本地参数搜索。不能用这组实验比较两个模型或两个搜索算法的性能。
+
+- 148 启动后约 1.45 秒点「看板」，等待 2.2 秒时两次均未看到面板，稍后再次点击可见。延长间隔后 PUCT 一次可见。见 proof/early 和 proof/search148。只记录观察到的时序，无法判定第一次点击是否丢失。
+- 149 只在最后批准按钮绑定打开面板。两次中间确认均未打开。PUCT 和 OpenEvolve 都无需再点「看板」。第一轮 OpenEvolve 在 4.3 秒时面板仍没出现，复查时已出现。第二次计时 4.78 秒读到「查看结果」，5.1 秒读到历史实验。见 proof/repeat、proof/latency.txt、puctBoard.png 和 openevolveBoard.png。宿主在按钮事件返回后处理打开请求。短实验已结束，长实验的自动打开可能滞后。普通消息没有增加打开行为。
+- 在此升级实例，宿主直连仍为 143，149 实验使用插件的独立连接，见 versions.txt 和任务 runtimeVersion。两个引擎每次 6 次扩展，复评 5,678 字节压到 2,526 字节，留出 2,839 字节压到 1,443 字节，逐字节还原。最佳候选与基线打平，均保留基线。升级后再次冷启动、卸载恢复及 macOS 未验。最新包未重跑 145 的模型生成实验或整轮研究树。
+
+## 证据校验
+
+解压后运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。使用 Python 标准库检查两组引擎各自的 7 条计分记录、输入摘要、留出字节和还原，核实两篇题录及宿主资源清单。149 的 333 项回归、归档及回放校验通过。首装证据来自 147 和 148，149 验证了升级和实验，尚未在 149 重跑完整首装。未做原版桌面同题对跑。
+
 # ScienceDiscovery 0.9.147 研究恢复、桌面求积实验与原始指标
 
 安装包 SHA-256 为 `73d50fb3bf2917c1d9e51f24b3f5a75605f268f2ca841c2707a319ff58592267`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

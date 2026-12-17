@@ -220,7 +220,8 @@ def notebook_start():
         row(menu("stage", "更多科研任务",
                  [(k, MODES[k][0]) for k in ("literature", "design", "analysis", "review", "report")],
                  text("更多任务", size="small"), placement="bottomLeft"),
-            muted("输入 /idea-tree-team 或 /evolve-design，选中技能后输入「：」和任务。"), wrap=True),
+            muted("也可在输入框选择 /idea-tree-team 或 /evolve-design，再输入「：」和任务。"), wrap=True),
+        muted("首次使用请在「设置 → 模型」配置或选择可用模型。本地实验也需通过会话检查。"),
     )
 
 
@@ -373,10 +374,13 @@ def composer_controls(state):
                 picks.append(simple("", "ed_new", icon="plus", **{"aria-label": "新实验"}))
             else:
                 picks.append(simple("新实验", "ed_new", icon="plus"))
-        if design.reusable(state):
-            picks.append(simple("看板", "ed_board", openPanel="notebook"))
-        else:
-            picks.append(simple("看板", "ed_board", icon="chart-column", openPanel="notebook"))
+        board_label = {
+            "done": "查看结果",
+            "failed": "查看原因",
+            "running": "查看进展",
+        }.get((d or {}).get("status"), "看板")
+        picks.append(simple(board_label, "ed_board", openPanel="notebook",
+                            **({} if design.reusable(state) else {"icon": "chart-column"})))
         line = row(*picks, gap="none", wrap=True)
         if not d or not d["step"]:
             return column(
@@ -402,8 +406,7 @@ def composer_controls(state):
                                openPanel="reader", icon="file-text"),
                         wrap=True, justify="between", gap="none"),
                     muted(d.get("error") or experiment.describe(d)),
-                    row(action("确认并启动" if d["step"] == 3 else "确认，继续",
-                               "ed_yes_" + token, color="blue", variant="solid"),
+                    row(confirm_experiment(d),
                         *([action("标准预算" if d.get("extended") else "提高预算",
                                   "ed_budget_" + token, type="text")] if d["step"] == 3 else []),
                         action("取消", "ed_stop_" + token, type="text"),
@@ -747,7 +750,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     ),
                 )
             )
-            rows.append(muted(server + (" · " + note if note else "")))
+            rows.append(muted(note if note and note.startswith(server + " ")
+                              else server + (" · " + note if note else "")))
         providers = {}
         for record in status.get("hostSources", {}).get("used", {}).values():
             name = record["server"]
@@ -779,14 +783,18 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 resources.append(muted(f"沿用 {legacy} 个旧版技能，保留原名与设置。"))
             if status.get("disabledSkills"):
                 resources.append(muted("保持停用 · " + "、".join(status["disabledSkills"])))
-        if "reusedExperts" in status:
-            existing = status["reusedExperts"]
+        experts = state.get("_expert_status")
+        if experts is None:
+            resources.append(muted("暂时无法读取专家状态，请刷新或打开左侧「专家」查看。"))
+        else:
+            pending, missing = experts["pending"], experts["missing"]
             resources.append(text(
-                f"专家模板 · 沿用 {len(existing)} 项，新增 "
-                f"{len(status.get('experts', [])) + len(status.get('inactive', []))} 项"
+                f"科研专家 · 已安装 {experts['installed']} 项，待安装 {len(pending)} 项"
             ))
-            if status.get("expertDrafts"):
-                resources.append(muted("保留未安装状态 · " + "、".join(status["expertDrafts"])))
+            if pending:
+                resources.append(muted("在左侧「专家」按需安装 " + "、".join(pending)))
+            if missing:
+                resources.append(muted(f"未找到 {len(missing)} 份模板，请检查导入进度。"))
         mcp = [muted("只授权一个可信的只读工具。外部工具的实际副作用由连接器决定。")]
         if state.get("mcp"):
             mcp.extend(
@@ -2281,6 +2289,16 @@ def checkpoint_label(d):
     )
 
 
+def confirm_experiment(d):
+    # Bind opening the notebook to the explicit launch gesture. A re-render
+    # or a model reply must not navigate the user's workspace.
+    return action(
+        checkpoint_label(d), "ed_yes_" + checkpoint_token(d),
+        color="blue", variant="solid",
+        **({"openPanel": "notebook"} if d["step"] == 3 else {}),
+    )
+
+
 def pending_reply(state, query):
     """Only a visible pending action can clarify an ambiguous acknowledgement."""
     if not re.fullmatch(r"(?:继续|确认|同意|continue)[。！!,.，]*", query.strip(), re.I):
@@ -2352,12 +2370,7 @@ def checkpoint(d):
     if d["status"] == "design":
         actions.extend(
             [
-                action(
-                    checkpoint_label(d),
-                    "ed_yes_" + token,
-                    color="blue",
-                    variant="solid",
-                ),
+                confirm_experiment(d),
                 action("需要调整", "ed_edit_" + token, type="text"),
                 action("取消", "ed_stop_" + token, type="text"),
             ]
@@ -3331,6 +3344,8 @@ class Research:
             body = None
         if req.target.slot_id == PANEL and body is None:
             page = state.get("page", "tree")
+            if page == "tools" and state.get("picker") != "carry":
+                state = dict(state, _expert_status=await setup_sd.current_experts())
             if page == "preview":
                 files = await ops.session.files(
                     expanded_paths=state.get("expanded", [])
@@ -4070,6 +4085,9 @@ class Research:
                     return receipt
                 else:
                     await experiment.forward(d, ops)
+                    if d.get("launch"):
+                        state.update(page="evolve")
+                        state.pop("picker", None)
                 d.pop("launch", None)
                 await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                 # Once the cancellation is durable, signal the model task before

@@ -139,6 +139,34 @@ def expert_entry(templates, name):
     return None
 
 
+def expert_status(rows, names):
+    """Describe only this package's resources, resolving host overrides first."""
+    installed, pending, missing = 0, [], []
+    for name in names:
+        item = expert_entry(rows, name)
+        if not item:
+            missing.append(name)
+        elif item.get("installed") is True:
+            installed += 1
+        else:
+            label = item.get("displayName")
+            if isinstance(label, dict):
+                label = label.get("zh") or label.get("en")
+            pending.append(label[:60] if isinstance(label, str) and label else item["id"])
+    return dict(installed=installed, pending=pending, missing=missing)
+
+
+async def current_experts():
+    try:
+        async with asyncio.timeout(1.5), local_gateway() as rpc:
+            rows = (await rpc("agent_templates.list", {"filter": "local"}))["templates"]
+            names = sorted(p.name for p in (PACKAGE / "resources" / "experts").glob("sd-*"))
+            return expert_status(rows, names)
+    except Exception:
+        # A gateway timeout should not hide the rest of the diagnostics.
+        return None
+
+
 async def import_experts(rpc, directory, results):
     templates = (await rpc("agent_templates.list", {"filter": "local"}))["templates"]
     reused = results["reusedExperts"] = {}
