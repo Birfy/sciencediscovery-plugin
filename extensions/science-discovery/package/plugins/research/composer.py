@@ -52,6 +52,31 @@ def message(text):
     ] if isinstance(skills, list) else []
 
 
+def flattened_entry(query, state):
+    """Recognise only the two start intents when beta1 drops the skill list.
+
+    Never use a bare name or general skill mentions as authorization. The
+    caller checks installation and ownership. Only a new design is allowed.
+    """
+    d = state.get("design") or {}
+    if d.get("status") in ("running", "checking") or state.get("idea_live"):
+        return None
+    hit = re.fullmatch(r"(idea-tree-team|evolve-design)([\u4e00-\u9fff：:].{1,1999})", query, re.S)
+    if not hit:
+        return None
+    name, body = hit.groups()
+    if body.startswith(("是什么", "怎么用", "是什么意思", "有什么", "的", "为什么", "如何使用", "报错")):
+        return None
+    if name == "evolve-design" and d.get("status") == "design" and d.get("step"):
+        return None
+    if body[0] in "：:":
+        task = body[1:].strip()
+        return name if task and not task.startswith("-") else None
+    if name == "idea-tree-team":
+        return name if re.search(r"登记课题|[？?]$|^(?:研究|比较|分析|探索|请展开)", body) else None
+    return name if re.match(r"(?:请)?(?:改写|优化|压缩|改进|迭代|比较|最小化|最大化)", body) else None
+
+
 def command(query, skills):
     # Native chips are flattened into a concatenated prefix by the desktop client.
     # Check explicit selection as well as the text. Merely mentioning a skill is inert.

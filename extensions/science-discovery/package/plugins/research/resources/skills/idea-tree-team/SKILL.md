@@ -1,6 +1,6 @@
 ---
 name: idea-tree-team
-display_name: 研究树推理
+display_name: 研究思路树
 description: 在当前主会话准备课题与资料，跟踪真实研究节点和评估。
 ---
 

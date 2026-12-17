@@ -40,3 +40,9 @@ aside>header {margin-bottom:6px}
 .row small {min-width:65px}
 footer {justify-content:center;padding-bottom:8px;min-height:25px}
 @media(min-width:840px) {main {grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:22px}}
+
+[hidden] {display:none!important}
+#empty {padding:clamp(36px,10vh,90px) 18px;text-align:center;overflow-wrap:anywhere}
+#empty h2 {font-size:17px;font-weight:600;margin:12px auto 8px;max-width:28em}
+#empty p {max-width:26em;color:var(--muted);line-height:1.9;margin:0 auto}
+.seed {width:86px;margin:auto;color:var(--accent)}
