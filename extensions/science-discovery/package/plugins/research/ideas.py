@@ -311,6 +311,24 @@ def diagram_state(r, ix):
     return dict(branches=result, active=ix)
 
 
+def early_stop(record):
+    """The engine can finish early without saving another assessed generation."""
+    if record.get("status") != "completed":
+        return ""
+    rounds = record.get("round", 0)
+    limit = record.get("settings", {}).get("maxRounds", 0)
+    if not limit or rounds >= limit:
+        return ""
+    reasons = {
+        "Candidate or node limit reached": "候选数或节点数已达上限。",
+        "No active expandable direction remains": "没有可继续展开的方向。",
+        "No new legal candidate fits the remaining tree limits": "新候选未满足去重、深度或剩余节点数限制。",
+    }
+    reason = reasons.get(record.get("reason"), "引擎未找到可以继续展开的新候选。")
+    version = record.get("version")
+    return reason + (f"保留成果 v{version}。" if version else "")
+
+
 async def execute(s, data, name, model, notify=None, stop=None, backend=None):
     b = s["branches"][s["active"]]
     r = deepcopy(b["research"]) if "id" in data else start(data, name)
