@@ -15,6 +15,8 @@
 3. 再请模型分两行分别标注文件与报告 v2。v4 也调用 get_report_sources，正文分别标注 sourcefile1 和 artifact1。消息下出现文件名和「输入 v2」，见 next171.png。点击后者打开 v2，点击其中的来源打开 v1，见 artifact.png、nested.png。连续两次 Esc 回到 v4 的输入项。切换源文与预览，窗口未重弹，见 noPopup.png。
 4. 从 v4 消息直接点文件名可打开 v1。关闭后点「报告与引用 v4」显示完整报告，没有重复弹窗。退出研究报告，消息和原有文本保留，来源操作和模式条消失。见 v4file.png、full.png 和 closed.png。
 
+另在 171 的新任务实发「阶段和接续怎么用？」并检查技能菜单。输入 `/idea` 时只列出研究树推理，输入 `/evolve` 会返回多个候选，完整输入 `/evolve-design` 定位到实验设计。打开详情面板，点＋添加科研笔记，展开更多任务和已保存的研究。见 oldNames.png、ideaMenu.png、evolveMenu.png、designMenu.png、plus.png、notebook.png、tasks.png、shelf.png。原版对照见 originalMenu.png。本次检查菜单，未从菜单发起新实验。
+
 运行 `python proof/check.py` 对照 168 的 v1、v2，复核四个版本的摘要、输入、引用、工具名和六次模型 HTTP 响应记录。两轮报告各有三次请求，含宿主辅助请求。367 项自动测试通过。未在本轮重测全新安装、论文全文、实验引擎或 macOS。未实现宿主聊天正文替换。
 
 # ScienceDiscovery 0.9.170 来源文件引用与跨端导入
