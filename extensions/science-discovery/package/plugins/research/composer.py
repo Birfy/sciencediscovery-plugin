@@ -84,6 +84,10 @@ class Notice(str):
     """An edit or navigation turn that should not grow the research graph."""
 
 
+class LocalEdit(Notice):
+    """Reply with the result of a user edit, without asking the model for work."""
+
+
 def apply(state, text):
     q, skills = message(text)
     if not q and not skills:
@@ -133,14 +137,14 @@ def apply(state, text):
     if match:
         ix = int(match[1]) - 1
         if not 0 <= ix < len(branches):
-            return Notice(
-                "节点编号不存在，保持原节点。仅解释有效编号范围，不要生成子问题。"
+            return LocalEdit(
+                "节点编号不存在，仍在原分支。"
             )
         state.update(active=ix, page="tree", mode="tree")
         return (
             "已切换节点，按本次选中分支处理后续问题。"
             if match[2]
-            else Notice("已切换节点，仅简述当前节点，不要生成子问题。")
+            else LocalEdit(f"已切换到分支 {ix+1}。")
         )
     if q in ("返回上一级", "回到主问题"):
         state.update(
@@ -150,7 +154,7 @@ def apply(state, text):
             page="tree",
             mode="tree",
         )
-        return Notice("已返回上级节点，仅概述当前路径，不要生成子问题。")
+        return LocalEdit(f"已返回分支 {state['active']+1}。")
     match = re.fullmatch(r"(新建分支|添加证据|记证据)\s*[:：]\s*(.+)", q, re.S)
     if match:
         value = match[2].strip()
@@ -158,20 +162,21 @@ def apply(state, text):
             n = len(branches)
             lab.fork(state, value)
             if n == len(branches):
-                return Notice(
-                    "分支未创建。检查名称是否重复、超过 60 字、已剪枝或达到深度和节点预算。不要生成子问题。"
+                return LocalEdit(
+                    "分支未创建。检查名称是否重复、超过 60 字、已剪枝或达到深度和节点预算。"
                 )
             state.update(page="tree", mode="tree")
-            return Notice(
-                "已新建并进入子分支，仅说明接下来可核对的问题，不要生成子问题。"
+            return LocalEdit(
+                "已新建并进入子分支。"
             )
         notes = branches[state["active"]]["notes"]
         if not 0 < len(value) <= 280 or len(notes) >= 12:
-            return Notice("记录未保存，每条上限 280 字，每节点 12 条。不要生成子问题。")
-        if value not in notes:
-            notes.append(value)
+            return LocalEdit("记录未保存，每条上限 280 字，每节点 12 条。")
         state["page"] = "tree"
-        return Notice("已将记录加入本分支，仅提示这是待核实资料，不要生成子问题。")
+        if value in notes:
+            return LocalEdit("该记录已在当前分支中，未重复添加。")
+        lab.remember(branches[state["active"]], value)
+        return LocalEdit(f"已添加为当前分支的证据 {len(notes)}，内容待核实。")
     return None
 
 

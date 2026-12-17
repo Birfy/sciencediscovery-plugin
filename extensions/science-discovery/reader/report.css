@@ -31,3 +31,4 @@
 .sd-detail>.sd-heading,.sd-detail>h2,.sd-detail>.sd-tabs{flex-shrink:0}
 .sd-detail>h2{scrollbar-width:thin}
 .sd-detail .graph-chip:focus-visible,.sd-refs button:focus-visible,.graph-chip:focus-visible{outline:2px solid #1c65cd;outline-offset:2px}
+.sd-missing{padding:10px 12px;border-left:3px solid #d5a246;background:rgba(207,146,34,.08);font-size:14px}.sd-missing p{margin:4px 0 0}

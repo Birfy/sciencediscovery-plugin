@@ -63,6 +63,16 @@ class ComposerTest(unittest.TestCase):
         self.send("返回上一级")
         self.assertEqual(self.s["active"], 0)
 
+    def test_local_edits_and_followup(self):
+        self.assertIsNone(self.send("新建分支：未开启"))
+        self.send("研究树：降温")
+        for q in ("新建分支：绿地", "记证据：记录一", "记证据：记录一", "返回上一级",
+                  "切换分支 2", "回到主问题", "节点 99"):
+            self.assertIsInstance(self.send(q), composer.LocalEdit)
+        self.assertEqual(self.s["branches"][1]["notes"], ["记录一"])
+        self.assertNotIsInstance(self.send("切换分支 2：分析证据"), composer.LocalEdit)
+        self.assertIsNone(self.send("添加证据：外部资料", origin_kind="internal"))
+
     def test_control(self):
         self.send("研究树：降温")
         action = self.send("新建分支：绿地")

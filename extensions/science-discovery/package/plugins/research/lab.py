@@ -15,6 +15,22 @@ def digest(value):
     return sha256(value.encode()).hexdigest()
 
 
+def remember(branch, note):
+    """New evidence gets a distinct identity even if its text was used before."""
+    from uuid import uuid4
+
+    if note not in branch["notes"]:
+        branch["notes"].append(note)
+        branch.setdefault("note_ids", {})[digest(note)] = uuid4().hex
+
+
+def withdraw(branch, index):
+    note = branch["notes"].pop(index)
+    if note not in branch["notes"]:
+        branch.get("citations", {}).pop(note, None)
+        branch.get("note_ids", {}).pop(digest(note), None)
+
+
 def graph(state):
     return ResearchTree(
         [
@@ -221,6 +237,7 @@ def save(state, turn, answer, model=None, trace=None, source=None, collect=True,
         cut=len(answer) > 50000,
         previous=versions[-1]["sha"] if versions else None,
         sources=list(branch["notes"]),
+        note_ids=dict(branch.get("note_ids", {})),
         mcp=state.get("mcp"),
     )
     if lookups is None and state["mode"] == "literature" and branch.get("papers"):

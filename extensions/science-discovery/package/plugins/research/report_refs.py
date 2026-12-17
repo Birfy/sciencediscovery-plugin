@@ -9,6 +9,7 @@ def capture(state):
     selected = branch.get("citations", {})
     return dict(
         sources=notes,
+        note_ids=dict(branch.get("note_ids", {})),
         citations=[selected[n] for n in notes if n in selected],
         inputs=[
             dict(id=v["id"], sha=v["sha"])
@@ -27,6 +28,18 @@ def labels(snapshot):
     }
 
 
+def live_status(state, version, note):
+    """Never use a report's ordinal as a live branch index."""
+    branch = state["branches"][version["branch"]]
+    sha = digest(note)
+    if (note not in branch["notes"] or
+            branch.get("note_ids", {}).get(sha) != version.get("note_ids", {}).get(sha)):
+        return "missing"
+    if branch["notes"].count(note) != 1 or version["sources"].count(note) != 1:
+        return "ambiguous"
+    return "present"
+
+
 def reader(state, report):
     # Old versions have a source list but no reliable inline alias contract.
     # Keep their references browsable, never guess at the meaning of prose.
@@ -41,6 +54,7 @@ def reader(state, report):
         sha = digest(note)
         references.append(dict(
             kind="evidence", label=f"evidence{i}", id=f"note-{i}-{sha}", sha=sha,
+            live=live_status(state, report, note),
             text=note, paper=papers[0] if len(papers) == 1 else None,
             claims=[c["text"] for c in report.get("claims", [])
                     if c["source"] == i and c["sha"] == sha],
@@ -123,3 +137,55 @@ def packet(state, report):
             pending.append(snapshot)
     first["linked"] = linked
     return first
+
+
+def selected(state, version):
+    """Match the displayed record to this branch and this particular revision."""
+    index = state.get("source_index", 0)
+    if not 0 <= index < len(version["sources"]):
+        index = 0
+    note = version["sources"][index]
+    branch = state["branches"][version["branch"]]
+    ident = branch.get("note_ids", {}).get(digest(note), "")
+    payload = (version["turn"], version["id"], version["branch"], index,
+               note, ident, branch["notes"], branch.get("citations", {}).get(note))
+    import json
+    token = digest(json.dumps(payload, sort_keys=True, ensure_ascii=False))[:32]
+    return index, note, live_status(state, version, note), token
+
+
+def change(state, key):
+    """Only a confirmed native card may remove a unique, current record."""
+    from uuid import uuid4
+    import time
+
+    versions = state.get("versions", [])
+    if (state.get("page") != "versions" or state.get("detail") != "sources"
+            or not versions):
+        return False
+    version = next((v for v in versions if v["id"] == state.get("version")), versions[-1])
+    if not version["sources"]:
+        return False
+    pending = state.pop("source_confirmation", None)
+    if key == "source_cancel":
+        return True
+    if key.startswith("source_pick_"):
+        for i in range(len(version["sources"])):
+            if key == f"source_pick_{version['id']}_{i}":
+                state["source_index"] = i
+                return True
+        return False
+    _, note, status, token = selected(state, version)
+    if version["branch"] != state["active"] or status != "present":
+        return False
+    if key == "source_ask_" + token:
+        state["source_confirmation"] = dict(token=token, nonce=uuid4().hex,
+                                             expires=time.time()+180)
+        return True
+    if (not pending or pending["token"] != token or pending["expires"] < time.time()
+            or key != "source_remove_" + pending["nonce"]):
+        return False
+    from . import lab
+    branch = state["branches"][state["active"]]
+    lab.withdraw(branch, branch["notes"].index(note))
+    return True

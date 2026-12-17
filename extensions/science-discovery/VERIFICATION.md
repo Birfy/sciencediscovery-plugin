@@ -1,3 +1,22 @@
+# ScienceDiscovery 0.9.93 证据管理与分支隔离验收
+
+在 Debian 13、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式中，从 0.9.91 经中间构建 0.9.92 升级到 0.9.93。两个包都通过「扩展 → 我的扩展 → 创建 → 上传文件创建」实际安装。0.9.93 安装包 SHA-256 为 `359eff799838d9b6cefe8ab0317ad552d02eed144e09bde6ee7c46d3260ab668`。
+
+[原版行为定义](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/scientific-memory.spec.ts#L422)包括取消、确认、删除单条记忆、保留报告正文、再次打开引用时提示未找到。原版用例使用模拟接口，仅用于确定预期。WorkSwarm beta1 的 iframeMessageBridge.ts 只向指定的轨迹插件开放双向通道。这里使用原生科研笔记中的「成果 → 证据」执行写操作，SD 阅读器只显示状态。未改动宿主。删除范围为当前会话、当前分支的这条记录。研究进度、原始文件、会话历史、题录检索历史和报告快照会保留。此操作不清除所有历史资料。
+
+| 版本与操作 | 实际结果 | 验收包内证据 |
+|---|---|---|
+| 92 新会话接续已保存的 v9，选「成果 → 证据 1」，先取消再确认删除 PubMed 43184710 | 取消不改变资料。确认只移除第一条。证据 2 仍为 arXiv 2002.00741v1。旧版 9 份正文摘要保持一致 | card、confirm、cancelled、removed、second、branch 截图和 proof 内 before、asked、cancelled、removed 记录 |
+| 92 让 DeepSeek Flash 调用 get_report_sources 检查剩余证据，生成 v10 | 只列出剩余的 arXiv 记录，引用编号变成 evidence1。随后单发「新建分支」时额外调用了 get_idea_research、tool_search 与 bash 列目录。该问题在 93 修正 | model.png、present.png、proof/v10.md、proof/relay92.txt、proof/tools92.txt |
+| 升级到 93 并重启，重新进入该会话 | 文件核对 235 项。升级时宿主仍连接旧研究进程，彻底退出再启动后 PUCT、OpenEvolve、研究树均返回 0.9.93 就绪。MCP 清单 34 项宿主来源、6 项补充来源、5 项文献、7 项研究工具，另有 17 项技能和 9 份专家模板记录，含草稿。10 版成果和子分支保留 | upgrade.png、installed.txt、versions.txt、proof/boot.txt、proof/reboot.json、recovered.png |
+| 93 子分支添加同文字记录，查看主分支的 v10，返回主问题，新建另一分支、切回主分支，先取消再删除 v10 引用的记忆 | 错误分支无删除按钮。取消后主分支和第一个子分支各有一条。删除后只有子分支还保留该证据。v10 正文仍可读，重新打开阅读器的 evidence1 提示未找到，并标明保存时的内容 | child、blocked、new-branch、pending93、cancel93、missing93、removed-reader 截图和 proof 内 duplicate、cancel93、delete93 记录 |
+| 93 手动重新添加同一段文字，再看 v10 并要求模型调用 get_report_sources 生成 v11 | v10 无法删除新记录。v11 引用手动笔记，不继承已删题录的元数据。回到之前的独立会话，其 v12 的原始题录仍可用。原会话所有 12 份正文哈希、已保存进度摘要不变 | readd93、readded-live、model93、manual93、original 截图及 proof 内 v11.md、old、done、saved、savedafter、final-report |
+| 93 对照请求时序 | 桌面启动时有 1 次无工具请求。随后 5 条纯编辑消息期间无新增模型请求、无工具执行。第 6 条是要求写 v11 的报告请求，随后实际调用 get_report_sources。未记录密钥或请求体 | proof/timeline.txt、proof/local-tools.txt、proof/relay93.txt、proof/tools93.txt |
+
+解压验收包，执行 `sha256sum -c SHA256SUMS` 及 `python3 proof/check.py`。脚本比对会话、保存进度、分支、宿主清单、报告哈希与工具事件。228 项自动化测试通过。PDB、归档及实验回放的离线测试单独列出。
+
+仍有差距。原版可在阅读器弹窗直接删除，插件须在原生证据卡操作。当前只在中文个人模式验证。旧数据缺少记录标识时按唯一相同原文匹配，存在多条同文记录时停用卡片删除。新记录使用独立标识。全局语义记忆、跨用户、多平台和全套科研流程仍需独立验收。本轮没有重跑真实模型的 PUCT、OpenEvolve 或研究树搜索。升级后请彻底退出并重启 WorkSwarm。
+
 # ScienceDiscovery 0.9.91 多层引用与导入验收
 
 在 Debian 13、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式中，从 0.9.88 经 0.9.89、0.9.90 升至 0.9.91。三次均从「扩展 → 我的扩展 → 创建 → 上传文件创建」安装系统插件并重启，未修改宿主。安装包 SHA-256 为 `ee73c7ef42978e7f4d2537524295271ccec8386e076fb853b0ef9f9b42f99874`。

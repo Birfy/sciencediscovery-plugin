@@ -132,7 +132,7 @@ def save_paper(s, i):
         return "该来源已记录。"
     if len(b["notes"]) >= 12:
         return "分支证据已满。"
-    b["notes"].append(note)
+    lab.remember(b, note)
     b.setdefault("citations", {})[note] = {
         k: v for k, v in x.items() if k != "abstract"
     }
@@ -212,9 +212,11 @@ def prepare(s, q, skills):
         if m:
             i = int(m[1]) - 1
             if not 0 <= i < len(r["nodes"]):
-                return composer.Notice("节点编号无效，保持原选中项。"), None
+                return composer.Notice("节点编号无效，保持原选中项。"), "local"
             s.update(mode="tree", page="tree")
             b["focus"] = i
+            if not m[2]:
+                return composer.Notice(f"已切换到研究节点 {i+1}。"), "local"
             return composer.Notice(
                 "已切换真实研究节点，以选中节点的设计、评估和洞见为准。"
             ), None
@@ -328,15 +330,12 @@ def local(s, q):
         index = int(remove[1]) - 1
         if index >= len(b["notes"]):
             return "当前分支没有这条证据，请核对编号。"
-        note = b["notes"].pop(index)
-        if note not in b["notes"]:
-            b.get("citations", {}).pop(note, None)
+        lab.withdraw(b, index)
         return f"已撤回当前分支证据 {index + 1}，历史版本保留原始引用。"
     if q in ("撤回证据", "撤回最后一条证据"):
         if not b["notes"]:
             return "当前分支没有证据。"
-        note = b["notes"].pop()
-        b.get("citations", {}).pop(note, None)
+        lab.withdraw(b, -1)
         return "已撤回最后一条证据，历史版本保留原始引用。"
     if q in ("剪枝", "剪枝当前分支", "恢复分支"):
         if q == "恢复分支":
@@ -362,7 +361,7 @@ def local(s, q):
             return "此节点已经记录。"
         if len(b["notes"]) >= 12:
             return "分支证据已满。"
-        b["notes"].append(note)
+        lab.remember(b, note)
         return "已记录节点，模型意见仍需验证。"
     if q in ("图谱", "记忆图谱", "关联图谱", "查看图谱"):
         s["chat_target"] = "memory"

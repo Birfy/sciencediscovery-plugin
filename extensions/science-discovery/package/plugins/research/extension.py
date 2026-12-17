@@ -870,14 +870,51 @@ def view(slot, state, image_url=None, files=None, preview=None):
             "bottomLeft",
         )
         mode = state.get("detail", "read")
+        if mode == "sources" and not v["sources"]:
+            mode = "read"
         tabs = row(
             *(
                 action(label, "detail_" + k, type="link" if mode == k else "text")
-                for k, label in (("read", "正文"), ("diff", "对比"), ("trace", "溯源"))
+                for k, label in (("read", "正文"), ("diff", "对比"), ("trace", "溯源"),
+                                 ("sources", "证据"))
+                if k != "sources" or v["sources"]
             )
         )
         details = []
-        if mode == "trace":
+        if mode == "sources":
+            from . import report_refs
+            i, note, status, token = report_refs.selected(state, v)
+            pending = state.get("source_confirmation") or {}
+            cards = [row(*(
+                action(f"证据 {n+1}", f"source_pick_{v['id']}_{n}",
+                       **({"color": "blue", "variant": "filled"} if i == n else {"type": "text"}))
+                for n in range(len(v["sources"]))
+            ), wrap=True)]
+            if status == "missing":
+                cards.extend([text("没有找到这条记忆", strong=True),
+                              muted("分支中已无此记录。下面显示报告保存时的内容。")])
+            elif status == "ambiguous":
+                cards.append(msg("存在同名记录，请在主对话核对编号。"))
+            cards.append(text(note))
+            for claim in v.get("claims", []):
+                if claim["source"] == i + 1 and claim["sha"] == lab.digest(note):
+                    cards.append(muted("标注　" + claim["text"]))
+            if status == "present":
+                if ix != v["branch"]:
+                    cards.append(msg("请切回此成果的原分支管理记忆。"))
+                elif pending.get("token") == token and pending.get("expires", 0) >= time.time():
+                    cards.extend([
+                        text("删除这条记忆？", strong=True),
+                        muted("仅从本会话当前分支移除。引用会显示“未找到”，保留历史报告和已保存的进度。"),
+                        row(action("取消", "source_cancel"),
+                            action("删除", "source_remove_" + pending["nonce"],
+                                   color="danger", variant="solid"), justify="end"),
+                    ])
+                else:
+                    cards.append(row(action("删除这条记忆", "source_ask_" + token,
+                                            type="text", danger=True), justify="end"))
+            details.append(card(column(*cards, gap="md")))
+        elif mode == "trace":
             details = [
                 row(
                     action(
@@ -2231,6 +2268,10 @@ def update(state, key, value):
     branches = state["branches"]
     current = branches[state["active"]]
     state.pop("editing", None)
+    if key.startswith("source_"):
+        from . import report_refs
+        return report_refs.change(state, key)
+    state.pop("source_confirmation", None)
     if key in ("shelf_previous", "shelf_next"):
         state["shelf_offset"] = max(0, min(9, state.get("shelf_offset", 0)
                                             + (3 if key == "shelf_next" else -3)))
@@ -2364,10 +2405,12 @@ def update(state, key, value):
         if value != state.get("file"):
             state.pop("file_context", None)
         state["file"] = value
-    elif key in ("detail_read", "detail_diff", "detail_trace"):
+    elif key in ("detail_read", "detail_diff", "detail_trace", "detail_sources"):
         state["detail"] = key[7:]
+        state.pop("source_index", None)
     elif key == "version" and value in [str(v["id"]) for v in state["versions"]]:
         state["version"] = int(value)
+        state.pop("source_index", None)
         state.pop("against", None)
     elif key == "against" and value in [
         "auto",
@@ -2434,7 +2477,7 @@ def update(state, key, value):
                 + (n.get("insight") or n["hypothesis"])[:240]
             )
             if note not in current["notes"]:
-                current["notes"].append(note)
+                lab.remember(current, note)
             current["showResearch"] = False
         else:
             return False
@@ -2589,7 +2632,7 @@ def update(state, key, value):
     elif key == "parent" and "parent" in current:
         state["active"] = current["parent"]
     elif key == "undo" and current["notes"]:
-        current["notes"].pop()
+        lab.withdraw(current, -1)
     elif isinstance(value, str) and 0 < len(value.strip()) <= 280:
         if (
             key == "fork"
@@ -2598,7 +2641,7 @@ def update(state, key, value):
         ):
             lab.fork(state, value)
         elif key == "note" and len(current["notes"]) < 12:
-            current["notes"].append(value.strip())
+            lab.remember(current, value.strip())
         else:
             return False
     else:
@@ -3309,6 +3352,11 @@ class Research:
             )
         ):
             return receipt
+        if key.startswith("source_") and (
+            running or sid in self.jobs or event.event_input.target.slot_id != PANEL
+            or event.event_input.target.instance_key not in ("", "notebook")
+        ):
+            return receipt
         if key in ("import_sd", "sd_refresh"):
             if key == "import_sd":
                 setup_sd.activate(force=True)
@@ -3987,6 +4035,8 @@ class Research:
                 control, job_kind = conversation.prepare(st, q, skills)
                 if not control:
                     control = composer.apply(st, event.event_input.text)
+                    if isinstance(control, composer.LocalEdit):
+                        job_kind = "local"
             lookup = composer.bibliography(q)
             if (
                 not lookup

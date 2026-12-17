@@ -86,3 +86,52 @@ class ReportRefs(unittest.TestCase):
         packet = report_refs.packet(self.state, self.report)
         self.assertFalse(packet["linked"])
         self.assertTrue(all("error" in row for row in packet["references"][-2:]))
+
+    def ask(self, index):
+        self.state.update(source_index=index, page="versions", detail="sources")
+        *_, token = report_refs.selected(self.state, self.report)
+        self.assertTrue(report_refs.change(self.state, "source_ask_" + token))
+        return "source_remove_" + self.state["source_confirmation"]["nonce"]
+
+    def test_native_remove_does_not_use_report_position(self):
+        from copy import deepcopy
+        original = deepcopy(self.state["versions"])
+        conversation.local(self.state, "撤回证据 1")
+        key = self.ask(1)
+        self.assertTrue(report_refs.change(self.state, "source_cancel"))
+        self.assertFalse(report_refs.change(self.state, key))
+        self.assertEqual(len(self.branch["notes"]), 1)
+        key = self.ask(1)
+        self.assertTrue(report_refs.change(self.state, key))
+        self.assertFalse(self.branch["citations"])
+        self.assertEqual(self.state["versions"], original)
+        self.assertEqual(self.refs()[1]["live"], "missing")
+        self.assertFalse(report_refs.change(self.state, key))
+
+    def test_same_text_new_memory_is_not_target_of_old_card(self):
+        key = self.ask(0)
+        lab.withdraw(self.branch, 0)
+        lab.remember(self.branch, "record")
+        self.branch["notes"].reverse()
+        self.assertFalse(report_refs.change(self.state, key))
+        self.assertEqual(self.refs()[0]["live"], "missing")
+        lab.save(self.state, "next", "reply")
+        self.assertEqual(report_refs.reader(self.state, self.state["versions"][-1])[
+            "references"][0]["live"], "present")
+
+    def test_stale_selection_branch_expiry_and_duplicates(self):
+        key = self.ask(0)
+        self.state["source_confirmation"]["expires"] = 0
+        self.assertFalse(report_refs.change(self.state, key))
+        key = self.ask(0)
+        self.branch["notes"].reverse()
+        self.assertFalse(report_refs.change(self.state, key))
+        key = self.ask(0)
+        self.state["active"] = 1
+        self.assertFalse(report_refs.change(self.state, key))
+        self.state["active"] = 0
+        key = self.ask(0)
+        self.branch["notes"].append("record")
+        self.assertFalse(report_refs.change(self.state, key))
+        self.assertEqual(self.refs()[0]["live"], "ambiguous")
+        self.assertEqual(self.branch["notes"].count("record"), 2)

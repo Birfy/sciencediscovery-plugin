@@ -4,7 +4,7 @@ import "./report.css";
 
 export type Reference = {
   kind:"evidence"|"artifact"; label:string; id:string; sha:string; text?:string;
-  claims?:string[]; version?:number; error?:string; filename?:string; time?:string;
+  live?:"present"|"missing"|"ambiguous"; claims?:string[]; version?:number; error?:string; filename?:string; time?:string;
   origin?:string; path?:string[];
   paper?:{title:string; authors?:string[]; year?:string; identifier:string; source:string; url?:string; doi?:string};
 };
@@ -70,8 +70,14 @@ function Details({item,version,close,nested,open}:Layer & {close:()=>void;nested
     </div>
     <div className="sd-ref-body" key={String(trace)}>
       {!trace ? evidence ? <>
+          {item.live==="missing" && <div className="sd-missing">
+            <strong>没有找到这条记忆</strong>
+            <p>当前分支中已无此记录。下面显示报告保存时的内容。</p>
+          </div>}
+          {item.live==="ambiguous" && <p>分支中有同名记录，请在主对话核对编号。</p>}
           <p>{item.text}</p>
           <small>{paper?"已收录题录 · 请核对原文":"分支笔记 · 保存时的内容"}</small>
+          {item.live==="present" && <p><small>管理这条记忆　·　科研笔记 → 成果 → v{version} → 证据 {item.label.slice(8)}</small></p>}
           {item.claims?.map((t,i)=><blockquote key={i}>用户标注的原句　{t}</blockquote>)}
         </> : item.error ? <p role="alert">{item.error}</p> :
           nested ? <Body slot={slot} snapshot={nested} open={open}/> :
