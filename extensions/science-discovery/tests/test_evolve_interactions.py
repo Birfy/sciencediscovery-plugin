@@ -19,6 +19,25 @@ class Interactions(unittest.IsolatedAsyncioTestCase):
         self.plan.update(request="original", step=4, status="failed",
                          error="模型达到输出上限", auto=True)
 
+    def test_exit_keeps_draft_but_hides_live_confirmation(self):
+        self.plan.update(step=1, status="design", auto=False)
+        self.plan.pop("error")
+        before = copy.deepcopy(self.plan)
+        ui.update(self.state, "pick_off", None)
+        panel = str(ui.view(ui.PANEL, self.state))
+        self.assertIn("草案已保留", panel)
+        self.assertIn("步骤 1 / 4", panel)
+        self.assertNotIn("等待确认", panel)
+        for part in (panel, ui.view(ui.BAR, self.state), ui.reply_view(self.state, "original")):
+            self.assertNotIn("ed_yes_", str(part))
+        ui.update(self.state, "pick_evolve", None)
+        self.assertEqual(self.plan, before)
+        self.assertIn("等待确认", str(ui.view(ui.PANEL, self.state)))
+        self.assertIn("ed_yes_", str(ui.reply_view(self.state, "original")))
+        self.plan.update(status="cancelled")
+        ui.update(self.state, "pick_off", None)
+        self.assertNotIn("草案已保留", str(ui.view(ui.PANEL, self.state)))
+
     async def test_terminal_and_live_turns_are_read_only(self):
         for status in ["failed", "cancelled", "done", "running"]:
             self.plan.update(status=status)

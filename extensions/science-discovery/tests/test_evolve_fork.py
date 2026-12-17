@@ -100,3 +100,42 @@ class ContinueWinner(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(programs.ExperimentError):
                 await design.from_history(None, s, "old", 0)
             self.assertEqual(before, s)
+
+    async def test_project_source_changed_then_restored(self):
+        import json
+        from types import SimpleNamespace
+
+        s = self.state
+        d = s["design"]
+        obj = d["draft"]
+        files = {
+            "work/run.json": json.dumps(dict(
+                objective="f()", metric="loss", direction="minimize", range=[0, 10],
+                baseline="start.py", evaluator="measure.py", candidates=["new.py"])),
+            "work/start.py": obj["baseline"],
+            "work/measure.py": obj["evaluator"],
+            "work/new.py": s["versions"][0]["text"],
+        }
+
+        async def read_file(*, path):
+            return {"status": "ready", "file": {"content": files[path]}}
+
+        ops = SimpleNamespace(session=SimpleNamespace(read_file=read_file))
+        meta, _ = await programs.load(ops, "work/run.json")
+        j = s["experiments"][0]
+        record = s["versions"][0]["judgment"]
+        record["sample"] = meta["input"]
+        j["files"] = record["files"] = dict(zip([meta["input"], *meta["files"]], meta["hashes"]))
+        before = deepcopy(s)
+        for path, value in list(files.items()):
+            # Even whitespace-only changes to a manifest or sibling candidate invalidate the run.
+            files[path] = value + "\n"
+            with self.assertRaisesRegex(programs.ExperimentError, "原实验文件已变化"):
+                await design.from_history(ops, s, j["id"], 0)
+            self.assertEqual(before, s)
+            files[path] = value
+        fork = await design.from_history(ops, s, j["id"], 0)
+        self.assertEqual(fork["author"], "沿用 v1 基线 #0")
+        self.assertEqual(design.frozen(fork), [obj["baseline"], obj["evaluator"]])
+        self.assertEqual(fork["step"], 1)
+        self.assertFalse(fork["auto"] or fork.get("extended") or fork["local"])

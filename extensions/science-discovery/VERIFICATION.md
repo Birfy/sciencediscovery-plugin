@@ -1,3 +1,19 @@
+# ScienceDiscovery 0.9.103 退出 Evolve 与恢复确认
+
+安装包 SHA-256 为 `f46eeb6536ef32be3ed183f5d334a7c15ebf6e6cba6a1a216d29fbd36d0585d7`。使用 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。没有改动宿主。对照 [原版 Evolve 版本及评估说明](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/evolve.md#L29)。本次验证设计期退出、历史文件变动、覆盖升级和同版重启。运行中任务的断点恢复另行验收。
+
+| 桌面操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 0.9.102，在 v7 选择 #2 前，临时给测试评估器增加一行注释 | 读到变化后原地提示，未改变原设计 ID。恢复原文件，再选同一候选，成功回到第 1 步 | proof/changed.png、proof/changed.py、proof/restored.png、同名 JSON |
+| 取消这份草案，选 v11 的 #1，确认试跑后完全退出并重启 | 该候选由上轮真实模型生成。β = −0.22014。两次试跑复评 MAE 为 0.045117861708。重启后仍在第 2 步。点输入框的 × 返回普通会话，右侧仍显示等待确认，容易误解 | proof/draft.png、proof/validated.png、proof/pending.png、proof/exit.png、prior.png |
+| 通过「我的扩展」上传 0.9.103 并回到相同会话 | 核验 235 项。看板改为「草案已保留」。升级恢复保留代码、评估器、候选来源与研究节点，清空试跑结果，关闭自动执行，重新核对第 1 步 | install103.png、installed.txt、upgrade.png、resume.png、proof/resume.json |
+| 主对话确认验证，再点 × | 新版 sdresearch 实际执行基线与无效候选校验，MAE 与原记录一致。输入框退出确认流程，右侧显示草案停在第 2 步。宿主 MCP 路由仍返回 0.9.102，插件使用 0.9.103 执行 | versions.txt、newprobe.png、off.png、proof/beforeboot.json |
+| 完全退出，重启 0.9.103，打开原会话和科研笔记 | 普通模式不出现确认按钮。设计与退出前逐项一致，三项宿主引擎自检均返回 0.9.103。主对话重新选择 Evolve 恢复第 2 步，点 × 再次退出 | reopened.png、back.png、leave.png、proof/afterboot.json、proof/boot.txt |
+
+解压后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本从代码读取 β，以正弦加法公式独立核对 576 个采样误差的均值，不运行候选代码。原项目 minus.py 最后包含换行，v7 的候选正文不含该换行，分别保留两个文件并核对记录中的代码摘要。11 项成果和 10 项实验、研究分支在本轮全过程保持不变。宿主的 9 个专家模板、17 项已安装技能和 4 项服务检查记录一致。
+
+本次运行包含真实的隔离试跑，使用上一轮模型生成的代码，未申请新一轮模型搜索。247 项自动化测试与归档检查作为补充。点击 × 退出模式会保留已打开的科研笔记标签，关闭该标签仍用宿主的关闭按钮。macOS、生产包、执行中断点恢复及同包全功能回归仍待验收。
+
 # ScienceDiscovery 0.9.102 从历史程序候选继续实验
 
 安装包 SHA-256 为 `6080c54b9ce41ca7e29c96d58153a56ba0e5d203e6c5bd761d911bcb098a6e3b`。桌面环境为 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。未改动宿主。对照 [原版 Evolve 版本及留出评估说明](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/evolve.md#L29)。本轮验证继续优化的行为，未确认原版有完全相同的候选菜单。

@@ -1306,6 +1306,18 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 section("实验进展", tag("尚未开始", "default")),
                 msg("在主对话选择 Evolve，输入任务并发送。这里将显示实验进度。"),
             ]
+        elif mode != "evolve" and d["status"] == "design":
+            # Leaving design mode saves the checkpoint but removes its live actions.
+            blocks = [
+                section("实验进展", tag("草案已保留", "default")),
+                card(column(
+                    section(experiment.TITLES[d["step"]], muted(f"步骤 {d['step']} / 4")),
+                    text(d["objective"] if len(d["objective"]) <= 110 else
+                         d["objective"][:110].rstrip() + "…"),
+                    muted("搜索未启动。在主对话选择 Evolve 可继续核对。"),
+                    gap="sm",
+                )),
+            ]
         else:
             status = d["status"]
             color = {"done": "success", "failed": "error", "cancelled": "default",
