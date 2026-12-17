@@ -202,7 +202,7 @@ async def project_reproduction(ops, v, action, experiments=()):
         version=v["id"], runId=job["id"], method=job["method"], metric=job["metric"],
         direction=job["direction"], test=job["test"], scorecard=job["scorecard"],
         contract=m["objective"], manifestSha256=hashes[name],
-        runtimeVersion=job.get("runtimeVersion"), workers=job.get("workers", 1),
+        runtimeVersion=job.get("runtimeVersion"), runtimeChannel=job.get("runtimeChannel"), workers=job.get("workers", 1),
     )
 
     def restore_seed(field, digest):
@@ -445,9 +445,9 @@ def archive(state, token, *, reproduce=None):
         createdAt=created,
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.141",
+            version="0.9.143",
             plugin="science.discovery.native",
-            pluginVersion="0.9.141",
+            pluginVersion="0.9.143",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

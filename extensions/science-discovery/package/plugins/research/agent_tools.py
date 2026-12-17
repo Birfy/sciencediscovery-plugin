@@ -289,6 +289,7 @@ def study(s, requested=None):
     )
     return dict(
         researchId=r["id"],
+        runtimeVersion=r.get("runtimeVersion"), runtimeChannel=r.get("runtimeChannel"),
         status=status,
         objective=r["objective"],
         round=r["round"],

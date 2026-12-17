@@ -87,7 +87,7 @@ def summary(d):
         result=d.get("result"),
         model=d.get("model"),
         modelCalls=job.get("calls"),
-        runtimeVersion=job.get("runtimeVersion"),
+        runtimeVersion=job.get("runtimeVersion"), runtimeChannel=job.get("runtimeChannel"),
         probeRuntimeVersion=(d.get("probe") or {}).get("runtimeVersion"),
         provider=job.get("provider"),
         scorecard=job.get("scorecard"),

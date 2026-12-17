@@ -324,6 +324,18 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer.blocks[0], original.blocks[0])
         self.assertIn("普通聊天", answer.blocks[-1].text)
 
+    async def test_local_codec_design_skips_host_model(self):
+        async def downstream(event):
+            self.fail("unexpected model call")
+        msg = {"type":"user input", "origin_kind":"external_user_authored",
+               "source":"webui", "content":"Evolve：无损压缩，本地搜索 6 次扩展 样本：work/sample.txt"}
+        event = NS(event_input=NS(turn_id="local",index=1,text="你收到一条消息：\n"+json.dumps(msg)))
+        await self.host.start(event, self.ops, AsyncMock())
+        step = await self.host.step(event, self.ops, downstream)
+        self.assertIn("本地搜索",step.answer)
+        self.assertEqual(step.tool_uses, ())
+        self.assertEqual(extension.unpack(self.snap)["design"]["step"],1)
+
     async def test_continue_after_exit_skips_research_queries(self):
         from dataclasses import make_dataclass
         self.turn.update(mode="off", lookup_only=True, conversation_only=True, attached=False)

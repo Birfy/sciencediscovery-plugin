@@ -1,3 +1,20 @@
+# ScienceDiscovery 0.9.143 本地压缩实验、MCP 版本与升级
+
+安装包 SHA-256 为 `07c8c9215bd8de2b94064fbda6befa1f21e32e77060afa9800afe8839f0627d3`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 可复测步骤
+
+1. 已装 141 时通过宿主 mcp.show 核对注册路径，直接调用 sdresearch.engine_status，三个算法都返回 136。在测试账号无活动实验时通过 mcp.disconnect 和 mcp.connect 单独重连该插件自带的本地服务，宿主报告成功，版本仍为 136。见 old.txt、reconnect.txt、direct.txt。发布包不会主动断开服务。
+2. 桌面「扩展 → 我的扩展 → 创建 → 上传文件创建」先升级 142。首次把文件放入旧的 projects 目录，当前无项目会话报缺失。改放在当前会话的工作目录根下，原设计可重试。142 的本地 PUCT 搜索完成，但设计说明尝试向已关闭的模型服务请求回复，主会话出现 APIConnectionError。见 earlier/missing.png 和 earlier/puctBoard.png。
+3. 升级 143，核对 240 个文件，两个子插件清单由宿主写入启用标记。保持模型转发服务关闭。两个新任务分别输入「Evolve：--algorithm puct 优化无损压缩，本地搜索 6 次扩展，要求逐字节还原。 样本：license.txt」和把 puct 替换为 openevolve 的同一句话。在两个宿主会话各自的工作区放入同一份 11,356 字节的 [原版许可证](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/LICENSE)。点「确认，继续」两次，核对试跑和本地预算后点「确认并启动」，进入「看板」。见 puct 和 openevolve 开头的截图。
+4. 两次均由 143 的独立 stdio 连接执行，计分记录和看板的运行版本一致。每次生成一个 v1，模型候选调用数为 0。输入均分 8 片，探索占 2 片，复评 4 片，留出 2 片。两种引擎在此本地模式用同一组固定参数候选，不能以此比较模型生成能力。两个引擎都保留 zlib 6 原样基线。复评 5,678 字节压到 2,526 字节，zlib 9 的结果打平，其他参数均更大。留出 2,839 字节压到 1,443 字节。没有相对基线的提升。
+5. 解压后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。后者只用 Python 标准库，核对输入 SHA-256、两个引擎共 14 条复评记录的字节数和得分、每个复评分片的逐字节还原以及留出集的基线和优选。完整计算记录来自桌面会话。不同平台的压缩库版本可能改变输出大小。
+6. 在 OpenEvolve 会话打开「科研笔记 → 工具与资源 → 检查图谱」，热升级后返回 11 个节点、10 条关系，使用 143 独立连接。见 hotGraph.png。测试实例第一次退出时宿主日志报告 WorkerShutdownIncomplete，进程组中残留已结束的 esbuild，不能认定正常退出。启动桌面时原会话首次点击看板超时，等服务加载后重新点击成功。见 shutdown.txt、coldEntry.png、coldBoard.png。两次已完成实验的完整 job 记录重启前后一致。冷启动后直连三个算法均为 143，重新检查同一会话图谱得到相同节点与关系数，标为宿主直连。见 persistence.txt、coldVersions.txt、coldGraph.png。另在新会话用同一文件复跑 6 次 PUCT 扩展，看板和落盘记录均为 143 宿主直连，复评和留出集重算一致。见 coldPuctBoard.png。
+
+## 尚未覆盖
+
+326 项回归、归档及回放检查通过。仅验证本地参数搜索和服务选择。没有在 143 重新验证真实模型生成候选、通用程序搜索、完整研究树轮次或 macOS。版本校验只保护插件提交和接收的结果。其他客户端直接调用未刷新的宿主 MCP 时仍可能命中旧进程。
+
 # ScienceDiscovery 0.9.141 主对话与实验确认
 
 安装包 SHA-256 为 `2a40b5d7ccd8270a40ce3dfc8de638b239e30e12410d42ef910e2ce1c3f233a4`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

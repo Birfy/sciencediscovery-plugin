@@ -1556,7 +1556,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     if job.get("calls") else "本地执行 · 未调用模型"
                 )
                 if job.get("runtimeVersion"):
-                    source += " · sdresearch " + job["runtimeVersion"]
+                    source += " · " + runtime_client.runtime_label(job)
                 blocks.append(muted(source))
         history = state.get("experiments", [])
         if history:
@@ -1632,7 +1632,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                          else "用量不完整，已发出的模型请求仍可能计费")
                 result.append(muted(usage))
             if r.get("runtimeVersion"):
-                result.append(muted("上轮运行服务 · sdresearch " + r["runtimeVersion"]))
+                result.append(muted("上轮运行服务 · " + runtime_client.runtime_label(r)))
             if failure:
                 result.append(msg(failure))
             elif stopped:
@@ -3051,6 +3051,8 @@ class Research:
                 if not isinstance(nodes, list) or not nodes or not isinstance(edges, list):
                     raise ValueError("invalid graph")
                 msg = f"本会话 · {len(nodes)} 个节点 · {len(edges)} 条关系"
+                if graph.get("runtimeVersion"):
+                    msg += " · " + runtime_client.runtime_label(graph)
                 if not edges:
                     msg += "。添加证据或生成成果后会显示关联。"
                 ok = True
@@ -4622,6 +4624,18 @@ class Research:
                         if d.get("step") == 1 and d["status"] == "design"
                         else experiment.describe(d)
                     )
+                elif ed and d["kind"] == "codec" and d.get("local"):
+                    # Local compression already has a complete, measured evaluator.
+                    # No model request is needed to explain a pending checkpoint.
+                    if d.get("error"):
+                        reply = d["error"]
+                    elif d["status"] == "design" and d.get("step") == 1 and d.get("input"):
+                        reply = (
+                            f"已选择 {experiment.algorithm(d)} 本地搜索。"
+                            "请核对样本，点击「确认，继续」验证压缩和还原。"
+                        )
+                    else:
+                        reply = experiment.describe(d)
                 elif ed and d.get("kind") == "text" and (d.get("seed") or d.get("error")):
                     # With a draft already present, checkpoints and edits are local.
                     # Never outsource an approval, or let narration rewrite the seed.

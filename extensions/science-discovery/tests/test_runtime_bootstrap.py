@@ -238,7 +238,7 @@ class WorkerDiagnostics(unittest.IsolatedAsyncioTestCase):
 
         responses = [
             dict(status="running", progress=[dict(index=0)], requests={"a": ["private"]}),
-            dict(status="done", progress=[dict(index=1, score=0.5)], result={"ok": True}),
+            dict(status="done", progress=[dict(index=1, score=0.5)], result={"ok": True, "runtimeVersion": rt.engines.VERSION}),
         ]
         with patch.object(rt, "transport", channel), patch.object(
             rt, "submit", AsyncMock(return_value=dict(job="one"))

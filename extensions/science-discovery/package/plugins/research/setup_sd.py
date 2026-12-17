@@ -398,6 +398,7 @@ async def fresh_research(*, executable=None):
                         structuredContent=result.structuredContent,
                     )
 
+                rpc.sd_channel = "numerical" if executable else "current"
                 try:
                     yield rpc
                 except Exception as exc:
@@ -410,13 +411,15 @@ async def fresh_research(*, executable=None):
 async def health(rpc, name):
     try:
         return await check_tools(rpc, name)
-    except StaleWorker:
+    except StaleWorker as stale:
         # Never disconnect another session's running job or retry a submission.
         if name != "sdresearch" or not await ready_server(rpc, name):
             raise
         async with fresh_research() as client:
             info = await check_tools(client, name)
-        return "宿主连接仍指向旧版，任务由当前版本独立处理 · " + info
+        if not await ready_server(rpc, name):
+            raise CheckFailed("科研服务已停用。")
+        return f"{stale.reason}。插件已验证独立连接 · {info}"
 
 
 class StaleWorker(CheckFailed):
@@ -440,9 +443,10 @@ async def check_tools(rpc, name):
         "sdsources": SOURCE_SEARCHES,
     }
     if not required[name] <= names:
-        if name == "sdresearch" and required[name] - names == {"engine_status"}:
-            raise StaleWorker("科研服务版本过旧")
-        raise CheckFailed("工具不完整，请检查版本并重连")
+        if name != "sdresearch":
+            raise CheckFailed("工具不完整，请检查版本并重连")
+        if "engine_status" not in names:
+            raise StaleWorker("宿主连接未提供版本信息")
     if name == "sdresearch":
         version = json.loads((PACKAGE / "manifest.json").read_text(encoding="utf-8"))[
             "package"
@@ -458,13 +462,17 @@ async def check_tools(rpc, name):
             )
             info = answer.get("structuredContent") or {}
             if info.get("version") != version:
-                raise StaleWorker("进程版本不匹配，请完全退出并重启 WorkSwarm")
+                old = info.get("version")
+                label = old if isinstance(old, str) and re.fullmatch(r"[0-9]{1,5}(?:[.][0-9]{1,5}){2}", old) else "版本未知"
+                raise StaleWorker(f"宿主直连 {label}")
             if (
                 answer.get("isError")
                 or info.get("ready") is not True
                 or info.get("algorithm") != algorithm
             ):
                 raise CheckFailed(algorithm + " 自检未通过")
+        if not required[name] <= names:
+            raise CheckFailed("当前科研服务工具不完整，请重新自检。")
         return f"sdresearch {version} · PUCT、OpenEvolve、研究树就绪"
     if name == SERVER and names & SOURCE_SEARCHES:
         return "宿主仍连接旧版文献服务，请完全退出并重启 WorkSwarm 去除重复工具。"

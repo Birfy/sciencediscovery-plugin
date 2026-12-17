@@ -40,7 +40,7 @@ class ProgramBudget(unittest.IsolatedAsyncioTestCase):
             yield object()
 
         events = [dict(status="running", requests={str(n): ["private"]}) for n in range(steps)]
-        events.append(dict(status="done", result={}))
+        events.append(dict(status="done", result={"runtimeVersion": rt.engines.VERSION}))
         plan = dict(kind="program", algorithm="openevolve", rounds=steps, extended=True)
         answer = AsyncMock(return_value=dict(content="candidate", tokens=usage))
         self.answer = answer
@@ -128,7 +128,7 @@ class ProgramBudget(unittest.IsolatedAsyncioTestCase):
     async def test_budget_refusal_uses_control_message_instead_of_cancelling(self):
         events = [dict(status="running", requests={"a": []}),
                   dict(status="running", requests={"b": []}),
-                  dict(status="done", result={"stop": "budget_exhausted"})]
+                  dict(status="done", result={"stop": "budget_exhausted", "runtimeVersion": rt.engines.VERSION})]
         rpc = AsyncMock(side_effect=events)
         answer = AsyncMock(return_value=dict(content="candidate", tokens=43))
         plan = dict(kind="program", rounds=2, algorithm="puct", tokenBudget=16000)
@@ -180,7 +180,7 @@ class ProgramBudget(unittest.IsolatedAsyncioTestCase):
 
     async def test_split_batch_reserves_two_slots(self):
         events = [dict(status="running", requests={key: []}) for key in "abcd"]
-        events.append(dict(status="done", result={"stop": "budget_exhausted"}))
+        events.append(dict(status="done", result={"stop": "budget_exhausted", "runtimeVersion": rt.engines.VERSION}))
         rpc = AsyncMock(side_effect=events)
         answer = AsyncMock(return_value=dict(content="candidate", tokens=3))
         plan = dict(kind="program", rounds=8, workers=2, algorithm="puct", tokenBudget=32000)

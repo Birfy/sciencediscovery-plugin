@@ -57,8 +57,6 @@ async def verified_channel(host, kind, payload):
     required = {kind}
     if kind not in SINGLE_CALLS:
         required.add("task_step")
-    if not required.issubset(names):
-        raise programs.ExperimentError("请重新连接 sdresearch 并重启 WorkSwarm。")
     algorithm = (
         payload["plan"]["algorithm"] if kind == "evolve_run"
         else "idea-tree" if kind == "idea_tree_run"
@@ -94,6 +92,8 @@ async def verified_channel(host, kind, payload):
         ))
         info = status.get("structuredContent") or {}
         if info.get("version") == engines.VERSION:
+            if not required.issubset(names):
+                raise programs.ExperimentError("当前科研服务缺少所需工具，请重新自检。")
             if probe != algorithm:
                 if not await compatible(host, algorithm):
                     raise programs.ExperimentError("当前科研服务未就绪，请重新自检。")
@@ -113,6 +113,21 @@ async def verified_channel(host, kind, payload):
             )
         await require_service(host)
         yield fresh
+
+
+def stamp_result(rpc, result):
+    """Record the connection we actually used. Never infer it from model output."""
+    if not isinstance(result, dict) or result.get("runtimeVersion") != engines.VERSION:
+        raise programs.ExperimentError("科研进程版本已变更，未采用返回值。请核对记录后重新自检。")
+    channel = getattr(rpc, "sd_channel", None)
+    result["runtimeChannel"] = channel if channel in ("numerical", "current") else "host"
+
+
+def runtime_label(result):
+    name = {"host": "宿主直连", "current": "插件独立连接", "numerical": "实验计算环境"}.get(
+        result.get("runtimeChannel")
+    )
+    return "sdresearch " + result["runtimeVersion"] + (" · " + name if name else "")
 
 
 async def submit(rpc, kind, payload):
@@ -139,8 +154,7 @@ async def submit(rpc, kind, payload):
         ) as file:
             file.write(raw)
         result = await call(rpc, kind, ticket=ticket)
-        if result.get("runtimeVersion") != engines.VERSION:
-            raise programs.ExperimentError("科研进程版本已变更，未采用返回值。请核对记录后重新自检。")
+        stamp_result(rpc, result)
         return result
     finally:
         path.unlink(missing_ok=True)
@@ -291,13 +305,18 @@ async def run_job(kind, payload, model, emit, stop):
                 out = await call(
                     rpc, "task_step", job=key, replies=replies, cancel=stop.is_set()
                 )
+                if out.get("status") == "done":
+                    finished = True
+                    final = out.get("result")
+                    if kind == "idea_tree_run" and isinstance(final, dict):
+                        final = final.get("record")
+                    stamp_result(rpc, final)
                 for record in out.get("progress", []):
                     await emit(record)
                 if out["status"] == "failed":
                     finished = True
                     raise programs.ExperimentError(out.get("error") or "科研任务未完成。")
                 if out["status"] == "done":
-                    finished = True
                     if track:
                         if exhausted and out["result"].get("stop") != "budget_exhausted":
                             raise programs.ExperimentError("剩余预算不足，科研服务未确认预算停止状态。")
