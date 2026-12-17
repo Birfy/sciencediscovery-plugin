@@ -1,3 +1,23 @@
+# ScienceDiscovery 0.9.94 研究树画布与节点实验
+
+在 Debian 13、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式测试。宿主源码未改。对照 [原版全屏操作](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/idea-tree-fullscreen.spec.ts#L227) 和 [研究树流程](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/e2e/idea-tree-journey.spec.ts)。原版规范对照与本轮插件实测分开记录。安装包 SHA-256 为 `ed4a2ada4256fdd6d7f5db3bed92a601c3bee44f3404a88a4fa6f77dc8e6c5e0`。
+
+| 版本和操作 | 实测 | 验收包内证据 |
+|---|---|---|
+| 0.9.93 新会话，在主对话提出等距五点估计导数问题，选择标准强度，点击启动研究 | 真实 deepseek-flash，研究树经 sdresearch 完成第一轮后暂停，31 次引擎请求，47,168 token。共 16 个节点，候选 #6、#11、#16 分别得 4.95、4.35、4.45 分。未运行余下两轮，未添加外部文献 | registered、start、tree1，proof/tree.json、v1.json |
+| 0.9.93 选中 #6，打开交互画布，在分栏和放大之间切换 | 717 和 1489 像素宽时画布都只有 384 像素高，只完整显示 6/16 个节点。Esc 未收起宿主外层全屏 | oldColumn、oldFull、escape，proof/old*.json |
+| 0.9.93 在测试工作区放入清单、基线与评估器，主对话发送「验证节点 6：work/fd/weights.json」，逐步确认后启动 PUCT | 基线重复执行并检查损坏候选。首次运行时第二个候选触发输出上限，保留失败记录，成果仍为 v1。点击重新验证，复核评估器，提高预算后确认并启动 | design1–3、budget、retry1、retry3、retry4，proof/failure.json |
+| 0.9.93 重试 PUCT，两次模型调用生成代码、执行并回写节点 | 服务报告 54,740 token，两个模型候选 β 为 −0.02、−10⁻⁹。按验证集选中第一个。独立测试 MAE 从 0.045131774 升至 0.045147558，退步约 0.035%，未达到目标。看板明确标为退步，v2 和节点材料保留这条反例 | puctDone，proof/v2.json、http93.txt |
+| 从「扩展 → 我的扩展 → 创建 → 上传文件创建」升级 0.9.94，查询三类引擎，再完整退出重启 | 核验 235 个文件。热升级后注册项指向新版，宿主缓存的连接仍返回 0.9.93。插件已提示连接版本差异 | upgrade、installed.txt、versions.txt、proof/warm.json |
+| 0.9.94 重启后查看宿主管理项和原任务的「看板」 | 三个引擎都返回 0.9.94、ready。热升级前后和重启后，技能内容、专家角色和服务工具名清单一致。17 项技能匹配（含内置 skill-creator），9 份专家模板复用，4 份草稿和 1 个停用技能保留原状态。科研数据源 40 个工具沿用 34 个、补充 6 个。研究分支、成果、历史实验、设计数据与重启前一致 | proof/boot.txt、resources.json、hot.json、reboot.json、final.json、restored.json，restoredBoard |
+| 「看板 → 研究树 → 交互画布」，点宿主放大、画布放大、聚焦画布并按 Esc、退出全屏 | 分栏 747×476，全屏 1048×756，完整显示 16/16。手动放大后显示 8 个，Esc 恢复全部 16 个，返回分栏仍选中 #6。外层退出用宿主右上角按钮 | newColumn、newFull、zoom、fit、returned 及 proof 下同名几何记录 |
+| 在同一主对话发送「验证节点 6：work/fd/sweep.json」「改用 OpenEvolve」，逐步确认至启动 | 同一基线与评估器，四份项目预设候选均执行，未请求模型生成候选。按验证集选出的 β = −0.1，独立测试 MAE 为 0.045210699，较基线退步 0.175% | sweep、open1–4、openDone，proof/v3.json、sweep.json、a.py 至 d.py |
+| 「成果溯源」查看 v3，返回交互画布查看 #6，再关闭科研笔记，主会话询问苏州园林 | v2、v3 各有实测值、工具摘要、源码哈希和版本。#6 和下一轮可用资料包含两个实验，v1 仍保留原材料哈希。模型回答日常问题时未弹出步骤卡或打开看板，四项研究状态不变 | source3、both、chat，proof/chat.json、http94.txt |
+
+**复核方法**　解压验收包，运行 `sha256sum -c SHA256SUMS` 与 `python3 proof/check.py`（Python 3.10+，勿加 -O）。清单、评估脚本及预设系数由测试人员写入工作区，候选按各自来源记录。脚本用三角恒等式代替五点逐项求和，在 6 个频率、每分片 24 个相位、10 个分片上核算 MAE。用 4 个分片复评选优，另留 2 个分片独立测试。复算输出还列出未入选项的事后测试值，未用于选优。脚本不执行模型代码。两次入选项均未达到改善 1% 的目标，不能据此否定所有函数族上的假设。两次候选来源不同，不能用这两次的分数比较算法优劣。
+
+**范围**　桌面由自动化操作，模型通过本机临时转发访问指定服务。http93.txt 仅列该时段 37 次请求的时间与状态码，含主会话及失败尝试。HTTP 200 不保证生成完整，成功次数按实验与研究树记录计算。228 项单元测试、归档和回放脚本、canvas.txt 中四种尺寸的浏览器检查只作补充。0.9.94 复用了 0.9.93 生成的树和 PUCT 成果，未在新版重跑整棵树或模型 PUCT。原请求里的「等待我点击启动」影响了启动后的部分模型评语，评分不能视为科学结论。Esc 无法退出宿主外层全屏，普通问答仍显示模式入口，品牌名在部分回复中重复。未覆盖深入强度、三轮跑完、中途干预或 macOS。
+
 # ScienceDiscovery 0.9.93 证据管理与分支隔离验收
 
 在 Debian 13、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式中，从 0.9.91 经中间构建 0.9.92 升级到 0.9.93。两个包都通过「扩展 → 我的扩展 → 创建 → 上传文件创建」实际安装。0.9.93 安装包 SHA-256 为 `359eff799838d9b6cefe8ab0317ad552d02eed144e09bde6ee7c46d3260ab668`。

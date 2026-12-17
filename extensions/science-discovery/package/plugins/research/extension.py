@@ -1401,7 +1401,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
         if research and image_url and branch.get("showResearch"):
             items.extend([
                 section("已保存的研究树", muted(f"第 {research['round']} 轮")),
-                Node("Image", {"src": image_url, "width": "100%", "preview": True,
+                Node("Image", {"src": image_url, "width": "100%", "height": 340, "preview": True,
                                "alt": "上次保存的研究树"}),
             ])
         return panel(*items)
@@ -1455,6 +1455,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         {
                             "src": image_url,
                             "width": "100%",
+                            "height": 340,
                             "preview": True,
                             "alt": "研究方向和候选假设",
                         },
