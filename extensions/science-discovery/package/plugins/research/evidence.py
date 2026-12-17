@@ -100,7 +100,8 @@ def project_action(v):
     job = v.get("judgment") or {}
     hashes = job.get("files") or {}
     name = job.get("sample")
-    if (job.get("testGate") or v.get("cut") or v.get("file") != "candidate.py" or not job.get("test")
+    if (v.get("cut") or v.get("file") != "candidate.py"
+            or not (job.get("test") or (job.get("testGate") and job.get("gateCheck")))
             or job.get("method") not in ("puct", "open")
             or not isinstance(name, str) or name not in hashes
             or not re.fullmatch("[0-9a-f]{32}", job.get("id", ""))
@@ -117,7 +118,7 @@ def project_action(v):
     ):
         return None
     # A source-only action must never authorize disclosure of CSV data.
-    suffix = "data_" if job.get("dataset") else ""
+    suffix = "suite_" if job.get("testGate") else "data_" if job.get("dataset") else ""
     return f"export_project_{suffix}{v['id']}_{job['id']}"
 
 
@@ -146,7 +147,8 @@ async def project_reproduction(ops, v, action, experiments=()):
             or job["direction"] != m.get("direction", "maximize")):
         raise programs.ExperimentError("评分指标或方向与已保存的实验不一致。")
     is_dataset = m.get("mode") == "dataset_metric"
-    if is_dataset != bool(job.get("dataset")):
+    is_suite = m.get("mode") == "test_gate"
+    if is_dataset != bool(job.get("dataset")) or is_suite != bool(job.get("testGate")):
         raise programs.ExperimentError("清单类型与所选成果不一致。请重新选择成果。")
     parent = PurePosixPath(name).parent
     sources = {"candidate.py": v["text"]}
@@ -157,7 +159,65 @@ async def project_reproduction(ops, v, action, experiments=()):
         contract=m["objective"], manifestSha256=hashes[name],
         runtimeVersion=job.get("runtimeVersion"), workers=job.get("workers", 1),
     )
-    if is_dataset:
+
+    def restore_seed(field, digest):
+        # Never substitute the manifest's base.py for a fork's actual seed.
+        source = job["baselineSource"]
+        seed = next((n.get("text") for j in experiments if j.get("id") == job["id"]
+                     and j.get("version") == v["id"] for n in j.get("nodes", [])
+                     if n.get("index") == 0), None)
+        if (not seed or sha256(seed.encode()).hexdigest() != source.get("sha")
+                or source.get(field) != digest
+                or source.get("scorecard") != job["scorecard"]
+                or not any(n.get("index") == 0 and n.get("sha") == source["sha"]
+                           for n in job["nodes"])):
+            raise programs.ExperimentError("原基线代码已不可用或摘要不一致，已停止导出。")
+        sources["baseline.py"] = seed
+        meta["baselineSource"] = source
+
+    if is_suite:
+        from . import gates
+
+        info = gates.settings(m)
+        if info != job["testGate"]:
+            raise programs.ExperimentError("冻结测试配置与实验不一致，已停止导出。")
+        tests = {}
+        for i, file in enumerate(info["frozenGlobs"]):
+            tests[file] = await verified("测试文件 " + file, file, str(parent / file),
+                                         64000 if i == 0 else 12000)
+        bundle = json.dumps(tests, ensure_ascii=False)
+        if programs.card(dict(job, bounds=[0, 1]), bundle)["hash"] != job["scorecard"]:
+            raise programs.ExperimentError("测试套件评分规则与实验不符，已停止导出。")
+        if job.get("baselineSource"):
+            restore_seed("suiteSha", sha256(bundle.encode()).hexdigest())
+        first = next((n for n in job["nodes"] if n["index"] == 0), None)
+        best = next((n for n in job["nodes"] if n["index"] == job["winner"]), None)
+        if (not first or not best or sha256(sources["baseline.py"].encode()).hexdigest() != first["sha"]
+                or not first.get("cases") or not best.get("cases")
+                or first["cases"]["ids"] != best["cases"]["ids"]):
+            raise programs.ExperimentError("缺少原始基线或完整用例记录，已停止导出。")
+        for role, key in (("gate", "gateCheck"), ("test", "test")):
+            expected = ([n["cases"][role]["rate"] for n in (first, best)]
+                        if role == "gate" or info["caseSplit"]["testGroups"] else None)
+            if job.get(key) != expected:
+                raise programs.ExperimentError("用例通过率与保存记录不一致，已停止导出。")
+        entry = info["entrypointPath"]
+        other = "selected.py"
+        reserved = {n.casefold() for n in [entry, *tests]}
+        while other.casefold() in reserved:
+            other = "_" + other
+        baseline, winner = sources["baseline.py"], sources["candidate.py"]
+        sources = {entry: baseline, **tests}
+        meta.update(mode="test_gate", testGate=info, gateCheck=job["gateCheck"],
+                    winner=job["winner"], baselineCases=first["cases"], winnerCases=best["cases"])
+        if baseline.strip() != winner.strip():
+            sources[other] = winner
+            replay = dict(mode="test_gate", objective=m["objective"], **info,
+                          candidates=[other], expansions=1, workers=1)
+            programs.parse_manifest(json.dumps(replay))
+            sources["replay.json"] = encode(replay).decode()
+            meta["candidateFile"] = other
+    elif is_dataset:
         from . import datasets
         csv = await verified("数据集", names[1], str(parent / names[1]), 1_000_000)
         info = datasets.settings(m)
@@ -167,19 +227,7 @@ async def project_reproduction(ops, v, action, experiments=()):
                 != job["scorecard"]):
             raise programs.ExperimentError("分片或评分配置与所选实验不一致，已停止导出。")
         if job.get("baselineSource"):
-            # Never substitute the manifest's base.py for a fork's actual seed.
-            source = job["baselineSource"]
-            seed = next((n.get("text") for j in experiments if j.get("id") == job["id"]
-                         and j.get("version") == v["id"] for n in j.get("nodes", [])
-                         if n.get("index") == 0), None)
-            if (not seed or sha256(seed.encode()).hexdigest() != source.get("sha")
-                    or source.get("datasetSha") != hashes[names[1]]
-                    or source.get("scorecard") != job["scorecard"]
-                    or not any(n.get("index") == 0 and n.get("sha") == source["sha"]
-                               for n in job["nodes"])):
-                raise programs.ExperimentError("原基线代码已不可用或摘要不一致，已停止导出。")
-            sources["baseline.py"] = seed
-            meta["baselineSource"] = source
+            restore_seed("datasetSha", hashes[names[1]])
         sources["dataset.csv"] = csv
         sources["split.json"] = encode(split).decode()
         meta.update(mode="dataset_metric", dataset=info, winner=job["winner"])
@@ -272,7 +320,17 @@ def archive(state, token, *, reproduce=None):
             "分别运行 python evaluate.py。检查 valid 为 true，并将 metrics 对应指标"
             "与 test 中的基线和候选值比较。未打包执行环境或所有中间候选。"
         )
-        if metadata.get("mode") == "dataset_metric":
+        if metadata.get("mode") == "test_gate":
+            instructions = (
+                f"\n\n## v{metadata['version']} 测试复算材料\n\n"
+                "research/experiment 内含冻结测试和代码。请先审阅，仅在隔离环境运行。"
+                "run.json 中 testGate.entrypointPath 为本次实际基线，gateCheck 为基线与优选的复评通过率。"
+                "test 为空时没有留出组。用 SHA-256 计算 UTF-8 的 seed:classname::name，"
+                "前四字节按大端无符号整数对总组数取余，依次分配探索、复评和留出组。"
+                + ("将该目录放入工作区，在 Evolve 提交 replay.json，按原算法重跑一次项目候选对照。"
+                   if "replay.json" in sources else "优选与基线相同，未生成重复比较清单。")
+            )
+        elif metadata.get("mode") == "dataset_metric":
             instructions = (
                 f"\n\n## v{metadata['version']} 数据集复算材料\n\n"
                 "research/experiment 下含完整 CSV 及可能由模型生成的代码。请先审阅，仅在隔离环境运行。"
@@ -299,7 +357,9 @@ def archive(state, token, *, reproduce=None):
     if reproduce and "manifestSha256" in reproduce[1]:
         omissions[0] = ("附有所选成果的项目基线、评估器和优选代码。未附加其他项目文件、"
                         "会话原文、运行环境或完整执行轨迹。截断的版本只包含保存的片段。")
-    if reproduce and reproduce[1].get("mode") == "dataset_metric":
+    if reproduce and reproduce[1].get("mode") == "test_gate":
+        omissions[0] = "含所选版本的测试源码、基线及优选，不含完整会话、运行环境和模型生成过程。"
+    elif reproduce and reproduce[1].get("mode") == "dataset_metric":
         omissions[0] = ("附有所选成果的完整数据集、分片、基线与优选代码。未附加其他项目文件、"
                         "会话原文、运行环境或完整执行轨迹。截断的版本只包含保存的片段。")
     files["README.md"] = (
@@ -326,9 +386,9 @@ def archive(state, token, *, reproduce=None):
         createdAt=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.117",
+            version="0.9.118",
             plugin="science.discovery.native",
-            pluginVersion="0.9.117",
+            pluginVersion="0.9.118",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

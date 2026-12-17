@@ -364,13 +364,13 @@ def composer_controls(state):
             if d.get("fork_error"):
                 return column(line, muted(d["fork_error"]), gap="sm")
             return line
-        if not d.get("request") or d.get("migrated") or (d.get("draft") or d.get("datasetSeed")) and d["status"] == "design":
-            if (d.get("draft") or d.get("datasetSeed")) and d["status"] == "design":
+        if not d.get("request") or d.get("migrated") or (d.get("draft") or (d.get("datasetSeed") or d.get("gateSeed"))) and d["status"] == "design":
+            if (d.get("draft") or (d.get("datasetSeed") or d.get("gateSeed"))) and d["status"] == "design":
                 token = checkpoint_token(d)
                 return column(
                     line,
                     row(muted(f"{d['step']}/4 · {experiment.TITLES[d['step']]}"),
-                        action("核对基线代码" if d.get("datasetSeed") else "核对基线和评估器", "draft_" + d["id"], type="link",
+                        action("核对基线代码" if (d.get("datasetSeed") or d.get("gateSeed")) else "核对基线和评估器", "draft_" + d["id"], type="link",
                                openPanel="reader", icon="file-text"),
                         wrap=True, justify="between", gap="none"),
                     muted(d.get("error") or experiment.describe(d)),
@@ -918,9 +918,11 @@ def view(slot, state, image_url=None, files=None, preview=None):
         v = next((x for x in versions if x["id"] == state.get("version")), versions[-1])
         from . import evidence
         project = evidence.project_action(v)
+        with_suite = project and project.startswith("export_project_suite_")
         with_data = project and project.startswith("export_project_data_")
         if project:
             export = row(export, action(
+                f"附测试复算 v{v['id']}" if with_suite else
                 f"附数据复算 v{v['id']}" if with_data else f"附源码复算 v{v['id']}",
                 project, openPanel="reader"
             ), wrap=True)
@@ -1318,7 +1320,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
             section(f"成果版本　{len(versions)} / {lab.VERSION_LIMIT}", export),
             card(
                 row(icon("file-text"), picker, wrap=True),
-                *([muted("附数据复算将包含完整 CSV、分片和代码。仅导出研究包不会附带数据集。"
+                *([muted("附测试复算会读取并附上冻结的测试源码、基线和优选代码。请先核对分享权限。"
+                         if with_suite else "附数据复算将包含完整 CSV、分片和代码。仅导出研究包不会附带数据集。"
                          if with_data else "附源码复算会读取项目清单，核对并附上基线和评估器。")]
                   if project else []),
                 row(icon("git-branch"), muted("  ›  ".join(v["path"])), wrap=True),
@@ -2200,8 +2203,8 @@ def checkpoint(d):
         ),
         text(experiment.describe(d)),
     ]
-    if d.get("draft") or d.get("datasetSeed"):
-        blocks.append(action("核对基线代码" if d.get("datasetSeed") else "核对基线和评估器", "draft_" + d["id"], openPanel="reader", icon="file-text"))
+    if d.get("draft") or (d.get("datasetSeed") or d.get("gateSeed")):
+        blocks.append(action("核对基线代码" if (d.get("datasetSeed") or d.get("gateSeed")) else "核对基线和评估器", "draft_" + d["id"], openPanel="reader", icon="file-text"))
     if d.get("auto") and d["history"]:
         blocks.insert(
             1, muted("　·　".join(f"{i + 1} {x}" for i, x in enumerate(d["history"])))
@@ -2362,7 +2365,7 @@ def reply_main(state, request_id):
         and state["mode"] == "evolve"
     ):
         if d["status"] in ("done", "failed", "cancelled") or (
-            (d.get("draft") or d.get("datasetSeed")) and d["status"] == "design"
+            (d.get("draft") or (d.get("datasetSeed") or d.get("gateSeed"))) and d["status"] == "design"
         ):
             return row()
         return checkpoint(d)
@@ -2429,7 +2432,7 @@ def update(state, key, value):
         state.pop("picker", None)
         state["reader"] = "@project"
         return True
-    if key.startswith("draft_") and (state.get("design", {}).get("draft") or state.get("design", {}).get("datasetSeed")) and key[6:] == state["design"]["id"]:
+    if key.startswith("draft_") and (state.get("design", {}).get("draft") or state.get("design", {}).get("datasetSeed") or state.get("design", {}).get("gateSeed")) and key[6:] == state["design"]["id"]:
         state["reader"] = "@draft"
         return True
     if key in ("it_board", "it_papers"):
@@ -3002,7 +3005,7 @@ class Research:
                             ),
                         )
                     )
-            elif ref == "@draft" and (state.get("design", {}).get("draft") or state.get("design", {}).get("datasetSeed")):
+            elif ref == "@draft" and (state.get("design", {}).get("draft") or state.get("design", {}).get("datasetSeed") or state.get("design", {}).get("gateSeed")):
                 file = dict(name="experiment-source.py", content=design.source(state["design"]))
             elif ref == "@tree" and state["branches"][state["active"]].get("research"):
                 from . import canvas

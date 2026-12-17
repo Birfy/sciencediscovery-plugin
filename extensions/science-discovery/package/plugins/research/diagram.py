@@ -176,7 +176,10 @@ async def export_page(ops, state, token):
             return await publish_html(ops, '<meta charset="utf-8"><p>该版本缺少可核验的草案或源码，请返回成果页重新选择。</p>')
         extra = (f"<p>含 v{int(number)} 的基线、评估器、优选代码及测试分片。"
                  "请先审阅代码，仅在隔离环境复算。下载不会执行代码。</p>")
-        if materials[1].get("mode") == "dataset_metric":
+        if materials[1].get("mode") == "test_gate":
+            extra = (f"<p>含 v{int(number)} 的冻结测试、实际基线、优选代码和分组记录。"
+                     "请核对分享权限，仅在隔离环境复算。下载不会执行代码。</p>")
+        elif materials[1].get("mode") == "dataset_metric":
             extra = (f"<p>含 v{int(number)} 的完整 CSV、分片、基线及优选代码。"
                      "请核对分享权限，仅在隔离环境复算。下载不会执行代码。</p>")
     raw = await asyncio.to_thread(evidence.archive, state, token, reproduce=materials)
@@ -192,7 +195,9 @@ async def export_page(ops, state, token):
         link, parts = fragmented(raw)
     disclosure = ("附有所选实验的项目基线和评估器，未附加其他项目文件或完整会话。"
                   if materials and state.get("export_project") else "未附加完整会话和项目原文件。")
-    if materials and materials[1].get("mode") == "dataset_metric":
+    if materials and materials[1].get("mode") == "test_gate":
+        disclosure = "此包包含项目测试源码，不含完整会话。"
+    elif materials and materials[1].get("mode") == "dataset_metric":
         disclosure = "此包包含原始数据集，不含完整会话。"
     html = f"""<!doctype html><html lang="zh-CN"><meta charset="utf-8">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">

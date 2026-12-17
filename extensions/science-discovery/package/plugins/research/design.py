@@ -92,7 +92,7 @@ def frozen(d):
 
 
 def source(d):
-    if d.get("datasetSeed"):
+    if d.get("datasetSeed") or d.get("gateSeed"):
         code = programs.seed_code(d)
         return f"# {d['author']} · {d['baselineSource']['sha']}\n# {d['input']} · {d['metric']}\n\n" + code
     base, evaluator = frozen(d)
@@ -104,7 +104,7 @@ def reusable(state):
     d = state.get("design") or {}
     return (state.get("mode") == "evolve" and d.get("kind") == "program"
             and d.get("status") == "done" and d.get("ix") == state.get("active")
-            and not d.get("testGate") and d.get("version") is not None and bool(d.get("job")))
+            and d.get("version") is not None and bool(d.get("job")))
 
 
 async def from_winner(ops, state):
@@ -130,24 +130,26 @@ async def from_winner(ops, state):
         if any(anchor[k] != old["link"][k] for k in ("tree", "node")):
             raise programs.ExperimentError("原研究节点已变化，请重新选择节点。")
     _, evaluator, *_ = await programs.frozen(ops, old)
-    if old.get("dataset") and (
-            old["dataset"] != job.get("dataset") or old["dataset"] != judgment.get("dataset")
+    mode = "testGate" if old.get("testGate") else "dataset"
+    if old.get(mode) and (
+            old[mode] != job.get(mode) or old[mode] != judgment.get(mode)
             or programs.card(old, evaluator)["hash"] != job.get("scorecard")
             or job.get("scorecard") != judgment.get("scorecard")
             or not any(n.get("index") == winner["index"] and n.get("sha") == winner["sha"]
                        for n in judgment.get("nodes", []))):
-        raise programs.ExperimentError("原数据集、分片或评分记录不一致，请重新提交清单。")
+        raise programs.ExperimentError("原实验、分组或评分记录不一致，请重新提交清单。")
     return _fork(state, old, version, winner, evaluator, selected=True)
 
 
 def _fork(state, old, version, node, evaluator, *, selected):
     from . import experiment
 
-    if old.get("dataset"):
-        # The CSV stays in the workspace. The seed replaces the baseline only
-        # after all original inputs are re-read and verified on every attempt.
+    if old.get("dataset") or old.get("testGate"):
+        # Keep suite/CSV in the workspace and recheck all original inputs.
+        mode = "testGate" if old.get("testGate") else "dataset"
         parent = dict(candidate=node["index"], sha=node["sha"], selected=selected,
-                      datasetSha=lab.digest(evaluator), scorecard=programs.card(old, evaluator)["hash"])
+                      scorecard=programs.card(old, evaluator)["hash"])
+        parent["suiteSha" if mode == "testGate" else "datasetSha"] = lab.digest(evaluator)
         if version is None:
             parent.update(interrupted=old["id"], score=node["score"])
             source = "中止实验"
@@ -155,9 +157,10 @@ def _fork(state, old, version, node, evaluator, *, selected):
             parent.update(version=version["id"], runId=version["judgment"]["id"])
             source = f"v{version['id']}"
         label = "优选" if selected else ("基线" if node["index"] == 0 else "候选")
-        params = {k: old[k] for k in ("input", "files", "hashes", "dataset", "metric",
+        params = {k: old[k] for k in ("input", "files", "hashes", mode, "metric",
                                       "bounds", "direction", "objective")}
-        params.update(datasetSeed=node["text"], baselineSource=parent,
+        params["gateSeed" if mode == "testGate" else "datasetSeed"] = node["text"]
+        params.update(baselineSource=parent,
                       author=f"沿用 {source} {label} #{node['index']}", workers=1, local=False)
         programs.seed_code(params)
         d = experiment.create(state, "", dict(algorithm=old["algorithm"]))
@@ -199,7 +202,8 @@ def history(state):
         v = versions.get(job.get("version"))
         record = (v or {}).get("judgment") or {}
         if (job.get("id") and job.get("method") in ("puct", "open")
-                and not job.get("testGate") and job.get("files") and job.get("test") and job.get("nodes")
+                and job.get("files") and job.get("nodes")
+                and (job.get("test") or (job.get("testGate") and job.get("gateCheck")))
                 and record.get("id") == job["id"] and record.get("sample")
                 and job.get("objective") and job.get("metric") and job.get("scorecard")
                 and any(n.get("text") and n.get("score") is not None for n in job["nodes"])):
@@ -221,7 +225,7 @@ async def from_history(ops, state, run_id, index):
             or not (lab.digest(candidate["text"]) == candidate["sha"] == ref["sha"])
             or candidate["score"] != ref["score"]
             or any(record.get(k) != job.get(k) for k in (
-                "files", "method", "metric", "direction", "link", "objective", "winner", "scorecard", "dataset"))):
+                "files", "method", "metric", "direction", "link", "objective", "winner", "scorecard", "dataset", "testGate", "gateCheck"))):
         raise programs.ExperimentError(missing)
     anchor = job.get("link")
     if anchor:
@@ -245,7 +249,7 @@ async def from_history(ops, state, run_id, index):
         if files != dict(zip([name, *meta["files"]], meta["hashes"])):
             raise programs.ExperimentError("原实验文件已变化，请恢复原文件或重新提交清单。")
         evaluator = data[1]
-    if (meta.get("dataset") != record.get("dataset")
+    if (meta.get("dataset") != record.get("dataset") or meta.get("testGate") != record.get("testGate")
             or programs.card(meta, evaluator)["hash"] != record["scorecard"]
             or any(meta[k] != job[k] for k in ("metric", "direction"))):
         raise programs.ExperimentError("评估器或评分规则已变化，请重新提交清单。")
@@ -277,7 +281,7 @@ def keep_interrupted(state, old):
         return
     keys = ("id", "status", "step", "ix", "link", "input", "kind", "draft", "algorithm",
             "metric", "direction", "bounds", "objective", "progress", "checkpointSources",
-            "files", "hashes", "dataset", "datasetSeed", "baselineSource")
+            "files", "hashes", "dataset", "datasetSeed", "testGate", "gateSeed", "baselineSource")
     saved = {k: old[k] for k in keys if k in old}
     saved["probe"] = {"value": old["probe"].get("value")}
     prior = [d for d in state.get("interruptedRuns", []) if d["id"] != old["id"]]

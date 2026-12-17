@@ -43,8 +43,15 @@ def stage(root, d, code, script):
     g = settings(d["testGate"])
     files = json.loads(script)
     names = [g["entrypointPath"], *g["frozenGlobs"]]
+    expected = d["hashes"][1:1+len(names)]
+    if d.get("baselineSource") or d.get("gateSeed") is not None:
+        source = d.get("baselineSource") or {}
+        if (programs.seed_code(d) != code or source.get("suiteSha") != lab.digest(script)
+                or source.get("scorecard") != programs.card(d, script)["hash"]):
+            raise ExperimentError("历史基线或测试套件与所选记录不一致。")
+        expected[0] = source["sha"]
     if (list(files) != names[1:] or names != d["files"][:len(names)]
-            or [lab.digest(x) for x in [code, *files.values()]] != d["hashes"][1:1+len(names)]):
+            or [lab.digest(x) for x in [code, *files.values()]] != expected):
         raise ExperimentError("测试套件摘要不符，请重新提交清单。")
     root.mkdir()
     for name, body in [(names[0], code), *files.items()]:

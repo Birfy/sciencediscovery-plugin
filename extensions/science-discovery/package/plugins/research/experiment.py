@@ -116,6 +116,8 @@ def summary(d):
         result["pendingModel"] = d["pendingModel"]
     if job.get("testGate") and d["status"] == "done":
         result.update(testGate=job["testGate"], gateCheck=job["gateCheck"], files=job["files"])
+        if job.get("baselineSource"):
+            result["baselineSource"] = job["baselineSource"]
     if d.get("kind") == "program" and d["status"] == "done" and job.get("test"):
         result["holdout"] = dict(
             metric=job["metric"],
@@ -394,14 +396,19 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
                 d.update(status="unsupported", auto=False)
             d["error"] = str(exc)
         return True
-    if (active and d and d.get("draft") and d["status"] in ("failed", "cancelled", "done")
+    if (active and d and (d.get("draft") or d.get("gateSeed") or d.get("datasetSeed"))
+            and d["status"] in ("failed", "cancelled", "done")
             and q in ("重新运行", "重新开始", "重试", "重试实验")):
         old = d
         d = create(s, old["objective"], dict(algorithm=old["algorithm"]))
         d.update(status="design", concise_retry=short_retry)
         for key in ("objective", "kind", "input", "link", "rounds", "draft", "author",
                     "metric", "bounds", "direction", "files", "hashes", "ix"):
-            d[key] = old[key]
+            if key in old:
+                d[key] = old[key]
+        for key in ("testGate", "gateSeed", "dataset", "datasetSeed"):
+            if key in old:
+                d[key] = old[key]
         d["workers"] = old.get("workers", 1)
         if "tokenBudget" in old:
             d["tokenBudget"] = old["tokenBudget"]

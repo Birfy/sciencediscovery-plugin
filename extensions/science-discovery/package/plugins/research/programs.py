@@ -267,9 +267,9 @@ async def load(ops, name):
 
 
 def seed_code(d):
-    code = d.get("datasetSeed")
+    code = d.get("gateSeed" if d.get("testGate") else "datasetSeed")
     parent = d.get("baselineSource") or {}
-    if (not d.get("dataset") or d.get("local") or not isinstance(code, str)
+    if (not (d.get("dataset") or d.get("testGate")) or d.get("local") or not isinstance(code, str)
             or not code.strip() or len(code.encode()) > 12000
             or lab.digest(code) != parent.get("sha")):
         raise ExperimentError("缺少完整的基线代码或摘要不匹配，请重新选择候选。")
@@ -284,13 +284,14 @@ async def frozen(ops, d):
     if (d["hashes"] != meta["hashes"] or d.get("dataset") != meta.get("dataset")
             or d.get("testGate") != meta.get("testGate")):
         raise ExperimentError("实验文件已变化，请重新发送实验清单并确认。")
-    if d.get("datasetSeed") is not None or (d.get("dataset") and d.get("baselineSource")):
+    if (d.get("datasetSeed") is not None or d.get("gateSeed") is not None
+            or ((d.get("dataset") or d.get("testGate")) and d.get("baselineSource"))):
         code = seed_code(d)
         source = d["baselineSource"]
-        if (lab.digest(data[1]) != source.get("datasetSha")
+        if (lab.digest(data[1]) != source.get("suiteSha" if d.get("testGate") else "datasetSha")
                 or card(meta, data[1])["hash"] != source.get("scorecard")
                 or card(d, data[1])["hash"] != source.get("scorecard")):
-            raise ExperimentError("数据集或评分规则已变化，请重新选择候选。")
+            raise ExperimentError("原始输入或评分规则已变化，请重新选择候选。")
         return [code, data[1]]
     return data
 
@@ -416,7 +417,8 @@ def describe(d):
     if d.get("testGate"):
         g = d["testGate"]
         if d["step"] == 1:
-            return (f"按测试通过率择优 · 改进 {g['entrypointPath']}。冻结 " + "、".join(g["frozenGlobs"])
+            origin = (d["author"] + " · 重新验证基线，后续由模型生成新候选。" if d.get("gateSeed") else "")
+            return (origin + f"按测试通过率择优 · 改进 {g['entrypointPath']}。冻结 " + "、".join(g["frozenGlobs"])
                     + f"。首次确认会自动准备计算依赖，随后隔离执行 {g['testCmd'][0]}，检查基线和置空函数的结果。")
         if d["step"] == 2:
             probe = d["probe"]

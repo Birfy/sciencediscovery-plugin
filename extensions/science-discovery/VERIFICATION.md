@@ -1,3 +1,30 @@
+# ScienceDiscovery 0.9.118 历史测试复算
+
+安装包 SHA-256 为 `37f8440f5ddb0583c17b4a79af9401b2c7060c2cedb4d49fa8503def45b394e6`。在 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版、Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14、bubblewrap 实测。未修改宿主。
+
+## 复现步骤及证据
+
+1. 用 0.9.117 的测试案例生成 v32、v33，见上版记录。原始清单和脚本在本包 proof/gate，v32 的结果在 proof/origin32.json。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」升级 0.9.118。核对 239 个文件，两个子插件清单由宿主增加 enable。热升级后原始 MCP 仍指向 0.9.117。插件先核查启用状态，再使用当前版本的独立计算进程。见 install.png、installed.txt、versions.txt。
+2. 打开 v33 成果溯源。分别导出普通研究包和「附测试复算 v33」，前者没有附加测试脚本，后者含实际基线、两份冻结测试、优选、分组记录和复跑清单。普通研究包仍可能含成果代码。v33 原本没有留出组，run.json 内 test 仍为空。见 normal、suite33 截图和 proof/v33。
+3. 在工作区修改 cases.py 后再选附测试复算，界面指出该文件变化，无下载链接。在主对话下方「选基线 → v32 · PUCT · tests → 选择候选 → #1」也被拒绝，仍保留 33 个版本。见 mismatch.png、pick.png、refused.png。
+4. 恢复原文件后选择相同候选，打开「核对基线代码」。点取消，在主对话发送「重试实验」。新设计须重新确认，保留 v32 候选 #1 的 SHA-256，不沿用原实验的审批。重新验证得到 84/139，原始 solver.py 是 57/139。见 seed.png、cancelled.png、retry.png、probe.png、proof/cancel.json 和 retry.json。
+5. 主对话逐步确认后由 PUCT 运行。经限制用途的临时转发调用真实 deepseek-flash 一次，HTTP 200，服务报告 761 token，完成响应后客户端关闭连接。v34 优选使用 math.gcd，测试器也以其为参照，另用公因数穷举独立核对。见 proof/model.jsonl、firstResult.json、first.png。此次只验证执行链路，测试范围为 x 从 −10 至 10，y 从 −8 至 8，不代表算法有创新或在未见数据上的效果。
+6. 点「成果溯源 → 附测试复算 v34」，下载包内六个实验文件放入新的工作目录 work/replay118。新实验发送「实验清单：work/replay118/replay.json」，改用 OpenEvolve，确认后运行项目候选对照，无模型请求。v35 与 v34 代码摘要、分组、通过率和用例结果摘要一致。两次均通过 sdresearch.evolve_run。见 share、suite34、replay 系列截图及 proof/replayResult.json。
+7. 完全关闭本次测试的 WorkSwarm 后重开原会话，检查 v35 看板及 v34 再次导出。v35 任务未变化，v34 的六个实验文件逐字节一致。宿主 PUCT、OpenEvolve、研究树自检均直接返回 0.9.118。见 reopened.png、after34.png、proof/boot.txt、reopened.json。
+
+| 搜索 | 探索 | 复评 | 留出 | 模型请求 |
+|---|---|---|---|---|
+| v34 PUCT 从历史候选开始 | 90 → 150 / 150 | 84 → 139 / 139 | 38 → 68 / 68 | 1 |
+| v35 OpenEvolve 复算 | 90 → 150 / 150 | 84 → 139 / 139 | 38 → 68 / 68 | 0 |
+
+## 复核与边界
+
+解压验收包后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本不执行模型代码，核对代码结构、文件摘要、候选来源、357 对输入、各组分数、MCP 标识与恢复状态。插件自动化回归 287 项，另通过归档及双引擎回放检查。
+
+- 固定 [ScienceDiscovery 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407) 原版 Python 预检使用导出的实际基线，两个引擎均得到 84/139，置空函数体后均为零。见 proof/original.py、original.json。
+- 四次实际下载均核对归档清单、对象摘要和版本正文。原版 [导入库](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/packages/research-package/src/index.ts) 的缓冲及流式路径均通过。proof/exports.json、import.mts 和 import.txt 保存现场记录。为避免分发整个测试会话，仅附实验文件与摘要。尚未核对原版 Desktop 导入交互。
+- 支持同目录显式冻结的 Python 文件和单脚本 JUnit。候选可能与测试器共享进程，仅在隔离环境运行可信项目。历史接续依赖原文件和最近十次实验记录，缺失则停止导出。重复使用同一批留出用例只用于复算。此次未测试无缓存依赖安装、macOS 发行包、通配符、setupCmd 及其他未对齐模式。
+
 # ScienceDiscovery 0.9.117 冻结测试套件搜索
 
 安装包 SHA-256 为 `176d63ff5f54ebfe74ee8fddb6c096c2c98d02127ba36a96ff6f043b1b22f3c1`。使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版、Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14、bubblewrap。未修改宿主。实验由主对话确认，经 sdresearch 的 evolve_probe 和 evolve_run 进入 SD 引擎。
