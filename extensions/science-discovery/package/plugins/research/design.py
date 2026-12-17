@@ -106,8 +106,6 @@ def reusable(state):
 
 async def from_winner(ops, state):
     """Fork a verified prior result. Do not copy model, permissions or budget."""
-    from . import experiment
-
     if not reusable(state):
         raise programs.ExperimentError("请回到已完成程序实验的原分支。")
     old = state["design"]
@@ -129,17 +127,92 @@ async def from_winner(ops, state):
         if any(anchor[k] != old["link"][k] for k in ("tree", "node")):
             raise programs.ExperimentError("原研究节点已变化，请重新选择节点。")
     _, evaluator, *_ = await programs.frozen(ops, old)
+    return _fork(state, old, version, winner, evaluator, selected=True)
+
+
+def _fork(state, old, version, node, evaluator, *, selected):
+    from . import experiment
+
     draft = validate(dict(
         contract=(old.get("draft") or {}).get("contract") or old["objective"][-1200:],
-        baseline=winner["text"], evaluator=evaluator, metric=old["metric"],
+        baseline=node["text"], evaluator=evaluator, metric=old["metric"],
         direction=old["direction"], bounds=list(old["bounds"]),
     ))
-    parent = dict(version=version["id"], candidate=winner["index"], sha=winner["sha"],
+    parent = dict(version=version["id"], candidate=node["index"], sha=node["sha"],
                   evaluator=lab.digest(evaluator))
+    parent["selected"] = selected
+    label = "优选" if selected else ("基线" if node["index"] == 0 else "候选")
     d = experiment.create(state, "", dict(algorithm=old["algorithm"]))
     d.update(kind="program", step=1, input="会话实验草案", link=old.get("link"),
-             objective=old["objective"], author=f"沿用 v{version['id']} 优选 #{winner['index']}",
+             objective=old["objective"], author=f"沿用 v{version['id']} {label} #{node['index']}",
              baselineSource=parent, draft=draft, metric=draft["metric"], bounds=draft["bounds"],
              direction=draft["direction"], files=["baseline.py", "evaluate.py"],
              hashes=[digest(draft), parent["sha"], parent["evaluator"]])
     return d
+
+
+def history(state):
+    """Offer only retained program runs on this branch, never overwrite a design."""
+    d = state.get("design") or {}
+    if (state.get("mode") != "evolve" or not d.get("id")
+            or (d.get("step") and d.get("status") not in {"done", "cancelled", "failed"})):
+        return []
+    versions = {v["id"]: v for v in state.get("versions", [])
+                if v.get("branch") == state["active"] and v.get("stage") == "evolve"}
+    result = []
+    for job in reversed(state.get("experiments", [])):
+        v = versions.get(job.get("version"))
+        record = (v or {}).get("judgment") or {}
+        if (job.get("id") and job.get("method") in ("puct", "open")
+                and job.get("files") and job.get("test") and job.get("nodes")
+                and record.get("id") == job["id"] and record.get("sample")
+                and job.get("objective") and job.get("metric") and job.get("scorecard")
+                and any(n.get("text") and n.get("score") is not None for n in job["nodes"])):
+            result.append((v, job))
+    return result
+
+
+async def from_history(ops, state, run_id, index):
+    """Resolve the candidate by recorded index, not its position after omissions."""
+    missing = "无法核对原实验及候选代码，请检查原版本和分支。"
+    pair = next((pair for pair in history(state) if pair[1]["id"] == run_id), None)
+    if not pair or type(index) is not int:
+        raise programs.ExperimentError(missing)
+    version, job = pair
+    record = version["judgment"]
+    candidate = next((n for n in job["nodes"] if n["index"] == index), None)
+    ref = next((n for n in record.get("nodes", []) if n["index"] == index), None)
+    if (not candidate or not ref or not candidate.get("text") or candidate.get("score") is None
+            or not (lab.digest(candidate["text"]) == candidate["sha"] == ref["sha"])
+            or candidate["score"] != ref["score"]
+            or any(record.get(k) != job.get(k) for k in (
+                "files", "method", "metric", "direction", "link", "objective", "winner", "scorecard"))):
+        raise programs.ExperimentError(missing)
+    anchor = job.get("link")
+    if anchor:
+        current = link(state, anchor["number"])
+        if any(current[k] != anchor[k] for k in ("tree", "node")):
+            raise programs.ExperimentError("原研究节点已变化，请重新选择节点。")
+    name = record["sample"]
+    files = job["files"]
+    if name == "会话实验草案":
+        draft = state.get("export_drafts", {}).get(files.get(name))
+        if not draft:
+            raise programs.ExperimentError("原评估器草案已不可用，请重新提交实验清单。")
+        obj = validate(draft)
+        evaluator = obj["evaluator"]
+        if files != {name: digest(obj), "baseline.py": lab.digest(obj["baseline"]),
+                     "evaluate.py": lab.digest(evaluator)}:
+            raise programs.ExperimentError(missing)
+        meta = dict(obj, draft=obj)
+    else:
+        meta, data = await programs.load(ops, name)
+        if files != dict(zip([name, *meta["files"]], meta["hashes"])):
+            raise programs.ExperimentError("原实验文件已变化，请恢复原文件或重新提交清单。")
+        evaluator = data[1]
+    if (programs.card(meta, evaluator)["hash"] != record["scorecard"]
+            or any(meta[k] != job[k] for k in ("metric", "direction"))):
+        raise programs.ExperimentError("评估器或评分规则已变化，请重新提交清单。")
+    meta.update(algorithm="puct" if job["method"] == "puct" else "openevolve",
+                objective=job["objective"], link=anchor)
+    return _fork(state, meta, version, candidate, evaluator, selected=index == job["winner"])

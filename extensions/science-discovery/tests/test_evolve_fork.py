@@ -16,9 +16,10 @@ class ContinueWinner(unittest.IsolatedAsyncioTestCase):
                  extended=True, rounds=5, files=["baseline.py", "evaluate.py"],
                  hashes=[design.digest(obj), lab.digest(obj["baseline"]), lab.digest(obj["evaluator"])])
         code = "def f(): return 0"
-        job = dict(id="old", winner=1, scorecard="card", model="test", method="puct",
+        job = dict(id="old", winner=1, objective=d["objective"],
+                   scorecard=programs.card(d, obj["evaluator"])["hash"], model="test", method="puct",
                    test=[1, 0], calls=2, provider="model", metric="loss", direction="minimize",
-                   nodes=[dict(index=0, text=obj["baseline"], sha=d["hashes"][1]),
+                   nodes=[dict(index=0, score=0, text=obj["baseline"], sha=d["hashes"][1]),
                           dict(index=1, text=code, sha=lab.digest(code), score=1)],
                    files=dict(zip([d["input"], *d["files"]], d["hashes"])))
         experiment.save(s, d, job)
@@ -63,3 +64,39 @@ class ContinueWinner(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn("OpenEvolve", experiment.draft_reply(d))
         self.assertFalse(await experiment.message(s, "为什么用 PUCT？", [], None))
         self.assertEqual(d["step"], 1)
+
+    async def test_select_previous_candidate_by_index_and_reset_consent(self):
+        s = self.state
+        j = s["experiments"][0]
+        code = "def f(): return 2"
+        j["nodes"].append(dict(index=3, text=code, sha=lab.digest(code), score=0.8))
+        s["versions"][0]["judgment"]["nodes"].append(dict(index=3, sha=lab.digest(code), score=0.8))
+        prior = deepcopy(s)
+        d = experiment.create(s, "")
+        d["source_job"] = j["id"]
+        self.assertIn("#3 · 候选", str(ui.composer_controls(s)))
+        with self.assertRaises(programs.ExperimentError):
+            await design.from_history(None, s, j["id"], 2)
+        fork = await design.from_history(None, s, j["id"], 3)
+        self.assertEqual(fork["draft"]["baseline"], code)
+        self.assertEqual(fork["author"], "沿用 v1 候选 #3")
+        self.assertFalse(fork["baselineSource"]["selected"])
+        self.assertEqual((fork["step"], fork["rounds"], fork["auto"]), (1, 1, False))
+        self.assertEqual(prior["experiments"], s["experiments"])
+        self.assertEqual(prior["versions"], s["versions"])
+        self.assertFalse(design.history(s))
+        self.assertNotIn("选基线", str(ui.composer_controls(s)))
+
+    async def test_history_integrity_and_branch_guards(self):
+        for path in (("active",), ("mode",), ("design", "status"),
+                     ("versions", 0, "judgment", "nodes", 0, "sha"),
+                     ("experiments", 0, "nodes", 0, "text"), ("export_drafts",)):
+            s = deepcopy(self.state)
+            target = s
+            for key in path[:-1]:
+                target = target[key]
+            target[path[-1]] = {} if path[-1] == "export_drafts" else "changed"
+            before = deepcopy(s)
+            with self.assertRaises(programs.ExperimentError):
+                await design.from_history(None, s, "old", 0)
+            self.assertEqual(before, s)

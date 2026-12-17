@@ -275,6 +275,28 @@ def composer_controls(state):
     picks = [indicator]
     if mode == "evolve":
         d = state.get("design")
+        sources = design.history(state)
+        if sources:
+            origin = next(((v, j) for v, j in sources if j["id"] == d.get("source_job")), None)
+            choices = [("winner", "沿用优选")] if design.reusable(state) else []
+            for v, j in sources:
+                method = "PUCT" if j["method"] == "puct" else "OpenEvolve"
+                choices.append((j["id"], f"v{v['id']} · {method} · {j['metric']}"))
+            caption = f"v{origin[0]['id']}" if origin else "选基线"
+            picks.append(menu("ed_origin_" + d["id"], "选择历史实验", choices, text(caption, size="small")))
+            if origin:
+                job = origin[1]
+                options = []
+                for n in job["nodes"]:
+                    if not n.get("text") or n.get("score") is None:
+                        continue
+                    i = n["index"]
+                    kind = "优选" if i == job["winner"] else ("基线" if i == 0 else "候选")
+                    options.append((f"{job['id']}:{i}", f"#{i} · {kind} · {n['score']:.6g}"))
+                picks.append(menu("ed_candidate_" + d["id"], "候选及复评分", options,
+                                  text("选择候选", size="small")))
+                line = row(*picks, simple("返回", "ed_back_" + d["id"]), gap="none", wrap=True)
+                return column(line, muted(d["fork_error"]), gap="sm") if d.get("fork_error") else line
         if not d or not d["step"]:
             alg = "OpenEvolve" if state.get("algorithm") == "openevolve" else "PUCT"
             picks.append(
@@ -289,8 +311,9 @@ def composer_controls(state):
                 simple("自动" if d and d.get("auto") else "逐步确认", "ed_pace")
             )
         elif d["status"] != "running":
-            if design.reusable(state):
-                picks.append(simple("沿用优选", "ed_fork_" + d["id"]))
+            if sources or design.reusable(state):
+                if not sources:
+                    picks.append(simple("沿用优选", "ed_fork_" + d["id"]))
                 picks.append(simple("", "ed_new", icon="plus", **{"aria-label": "新实验"}))
             else:
                 picks.append(simple("新实验", "ed_new", icon="plus"))
@@ -303,7 +326,7 @@ def composer_controls(state):
             return column(
                 line,
                 muted(
-                    "发送「自动设计实验：计算目标与指标」，或「实验清单：项目相对路径」。"
+                    d.get("fork_error") or "发送「自动设计实验：计算目标与指标」，或「实验清单：项目相对路径」。"
                 ),
                 gap="sm",
             )
@@ -1299,7 +1322,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
             ]
             if d.get("baselineSource"):
                 src = d["baselineSource"]
-                blocks.append(muted(f"基线来自 v{src['version']} · 优选 #{src['candidate']} · {src['sha'][:10]}"))
+                kind = "优选" if src.get("selected", True) else ("基线" if src["candidate"] == 0 else "候选")
+                blocks.append(muted(f"基线来自 v{src['version']} · {kind} #{src['candidate']} · {src['sha'][:10]}"))
             if summary:
                 title, smaller, values, change, verdict, tone = summary
                 winner = job["winner"]
@@ -3369,6 +3393,8 @@ class Research:
                         self.searches[d["id"]][0].set()
                 if running:
                     running["exited"] = True
+                d.pop("source_job", None)
+                d.pop("fork_error", None)
                 update(st, "pick_off", None)
                 for k in (
                     "idea_live",
@@ -3614,13 +3640,33 @@ class Research:
                     running["manual_study"] = True
                 await self.run_study(ops, state, key.split("_")[1])
                 return receipt
-            if key.startswith("ed_fork_"):
+            if key.startswith(("ed_fork_", "ed_origin_", "ed_back_", "ed_candidate_")):
                 old = state.get("design")
-                if (running or sid in self.jobs or not design.reusable(state)
-                        or key != "ed_fork_" + old["id"] or event.event_input.target.slot_id != BAR):
+                if (running or sid in self.jobs or not old or state["mode"] != "evolve"
+                        or key.split("_", 2)[2] != old["id"] or event.event_input.target.slot_id != BAR):
                     return receipt
+                choice = data.get("data", {}).get("key")
+                sources = {j["id"] for _, j in design.history(state)}
+                d = old
                 try:
-                    d = await design.from_winner(ops, state)
+                    if key.startswith("ed_fork_") or (key.startswith("ed_origin_") and choice == "winner"):
+                        if not design.reusable(state):
+                            return receipt
+                        d = await design.from_winner(ops, state)
+                    elif key.startswith("ed_origin_") and isinstance(choice, str) and choice in sources:
+                        old["source_job"] = choice
+                        old.pop("fork_error", None)
+                    elif key.startswith("ed_back_"):
+                        old.pop("source_job", None)
+                        old.pop("fork_error", None)
+                    elif key.startswith("ed_candidate_") and isinstance(choice, str):
+                        run_id, _, number = choice.partition(":")
+                        if (run_id != old.get("source_job") or run_id not in sources
+                                or not re.fullmatch(r"[0-9]{1,6}", number)):
+                            return receipt
+                        d = await design.from_history(ops, state, run_id, int(number))
+                    else:
+                        return receipt
                 except experiment.programs.ExperimentError as exc:
                     old["fork_error"] = str(exc)
                     d = old

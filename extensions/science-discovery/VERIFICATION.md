@@ -1,3 +1,21 @@
+# ScienceDiscovery 0.9.102 从历史程序候选继续实验
+
+安装包 SHA-256 为 `6080c54b9ce41ca7e29c96d58153a56ba0e5d203e6c5bd761d911bcb098a6e3b`。桌面环境为 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。未改动宿主。对照 [原版 Evolve 版本及留出评估说明](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/evolve.md#L29)。本轮验证继续优化的行为，未确认原版有完全相同的候选菜单。
+
+| 桌面操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 在「我的扩展」上传 ZIP，再打开原研究会话 | 核验 235 项。原有 10 个版本，9 次实验。宿主 MCP 仍报 0.9.101，插件自检提示按 0.9.102 处理 | prior.png、install102.png、upgrade.png、installed.txt、versions.txt |
+| 在输入框下点击「选基线」，选择 v7 · OpenEvolve · mae，再选 #2 | v7 的计分编号为 0、2、3、4。#0 为原优选。点 #2 后回到第 1 步，仍关联研究树节点 6。未继承原运行授权 | history.png、candidates.png、chosen.png |
+| 点击「核对基线和评估器」，在主对话确认验证 | 读到 β = −0.07。新基线与 v7 的 #2 代码摘要相同，评估器与原项目文件摘要相同。bwrap 试跑两次，无效候选被拒绝，复评 MAE 为 0.04510688 | code.png、probe.png、proof/v7.json、proof/contract.py |
+| 手动提高输出预算，确认启动一次扩展 | 使用 deepseek-flash 流式生成新候选，临时转发仅记录请求摘要、模型、是否包含旧基线、HTTP 状态等元数据 | budget.png、running.png、proof/requests.jsonl、proof/responses.jsonl |
+| 查看 Evolve 看板与「成果溯源」 | 一次真实模型调用，服务报告 52,491 token。v11 的新候选 β = −0.22014，复评 MAE 为 0.045117861708，高于基线 0.045106880289，故保留 β = −0.07。留出 MAE 从 0.045187018903 到 0.045187018903，未改善。运行记录为 sdresearch.evolve_run 0.9.102 | done.png、trace102.png、proof/v11.json、proof/preserved.json |
+
+重启前后核对 11 个版本、10 项实验、分支和当前设计，研究节点 6 展示最近六次，研究材料保留最近十次。宿主 MCP 的三个引擎自检在完全退出并重启后都返回 0.9.102。见 proof/boot.txt、proof/restored.json 和 reopened.png。
+
+解压后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本提取候选中的常数，对正弦函数使用加法公式独立复算 v7 和 v11 的已计分项，不执行模型代码。历史版本 v7 的 #1 缺失，不给它补分。保留的请求摘要和响应状态仅用于核对调用次数，独立复算使用实际保存的候选。245 项自动化测试及离线归档检查作为补充。
+
+范围限制包括仅支持当前分支最近十项实验中仍保留代码、评分和评估器的程序候选。选取后创建新实验，需重新确认，未恢复搜索队列。项目原文件变动需要恢复或重新提交。原版持续干预、其他系统、生产安装包及全部模块同包回归仍待验收。
+
 # ScienceDiscovery 0.9.101 评估器诊断和失败恢复
 
 安装包 SHA-256 为 `bbcf26b57eabe9d664a204bbf15ce380c5919628576ad81447a42ff86f8f31d4`。桌面环境为 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。未改动宿主。原版的 [script_domain](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/script_domain.py) 区分评估器运行失败和主动标记无效。本轮复测上次节点 6 的程序实验。
