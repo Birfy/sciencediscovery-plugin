@@ -8,7 +8,7 @@ trap 'rm -rf -- "$dst"' EXIT
 cp -r "$sd/apps/desktop/src" "$dst/src"
 ln -s "$sd/apps/desktop/node_modules" "$dst/node_modules"
 cp reader/index.tsx reader/Evidence.ts reader/reader.css "$dst/src/"
-cp reader/Replay.tsx reader/replay.css reader/chartText.ts "$dst/src/"
+cp reader/Replay.tsx reader/scoreScale.ts reader/replay.css reader/chartText.ts "$dst/src/"
 
 cp reader/Molstar.tsx "$dst/src/"
 cp reader/InspectStructure.tsx reader/CanvasStructure.ts "$dst/src/views/"

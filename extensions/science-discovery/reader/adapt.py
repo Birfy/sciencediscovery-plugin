@@ -24,6 +24,25 @@ change('EvolveTree',[
     ('#{candidate.nodeIndex}', '#{candidate.displayIndex ?? candidate.nodeIndex+1}'),
 ])
 change('ScoreChart',[
+    ('import { useState }', 'import { tick } from "../../scoreScale.js";\nimport { useState }'),
+    ('const bounds = boundsOf(series, view);', """const bounds = {...boundsOf(series, view), ...view.scale};
+  const label = (score: number) => tick(score, bounds.max - bounds.min);"""),
+    ('left: 56,', 'left: 78,'),
+    ('const ticks = Array.from({ length: 5 }, (_unused, at) =>\n    Math.round((bounds.maxIndex * at) / 4));',
+     """const ticks = Array.from(new Set(Array.from({ length: 5 }, (_unused, at) =>
+    Math.round((bounds.maxIndex * at) / 4)))).filter(i => i < view.candidates.length);"""),
+    ('{ruleLabel(view.baselineScore)}', """{Math.abs(y(view.baselineScore) - floor) > 16 &&
+             y(view.baselineScore) - PAD.top > 16 &&
+             (bestScore === null || Math.abs(y(view.baselineScore) - y(bestScore)) > 16)
+              ? label(view.baselineScore) : null}"""),
+    ('{ruleLabel(bestScore)}', '{y(bestScore) - PAD.top > 16 && floor - y(bestScore) > 16 ? label(bestScore) : null}'),
+    ('y={floor + 3.5}>0</text>', 'y={floor + 3.5}>{label(bounds.min)}</text>'),
+    ('{axisLabel(bounds.max, bounds.max - bounds.min)}', '{label(bounds.max)}'),
+    ('y={y(view.baselineScore) + 16}', 'y={y(view.baselineScore) + (floor - y(view.baselineScore) < 19 ? -10 : 16)}'),
+    ('<span className="evolve-key is-test">{TEXT.evolve.chart.test}</span>',
+     '{view.bestTestScore !== undefined && <span className="evolve-key is-test">{TEXT.evolve.chart.test}</span>}'),
+    ('TEXT.evolve.chart.significant', '(view.program ? "复评得分" : TEXT.evolve.chart.significant)'),
+
     ('TEXT.evolve.detail.nodeTitle(hoverPoint.index)', 'view.candidates[hoverPoint.index]?.displayIndex == null ? TEXT.evolve.detail.nodeTitle(hoverPoint.index) : "#" + view.candidates[hoverPoint.index].displayIndex'),
     ('const HEIGHT = 280;', 'const HEIGHT = 218;'),
     ('>\n            {index}\n','>\n            {view.candidates[index]?.displayIndex ?? index+1}\n'),

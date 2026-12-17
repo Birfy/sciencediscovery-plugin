@@ -37,6 +37,14 @@ def exercise(page, archive, method):
     assert "0.0000096" in body and "0.999556" in body and "0.999999999754678" in body
     assert "1−2.5e-10" in page.locator(".evolve-node-list").inner_text()
     assert "1−2.5e-10" in page.locator(".evolve-tree-score").all_text_contents()
+    assert "复评得分" in body and "留出验证" not in body
+    ticks = page.locator(".evolve-chart-tick")
+    assert ticks.all_text_contents()[-2:] == ["0.988", "1"]
+    assert page.locator(".evolve-chart-x").all_text_contents() == ["0", "2", "3"]
+    page.get_by_text("完整 0–1", exact=True).click()
+    assert ticks.all_text_contents()[-2:] == ["0", "1"]
+    page.get_by_text("适应数据", exact=True).click()
+    assert ticks.all_text_contents()[-2:] == ["0.988", "1"]
     assert "last instruction" not in body
     page.get_by_text("完整任务", exact=True).click()
     assert "last instruction" in page.locator("h2").inner_text()
@@ -44,6 +52,8 @@ def exercise(page, archive, method):
     page.get_by_text("回放", exact=True).click()
     page.get_by_text("暂停", exact=True).click()
     assert "0.0000096" not in page.locator("body").inner_text()
+    assert page.locator(".evolve-chart-x").all_text_contents() == ["0"]
+    assert page.locator(".rp-scale").count() == 0
     page.locator('input[type="range"]').press("End")
     page.get_by_text("定位最优").click()
     page.get_by_text("对照父候选").click()

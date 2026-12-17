@@ -4,6 +4,7 @@ import {EvolveTree} from './views/evolve/EvolveTree';
 import {EvolveNodeList} from './views/evolve/EvolveNodeList';
 import './styles/evolve.css';
 import './replay.css';
+import {scoreScale} from './scoreScale';
 
 const pct=(n:number)=>(n*100).toFixed(1).replace(/\.0$/,'')+'%';
 export function Replay({data}){
@@ -15,6 +16,7 @@ export function Replay({data}){
  const [selected,select]=useState(run.selected??count-1);
  const [compare,setCompare]=useState(false);
  const [expanded,expand]=useState(false);
+ const [fit,setFit]=useState(true);
  const [speed,setSpeed]=useState(1100);
  const candidates=[];
  const list=run.items.slice(0,end);
@@ -34,7 +36,8 @@ export function Replay({data}){
    return ()=>clearTimeout(t)
  },[playing,end,speed,count]);
  const common={candidates,bestIndex:best,selectedIndex:selected,onSelect:pick};
- const view={...common,baselineScore:list[0].score,bestTestScore:end===count?list[best].validation:undefined};
+ const scale=program ? scoreScale(list.map(x=>x.score)) : undefined;
+ const view={...common,program,scale:fit ? scale : undefined,baselineScore:list[0].score,bestTestScore:end===count?list[best].validation:undefined};
  const item=list[selected],parent=list[item.parent];
  const finished=program && end===count && list[0].test!=null && list[best].test!=null;
  const metricText=(n:number)=>String(+n.toPrecision(6));
@@ -54,7 +57,11 @@ export function Replay({data}){
  <input type="range" aria-label="回放进度" min={1} max={count} value={end} onChange={e=>{play(false);jump(Number(e.target.value))}}/>
  <span>{program?end-1:end} / {program?count-1:count}</span>
  <select aria-label="倍速" value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={2200}>0.5×</option><option value={1100}>1×</option><option value={550}>2×</option></select></div>
- <div className="rp-card"><div className="rp-line"><b>得分演进</b><span>{run.codec?"无损 · 原始大小 / (原始大小 + 压缩大小)":program?"项目评估器 · 归一化得分越高越好":run.judge?"模型盲评 · 归一化得分":"训练词覆盖率 · 0–1"}</span></div>
+ <div className="rp-card"><div className="rp-line"><b>得分演进</b><span>{run.codec?"无损 · 原始大小 / (原始大小 + 压缩大小)":program?"归一化得分越高越好":run.judge?"模型盲评 · 归一化得分":"训练词覆盖率 · 0–1"}</span></div>
+ {scale && <div className="rp-scale" role="group" aria-label="纵轴范围">
+   <button aria-pressed={fit} onClick={()=>setFit(true)}>适应数据</button>
+   <button aria-pressed={!fit} onClick={()=>setFit(false)}>完整 0–1</button>
+ </div>}
  <ScoreChart view={view as any} onSelect={pick}/></div>
  <div className="rp-flow"><div className="rp-card"><div className="rp-line"><b>搜索树</b><span>可拖动、缩放和选择</span></div><EvolveTree {...common}/></div>
  <EvolveNodeList {...common}/></div>
