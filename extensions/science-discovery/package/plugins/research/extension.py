@@ -527,10 +527,10 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         if paper.get("authors")
                         else []
                     ),
-                    text(paper["url"]),
+                    paper_link(paper),
                     *([text(paper["abstract"])] if paper.get("abstract") else []),
                     row(
-                        tag("摘要" if paper.get("abstract") else "题录"),
+                        tag("摘要片段" if paper.get("abstract") else "题录"),
                         paper_action(state, paper, i),
                         justify="between",
                     ),
@@ -925,14 +925,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 ),
                 *(
                     [
-                        muted("检索快照 · " + v["literature"]["source"]),
-                        text(v["literature"]["query"]),
-                        *[
-                            text(
-                                x["identifier"] + " · " + x["title"] + " · " + x["url"]
-                            )
-                            for x in v["literature"]["rows"]
-                        ],
+                        *literature_trace(v["literature"]),
                     ]
                     if v.get("literature")
                     else []
@@ -974,7 +967,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 *(
                     [
                         muted("已收录文献"),
-                        *[text(x["title"] + " · " + x["url"]) for x in v["citations"]],
+                        *[column(text(x["title"]), paper_link(x), gap="sm")
+                          for x in v["citations"]],
                     ]
                     if v.get("citations")
                     else []
@@ -1538,6 +1532,47 @@ def tree_settings(s):
         muted("也可回复「研究参数：快速 深度 3 节点 20」。"),
         gap="sm",
     )
+
+
+def paper_link(item):
+    """Use the host link control. Never feed untrusted prose to auto-linking."""
+    url = item["url"]
+    if re.fullmatch(
+        r"https://(?:doi\.org|arxiv\.org|pubmed\.ncbi\.nlm\.nih\.gov|"
+        r"europepmc\.org|openalex\.org|pmc\.ncbi\.nlm\.nih\.gov)/[^\s\\<>\x00-\x1f]+",
+        url,
+    ):
+        link = Node("Tag", dict(children="打开来源 ↗", color="processing",
+                                href=url, target="_blank"))
+        return row(link, text(url), wrap=True)
+    return text(url)
+
+
+def literature_trace(snapshot):
+    label = {"all": "五库联合检索", "unknown": "旧版未记录检索范围",
+             "multiple": "多次检索"}
+    source = snapshot["source"]
+    yield muted("检索快照 · " + label.get(source, source))
+    for search in snapshot.get("searches") or [snapshot]:
+        prefix = "课题 · " if snapshot.get("inferred") else ""
+        if "included" in search:
+            prefix = label.get(search["source"], search["source"]) + " · "
+        yield text(prefix + search["query"])
+        if search.get("at"):
+            yield muted(search["at"])
+        if search.get("failed"):
+            yield muted("未响应 · " + "、".join(search["failed"]))
+        if "included" in search:
+            refs = "、".join(map(str, search["included"])) or "无"
+            yield muted(f"返回 {search['returned']} 条 · 传入编号 {refs}")
+    yield muted("以下为检索结果，未核对全文。")
+    for i, item in enumerate(snapshot["rows"], 1):
+        yield text(f"{i}　" + item["title"])
+        yield muted(" · ".join(filter(None, [
+            item.get("source"), item.get("year"), item["identifier"],
+            "含摘要片段" if item.get("abstract") else "题录",
+        ])))
+        yield paper_link(item)
 
 
 def paper_key(state, paper, index):
@@ -3028,7 +3063,8 @@ class Research:
                     if not papers["rows"]:
                         raise ValueError()
                     b.update(
-                        papers=papers, retrieved=papers["rows"], lookup_query=query
+                        papers=papers, retrieved=papers["rows"],
+                        lookup={k: v for k, v in papers.items() if k != "rows"},
                     )
                 except Exception:
                     s.pop("idea_live", None)

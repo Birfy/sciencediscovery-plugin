@@ -543,8 +543,8 @@ async def search(query, source="all", limit=5):
                     source=str(r.get("source") or source)[:30],
                     doi=str(r.get("doi") or "")[:180],
                     authors=[str(n)[:90] for n in (r.get("authors") or [])[:5]],
-                    scope=r.get("contentScope", "metadata"),
-                    abstract=str(r.get("abstract", ""))[:520],
+                    scope="abstract" if r.get("abstract") else "metadata",
+                    abstract=str(r.get("abstract") or "")[:520],
                 )
             )
         return dict(
@@ -552,6 +552,7 @@ async def search(query, source="all", limit=5):
             source=source,
             rows=rows,
             failed=(data.get("data") or {}).get("failed", []),
+            counts=(data.get("data") or {}).get("counts", {}),
             at=data.get("retrievedAt"),
         )
 

@@ -626,6 +626,23 @@ def crossref_records(items):
     return _result("crossref", "search", rows)
 
 
+def _openalex_excerpt(index):
+    """Only reconstruct contiguous text, never fill gaps or trust large offsets."""
+    if not isinstance(index, dict) or not index or len(index) > 5000:
+        return
+    words = {}
+    for word, positions in index.items():
+        if (not isinstance(word, str) or not word.strip() or len(word) > 1000
+                or not isinstance(positions, list) or not positions):
+            return
+        for pos in positions:
+            if type(pos) is not int or not 0 <= pos < 5000 or pos in words:
+                return
+            words[pos] = word
+    if len(words) == max(words) + 1:
+        return _clean(" ".join(words[i] for i in range(len(words))), 1000)
+
+
 async def openalex(query, limit):
     result = await _get_json(
         "https://api.openalex.org/works", params={"search": query, "per_page": limit}
@@ -641,6 +658,7 @@ async def openalex(query, limit):
             for a in item.get("authorships", [])[:8]
             if a.get("author", {}).get("display_name")
         ]
+        excerpt = _openalex_excerpt(item.get("abstract_inverted_index"))
         rows.append(
             _record(
                 "openalex",
@@ -649,7 +667,8 @@ async def openalex(query, limit):
                 ref,
                 {},
                 authors=authors,
-                scope="metadata",
+                abstract=excerpt,
+                scope="abstract" if excerpt else "metadata",
                 year=str(item.get("publication_year") or ""),
             )
         )
@@ -681,6 +700,10 @@ def compact(result):
             )
             if doi:
                 row["doi"] = str(doi)[:180]
+        if row["source"] in ("crossref", "openalex") and re.fullmatch(
+            r"10\.\d{4,9}/[^\s?#]+", row["identifier"]
+        ):
+            row["doi"] = row["identifier"]
         if "abstract" in row:
             row["abstract"] = row["abstract"][:1000]
         row["authors"] = row["authors"][:8]

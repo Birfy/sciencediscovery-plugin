@@ -42,10 +42,35 @@ def plan(s):
     return dict(
         citations=accepted(s),
         retrieved=b.get("retrieved", []),
+        lookup=b.get("lookup"),
         objective=b.get("objective") or b["name"],
         notes=b["notes"],
         path=lab.route(s),
         config=config(s),
+    )
+
+
+def include_searches(plan, searches):
+    """Bound the model input and keep exact membership of each same-turn search."""
+    rows, indices, logs = [], {}, []
+    for search in searches:
+        included = []
+        for row in search["rows"]:
+            key = (row.get("doi") or "").lower() or (row["source"], row["identifier"])
+            if key not in indices:
+                if len(rows) >= 10:
+                    continue
+                rows.append(row)
+                indices[key] = len(rows)
+            included.append(indices[key])
+        logs.append(dict({k: v for k, v in search.items() if k != "rows"},
+                         returned=len(search["rows"]), included=included))
+    plan["retrieved"] = rows
+    plan["lookup"] = dict(
+        source="multiple" if len(logs) > 1 else logs[0]["source"],
+        query=logs[0]["query"] if len(logs) == 1 else plan["objective"],
+        searches=logs,
+        failed=sorted({x for log in logs for x in log.get("failed", [])}),
     )
 
 
@@ -95,6 +120,7 @@ def start(data, name):
                 notes=data["notes"],
                 citations=data.get("citations", []),
                 retrieved=data.get("retrieved", []),
+                **({"lookup": data["lookup"]} if data.get("lookup") else {}),
             ),
             ensure_ascii=False,
         ),
@@ -335,11 +361,11 @@ async def execute(s, data, name, model, notify=None, stop=None, backend=None):
     v["citations"] = material.get("citations", [])
     if material.get("retrieved"):
         rows = material["retrieved"]
-        v["literature"] = dict(
-            source=rows[0]["source"],
-            query=b.get("lookup_query", r["objective"]),
-            rows=[{k: v for k, v in x.items() if k != "abstract"} for x in rows],
+        # Never backfill the frozen query from a more recent branch search.
+        lookup = material.get("lookup") or dict(
+            source="unknown", query=r["objective"], inferred=True
         )
+        v["literature"] = dict(lookup, rows=rows)
         v["tools"].append(
             dict(
                 name="mcp_sdliterature_search",
@@ -356,6 +382,7 @@ async def execute(s, data, name, model, notify=None, stop=None, backend=None):
             )
         )
     v["idea"] = dict(
+        materialsSha256=lab.digest(r["materials"]),
         id=r["id"],
         round=r["round"],
         settings=r["settings"],

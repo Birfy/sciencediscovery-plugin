@@ -146,6 +146,11 @@ def compose(result, tools, mode, task, state=None):
         if mode == "tree" and state:
             blocks.append(tree_instructions(state))
         blocks.extend([LIMITS, STAGES.get(mode, "")])
+        blocks.append(
+            "文献引用使用 Markdown 链接 [题名](来源网址)，DOI 另列。"
+            "链接地址必须逐字复制检索结果或已收录题录中的 URL，"
+            "中文标点、解释文字放在右括号外，禁止裸网址紧接中文。"
+        )
     if task:
         blocks.append(task)
     body = "\n\n".join(b for b in blocks if b)

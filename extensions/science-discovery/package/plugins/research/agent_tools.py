@@ -346,6 +346,11 @@ async def literature(ops, turn, state, args):
         )
     # Do not let a slow result overwrite another branch or lose the tool reply
     # if a concurrent panel action advances the state version.
+    prepared = turn.get("prepared_tree")
+    branch = state["branches"][ix]
+    if (prepared == (ix, branch.get("objective")) and not branch.get("research")
+            and not branch.get("skip_lookup") and papers["rows"]):
+        turn.setdefault("tree_searches", []).append(papers)
     saved = False
     try:
         snap = await recovery.get(ops, STATE)
@@ -610,6 +615,8 @@ async def invoke(host, ops, name, args):
         plan = ideas.plan(s)
         if not plan:
             return dict(error="当前分支无法启动研究，请检查节点及研究强度。")
+        if prepared and turn.get("tree_searches") and not plan["retrieved"]:
+            ideas.include_searches(plan, turn["tree_searches"])
         r = ideas.start(plan, await assist.session_model(ops))
         if args.get("materials"):
             r["materials"] = json.dumps(

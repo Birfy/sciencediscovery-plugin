@@ -335,6 +335,39 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
                 self.assertNotIn("preview_link", self.snap.value)
                 self.assertEqual(self.snap.value["reader"], {"output": path})
 
+    async def test_same_turn_lookups_freeze_only_with_prepared_tree(self):
+        state = extension.unpack(self.snap)
+        tools.conversation.prepare(state, "研究树：topic", [])
+        self.turn.update(prepared_tree=(0, "topic"))
+        await self.ops.state.set(None, state, 0)
+        def record(n):
+            return dict(identifier=str(n), title=f"Title {n}", source="arxiv",
+                        url=f"https://arxiv.org/abs/{n}", abstract="excerpt")
+        for i in [0, 4]:
+            result = dict(query=f"query{i}", source="all", failed=["crossref"],
+                          rows=[record(n) for n in range(i, i + 7)])
+            with patch.object(tools.setup_sd, "search", AsyncMock(return_value=result)):
+                await self.call("search_literature", query=f"query{i}")
+        with patch.object(assist, "session_model", AsyncMock(return_value="m")):
+            await self.call("create_idea_research", objective="topic", materials="summary")
+        b = self.snap.value["branches"][0]
+        data = json.loads(b["research"]["materials"])
+        self.assertEqual(data["evidence"], "summary")
+        self.assertEqual(data["retrieved"], [record(n) for n in range(10)])
+        self.assertEqual(data["lookup"]["searches"][1]["included"], [5, 6, 7, 8, 9, 10])
+        self.assertEqual(data["lookup"]["failed"], ["crossref"])
+        self.assertEqual(data["citations"], [])
+        self.assertNotIn("research", data)
+        self.assertTrue(list(extension.literature_trace(data["lookup"] | {"rows": data["retrieved"]})))
+
+    def test_paper_link_exact_host(self):
+        def link(url):
+            return str(extension.paper_link(dict(url=url)))
+        self.assertIn("打开来源", link("https://doi.org/10.1016/abc"))
+        for unsafe in ("http://doi.org/x", "https://doi.org@other.com/x",
+                       "https://doi.org.invalid/x", "javascript:void()", "https://doi.org/ a"):
+            self.assertNotIn("打开来源", link(unsafe))
+
     async def test_prepared_tree_keeps_selected_paper(self):
         state = extension.unpack(self.snap)
         paper = dict(identifier="test-2", title="Quadrature", year="2020",

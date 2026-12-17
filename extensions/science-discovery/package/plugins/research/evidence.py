@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from hashlib import sha256
 from io import BytesIO
 import json
+import re
 import tarfile
 
 
@@ -92,6 +93,33 @@ def reproduction(state, v):
     )
 
 
+def reference_lists(history):
+    """Keep search hits separate from references deliberately saved as evidence."""
+    for version in history:
+        snapshot = version.get("literature") or {}
+        for role, records in (("retrieved", snapshot.get("rows", [])),
+                              ("selected", version.get("citations", []))):
+            if not records:
+                continue
+            prefix = f"v{version['id']:04d}-{role}"
+            items = []
+            for i, paper in enumerate(records, 1):
+                item = dict(id=f"{prefix}-{i}", type="document", title=paper["title"])
+                if paper.get("url"):
+                    item["URL"] = paper["url"]
+                doi = paper.get("doi") or paper.get("identifier") or ""
+                if re.fullmatch(r"10\.\d{4,9}/[^\s?#]+", doi):
+                    item["DOI"] = doi
+                year = str(paper.get("year", ""))
+                if re.fullmatch("[1-9][0-9]{3}", year):
+                    item["issued"] = {"date-parts": [[int(year)]]}
+                authors = [{"literal": x} for x in paper.get("authors", []) if x]
+                if authors:
+                    item["author"] = authors
+                items.append(item)
+            yield "references/" + prefix + ".csl.json", items
+
+
 def archive(state, token, *, reproduce=None):
     title = state["branches"][0]["name"]
     sid = "session-" + token
@@ -122,6 +150,8 @@ def archive(state, token, *, reproduce=None):
         history.append(dict({k: x for k, x in v.items() if k != "text"}, document=name))
     artifacts = _artifacts(state.get("versions", []), workspace[1:], sid, project, title)
     add("history.json", encode(history))
+    for filename, items in reference_lists(history):
+        add(filename, encode(items))
     instructions = ""
     if reproduce:
         sources, metadata = reproduce
@@ -152,6 +182,8 @@ def archive(state, token, *, reproduce=None):
     files["README.md"] = (
         "# ScienceDiscovery · WorkSwarm\n\nresearch/tree.json 保存研究树、证据与演化记录。"
         "history.json 保存版本来源与完整正文摘要。version-*.md 是留存正文。\n\n"
+        "如有文献，research/references/ 按版本分开保存 CSL JSON。retrieved 是检索命中，"
+        "selected 是手动收录。作者可能不全，引用前请核对原文。\n\n"
         + omissions[0] + instructions
     ).encode()
     kinds = {"records.json": "records", "README.md": "readme"}
@@ -171,9 +203,9 @@ def archive(state, token, *, reproduce=None):
         createdAt=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.74",
+            version="0.9.77",
             plugin="science.discovery.native",
-            pluginVersion="0.9.74",
+            pluginVersion="0.9.77",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

@@ -89,6 +89,7 @@ class PromptTest(unittest.TestCase):
         ):
             sd = prompt_sd.compose(Result(()), [], mode, "target").sections[0].text
             self.assertIn("科研模式工具边界", sd)
+            self.assertIn("[题名](来源网址)", sd)
             self.assertIn("target", sd)
             self.assertNotIn("web_fetch", sd)
             self.assertNotIn("run_shell", sd)

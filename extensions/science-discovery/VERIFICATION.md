@@ -1,3 +1,25 @@
+# ScienceDiscovery 0.9.77 文献、研究树与成果溯源验收
+
+环境为 Debian 13 x86_64、WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式。未改动宿主。参照 [原版研究树](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/idea-tree.md) 与同一提交的文献调研教程，先整理来源和不确定性，启动后冻结资料。此次在 WorkSwarm 桌面使用真实模型、MCP 和实际下载的研究包。未在原版 Desktop 同步复跑这次模型任务。
+
+安装包 SHA-256 为 `9fd630a1f95aa34f35265c0c7d3cf760a7efad5707cb42110ea4ebf0ca8119ef`。
+
+| 入口与实测操作 | 结果 | 验收材料 |
+|---|---|---|
+| 在桌面「扩展 → 我的扩展 → 创建 → 上传文件创建」依次覆盖安装 75、76 和 77 | 75 暴露出主对话检索后创建研究树仅传入模型摘要的问题。76 增加同轮题录。77 增加宿主原生链接。76、77 各核对安装目录 231 个文件，两个成员清单仅新增宿主启用标记 | upload76、upload 截图，installed.txt、proof/installed76.txt |
+| 76 新建任务，发送「研究树：urban heat island 城市热岛的昼夜差异。仅用公开关键词 urban heat island 调用一次 search_literature，source 选 all，取 5 条。然后调用 create_idea_research 准备研究树，简述证据缺口，等我确认。」在选项里改为快速 | 主会话完成检索、创建后等待，0 轮、1 节点。Crossref、arXiv、PubMed、OpenAlex 各返回 5 条，Europe PMC 未响应。联合检索取 5 条，含两个 520 字符的 arXiv 摘要片段，两条均非直接证据。未获取论文全文 | prepared、records、selected 截图，proof/materials.txt |
+| 主对话点「继续研究」，观察右侧看板。完成后点「成果 → 溯源」 | sdresearch 0.9.76 运行一轮，产生两个候选，模型评分为 8.075 和 7.575，未实测城市气温。13 次树内请求均成功，均附上同一份材料。保存 v1，范围为五库联合检索，每条来源单列 | start、progress、finish、trace，proof/version.json、calls.jsonl |
+| 在成果页点「导出研究包 → 下载 .sdresearch」，再在文献页对第一条点「记为证据」，要求主会话仅据题录写带 DOI 的研究报告，再导出 | v1 始终为 5 条检索命中、0 条手选。v2 只收录选中的一条。v1 正文、材料、版本快照和 CSL 文件不变。v2 裸 DOI 被宿主连同后续中文句子一起转为链接 | before、after、report、selected，proof/old-links.json |
+| 77 在同会话打开文献页，再要求带链接的报告并核对 DOM 和溯源 | 五个来源 href 与原题录 URL 逐个相等。v3 的 Markdown 和宿主「打开来源」均指向同一 DOI，单独请求 DOI 地址返回 HTTP 302 至出版商。旧消息未重写。未测试目标站全文权限 | links、updated、trace77，proof/links.json、updated.json |
+| 完全退出并重启，重新进入该任务，在成果页从 v3 返回 v1，第四次导出 | 3 个成果版本、树、历史和 3 份 CSL 共 8 个工作区对象 SHA-256 全部一致。原始压缩包含生成时间和导出 ID，文件哈希不同。升级后原始 MCP 曾返回 75，重启后 PUCT、OpenEvolve、研究树均回报 77 就绪 | final、reopen、restart，versions.txt、proof/restarted.txt、workspace.json |
+| 查询重用情况 | 17 个技能中 16 个按短名管理，skill-creator 复用 workswarm-builtin，没有短名和 sd- 长名双装。3 个插件 MCP 服务总计 56 个入口、52 个不同名，两个服务仍有四个同名文献接口 | proof/inventory.json |
+
+解压验收包，执行 `python3 proof/check.py`。脚本本地比较请求摘要、导出正文、题录链接、材料及版本哈希。calls.jsonl 只含测试转发器的调用元数据，发送到用户指定的 deepseek-flash 服务时未改写请求。1–5 属于 75 初测，6–9 为 76 主会话请求，10–22 为研究引擎，23–24 为 v2，25–26 为 v3。脚本不重新请求模型。原始导出包留在隔离测试目录，验收包提供与核对有关的公开题录、材料、版本和哈希。
+
+## 差距
+
+引擎只跑到第一轮结束，未做该课题的节点实验。多个检索批次仅做了单元测试，手动「检索并启动」的完整桌面路径仍待验证。没有复测全部原版连接器、全文及报告引用准确率。宿主的裸链接识别仍可能影响其他消息。本轮测试了从 76 到 77 的接续，未在 77 重新从头创建同一研究。191 项自动化测试及归档、回放检查通过。尚未在 macOS 安装验收。
+
 # ScienceDiscovery 0.9.74 研究树暂停、接续与结束验收
 
 环境为 Debian 13 x86_64、WorkSwarm 0.2.11.beta1 Electron 43.7.6 个人模式。没有改动宿主。原版参照为 [44ce4080 的 Idea Tree 面板](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/views/idea/IdeaResearchPanel.tsx) 和同版本的研究树操作文档。本轮按原版代码和说明核查暂停、继续、确认结束的语义，没有在原版 Desktop 同时跑模型作速度对照。
