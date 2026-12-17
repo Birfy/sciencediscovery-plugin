@@ -136,7 +136,7 @@ def project(state):
         ):
             prior = nodes.get("v" + str(vref["id"]))
             if prior:
-                link(n, prior, "输入版本")
+                link(n, prior, "来源文件" if vref.get("sourcefile") else "输入版本")
         for x in v.get("citations", []):
             src = (x["identifier"] + " · " + x["title"])[:280]
             if src in v["sources"]:

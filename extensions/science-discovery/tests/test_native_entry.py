@@ -90,6 +90,13 @@ class NativeEntry(unittest.TestCase):
             self.assertIsNone(ui.entry_guide(s, q, []))
         self.assertIsNone(ui.entry_guide(s, "阶段和接续怎么用", ["other"]))
 
+    def test_report_sources_are_not_all_notes(self):
+        version = dict(inputs=[dict(sourcefile=True), dict(id=4)])
+        self.assertEqual(ui.source_summary(version), "1 份来源文件")
+        version["sources"] = ["Note"]
+        self.assertEqual(ui.source_summary(version), "1 条证据 · 1 份来源文件")
+        self.assertEqual(ui.source_summary(dict(file="a", source_mime="text/plain")), "文件快照")
+
     def test_report_link_pins_the_actual_revision(self):
         s = self.state
         v = dict(id=2, stage="report", branch=0, sha="a"*64, text="见 [evidence1]", sources=["论文"])

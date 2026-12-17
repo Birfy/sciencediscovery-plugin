@@ -1204,7 +1204,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         *[
                             row(
                                 action(
-                                    f"v{x['id']}",
+                                    ("来源文件 " if x.get("sourcefile") else "") + f"v{x['id']}",
                                     "cv_trace_" + str(x["id"]),
                                     type="link",
                                 ),
@@ -1424,7 +1424,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                   if project else []),
                 row(icon("git-branch"), muted("  ›  ".join(v["path"])), wrap=True),
                 row(
-                    muted(f"{len(v['sources'])} 条证据"),
+                    muted(source_summary(v)),
                     muted("·"),
                     muted(f"{len(v.get('tools', []))} 次工具调用"),
                     muted("·"),
@@ -2073,6 +2073,16 @@ def cancel_review(state, key):
     return True
 
 
+def source_summary(v):
+    if v.get("source_mime") and v.get("file"):
+        return "文件快照"
+    files = sum(x.get("sourcefile") is True for x in v.get("inputs", []))
+    notes = len(v.get("sources", []))
+    if files:
+        return (f"{notes} 条证据 · " if notes else "") + f"{files} 份来源文件"
+    return f"{notes} 条证据"
+
+
 def report_link(v):
     return (v.get("stage") == "report" and not v.get("file")
             and bool(v.get("sources") or v.get("inputs")))
@@ -2229,10 +2239,16 @@ def chat_card(s, *, compact=False):
             links.append(
                 action("专用预览", "read_file", openPanel="reader", icon="eye")
             )
+        summary = f"{len(b['notes'])} 条证据"
+        if mode == "report":
+            latest = next((v for v in reversed(s.get("versions", []))
+                           if v["branch"] == s["active"]), None)
+            if latest and latest.get("stage") == "report":
+                summary = source_summary(latest)
         cards.append(
             row(
                 text(conversation.PHASE[mode], strong=True),
-                muted(f"{len(b['notes'])} 条证据　·　当前分支 {s['active'] + 1:02}"),
+                muted(f"{summary}　·　当前分支 {s['active'] + 1:02}"),
                 wrap=True,
             )
         )
@@ -2389,6 +2405,7 @@ def entry_guide(state, query, skills):
                 "- **拆解问题**　发送 `研究树`，写下课题，再点「启动研究」。也可选 `/idea-tree-team`。\n"
                 "- **优化方案**　发送 `程序演进实验`，说明目标、基线和评分方法，核对预算后再启动。也可选 `/evolve-design`。\n"
                 "- **查论文**　发送 `查文献 doi：10.1038/nature14539`，换成你的 DOI。点「文献 → 记为证据」后可写报告。\n"
+                "- **引用附件**　发出文件后，单独发送 `引用上传文件：文件名.txt`。支持当前会话的短文本。\n"
                 "- **写报告**　发送 `研究报告：按已保存的证据写摘要，标明引用`。在报告中点引用核对来源。\n"
                 "- **换会话继续**　开启宿主记忆后，发送 `保存研究进度`。在同一工作区新建任务，发送 `查看研究进度` 再按编号恢复。\n\n"
                 "想回到普通聊天，点输入框下方当前任务旁的 ×。"
@@ -4418,12 +4435,10 @@ class Research:
                     "file"
                 ) or {}
                 content = file.get("content") or ""
-                if content.strip() and len(content) <= 50000:
-                    lab.save(
-                        state, "file-" + uuid.uuid4().hex, content, source=file["path"]
-                    )
-                    state["page"] = "versions"
-                    state["detail"] = "read"
+                from . import report_files
+                state["notice"] = report_files.freeze(
+                    state, file.get("path") or state["file"], content, file.get("mimeType")
+                )
             if key in (
                 "replay",
                 "memory",
@@ -4617,6 +4632,22 @@ class Research:
                     local_reply=pending_reply(st, q),
                     passive=True, mode=st["mode"], turn=event.event_input.turn_id,
                     since=time.monotonic(), trace=[],
+                )
+                return output
+            upload = re.fullmatch(r"引用上传文件[：:]\s*([^\r\n]+)", q) if not skills else None
+            if upload:
+                from . import report_files
+                if sid in self.jobs or st.get("idea_live") or (st.get("design") or {}).get("status") in ("checking", "running"):
+                    reply = "研究仍在运行，请在结束或暂停后保存文件快照。"
+                else:
+                    reply = await report_files.pin_upload(ops, st, upload[1].strip())
+                    if st != unpack(snap):
+                        await recovery.put(ops, STATE, st, expected_version=snap.version)
+                        await self.chat_refresh(ops, st)
+                self.inflight[sid] = dict(
+                    passive=True, mode=st["mode"], state=st, local_reply=reply,
+                    turn=event.event_input.turn_id, since=time.monotonic(), trace=[],
+                    facts="{}", control=composer.Notice("仅处理当前会话中指定的上传文件。"),
                 )
                 return output
             preview = re.fullmatch(r"预览文件[：:]\s*(.*)", q)

@@ -52,7 +52,8 @@ def _artifacts(versions, rows, sid, project, title):
     """Preserve SD version numbers, including gaps and repeated content."""
     from .lab import receipt_title
 
-    groups, known = {}, {}
+    from .report_refs import named_inputs
+    groups, known, targets = {}, {}, {}
     for v, row in zip(versions, rows):
         if v.get("cut") or v["sha"] != row["checksum"]:
             continue  # Never present a fragment as the complete artifact.
@@ -91,6 +92,18 @@ def _artifacts(versions, rows, sid, project, title):
             content=dict(hash=row["checksum"], size=row["size"]),
             inputArtifactVersionIds=list(dict.fromkeys(inputs)), executionRunIds=[],
         )
+        if v.get("stage") == "report" and not v.get("file") and v.get("reference_schema") == 1:
+            # The Desktop importer restores artifacts, not graph SourceFile
+            # nodes. Point the original alias at our verified text snapshot.
+            # Desktop numbers imported revisions per artifact in import order.
+            links = []
+            for kind, label, ref in named_inputs(v.get("inputs", [])):
+                target = targets.get((v["branch"], ref["id"], ref["sha"]))
+                if target and ref["id"] < number and (kind != "sourcefile" or target[2]):
+                    links.append(dict(kind="artifact", label=label, id=target[0],
+                                      version=target[1], sessionId=sid, projectId=project))
+            if links:
+                version["references"] = links
         parent = job.get("baselineSource")
         if parent:
             # A non-winning candidate is not the published artifact of its run.
@@ -102,6 +115,9 @@ def _artifacts(versions, rows, sid, project, title):
             version["baseVersionId"] = item["versions"][-1]["id"]
         item["versions"].append(version)
         known[number, v["sha"]] = version["id"]
+        targets[v["branch"], number, v["sha"]] = (
+            item["id"], len(item["versions"]), bool(v.get("file") and v.get("source_mime"))
+        )
     # Distinguish same-name results with different scorecards or branches
     # without changing their artifact IDs, ancestry or version numbers.
     items = list(groups.values())
@@ -459,9 +475,9 @@ def archive(state, token, *, reproduce=None):
         createdAt=created,
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.167",
+            version="0.9.170",
             plugin="science.discovery.native",
-            pluginVersion="0.9.167",
+            pluginVersion="0.9.170",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

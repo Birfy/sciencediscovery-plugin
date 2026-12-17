@@ -128,6 +128,9 @@ def study_title(data):
         if (version.get("branch") == data["active"] and search.get("rows")
                 and search.get("query")):
             return search["query"]
+    for v in reversed(versions):
+        if v.get("branch") == data["active"] and v.get("file") and v.get("source_mime"):
+            return os.path.basename(v["file"])
     return next((v["text"][:50] for v in reversed(versions) if v.get("text")), "研究笔记")
 
 
@@ -209,6 +212,9 @@ def describe(item):
     count = sum(len(b.get("notes", [])) for b in d["branches"])
     if count:
         info += f" · {count} 条证据"
+    files = sum(bool(v.get("source_mime")) for v in d.get("versions", []))
+    if files:
+        info += f" · {files} 份文件快照"
     if r:
         info += " · 第 " + str(r["round"]) + " 轮"
     if d.get("design", {}).get("step"):

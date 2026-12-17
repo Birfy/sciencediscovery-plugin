@@ -118,6 +118,29 @@ class PackageTests(unittest.TestCase):
         self.assertEqual(b["versions"][0]["inputArtifactVersionIds"], [v1["id"]])
         self.assertEqual(files[v3["sourcePath"]], b"same bytes")
 
+    def test_import_aliases_pin_local_revision_and_ignore_missing_targets(self):
+        from package.plugins.research import report_files, report_refs
+        s = self.state
+        s["mode"] = "report"
+        report_files.freeze(s, "uploads/input.txt", "first")
+        lab.save(s, "note", "previous")
+        report_files.freeze(s, "uploads/input.txt", "second")
+        frozen = report_refs.capture(s)
+        lab.save(s, "report", "[sourcefile1] [artifact1] [sourcefile2]")
+        report = s["versions"][-1]
+        report.update(frozen)
+        def links():
+            items, _ = unpack(s)
+            refs = items[1]["versions"][-1].get("references", [])
+            return [(r["label"],r["id"],r["version"]) for r in refs]
+        self.assertEqual(links(), [("sourcefile1","result-1",1), ("artifact1","result-2",1),
+                                   ("sourcefile2","result-1",2)])
+        report["inputs"][0]["sha"] = "0"*64
+        self.assertEqual(links()[0], ("artifact1","result-2",1))
+        self.assertEqual(links()[1], ("sourcefile2","result-1",2))
+        report.pop("reference_schema")
+        self.assertFalse(links())
+
     def test_partial_text_not_imported_as_full_artifact(self):
         lab.save(self.state, "a", "x" * 50001)
         artifacts, files = unpack(self.state)

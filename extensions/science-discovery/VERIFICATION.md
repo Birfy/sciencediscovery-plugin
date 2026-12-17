@@ -1,3 +1,28 @@
+# ScienceDiscovery 0.9.170 来源文件引用与跨端导入
+
+安装包 SHA-256 为 `0772943ced71af1ff5ab96e1f988818f3d1d550dcc4e096b90fe92f8aa187ca5`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 基准操作
+
+Linux Chromium 运行 [原版 Desktop 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop)，连接原版 API 的 native 执行器。上传 proof/record14539.txt，要求按附件写两句话的题录核对报告、标记来源、保存为 record-check.md。文件来自 165 实查的 Crossref 题录，只核对作者、标题、年份和 DOI，未取论文全文。原版在对话和文档中显示两个可点击的 sourcefile1。点击可见文件名、路径、媒体类型和记录时间。关闭返回报告。见 afterSD.png、openedSD.png、originalReport.png、fileSourceSD.png、backSD.png。
+
+## 插件操作与实测
+
+1. WorkSwarm 167 通过输入框上传同一份 295 字节文件。附件目录与工作区文件树不同。在同一轮附文件并发送预览指令时，插件没接管这条消息，测试模型转发关闭，宿主报连接错误。新指令要求先发送附件，再单独引用。
+2. 在「扩展 → 我的扩展 → 创建 → 上传文件创建」安装 168，在上传会话单独发送 `引用上传文件：record14539.txt`。本地生成 v1。发送 `研究报告：用 record14539.txt 写两句题录说明，标注 [sourcefile1]，仅核对题录。` 模型实际调用 get_report_sources，报告 v2 有两处引用。在主对话点「报告与引用 v2」进入 SD 阅读器。点正文 sourcefile1，预览保存时的正文，在「溯源」核对版本、路径、类型、时间和文本摘要。按 Esc 回到原按钮。见 savedSource.png、report168.png、reader168.png、source168.png 和 trace168.png。
+3. 发送「保存研究进度」。升级 169，新建任务，未上传任何文件时单独引用同名文件，得到「未保存文件」。再发送「查看研究进度」，确认文件名和保存时间，发送「恢复研究 1」。点「成果 → 报告与引用」可打开原始内容。文件计数从「0 条证据」改为「1 份来源文件」。在这个新会话再上传同名 33 字节文件，重新打开旧报告仍指向原来的 295 字节快照。见 noUpload.png、taskList.png、resumed.png、count169.png、second.png、pinned.png。
+4. 点「导出研究包」，在 SD 阅读器用文件选择器重新打开，选 research/version-0002.md，点来源和溯源，正文摘要相同。见 reopen.png、reopenFile.png 和 reopenTrace.png。将同一包导入原版，两个产物都有，正文却只显示方括号文本。见 importReport.png 和 proof/before.sdresearch。
+5. 上传升级 170，重新导出同一份报告，未重发生成请求。170 按原版[导入实现](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/api/src/research-snapshots.ts#L1783-L1825)把来源映射到归档中实际存在、同分支且摘要匹配的成果和修订号。原版点「导入会话」，选 proof/after.sdresearch，打开「工作区面板 → 产物 → 研究成果 v2」。点末尾 sourcefile1，打开文件 v1，下载当前版本。第一次自动下载保存了空文件，指定浏览器下载目录后重新点下载，实际取得的 proof/downloaded.txt 与上传文件逐字节相同。关闭回到报告，点击第一处引用也能打开。见 linkedSD.png、linkedFileSD.png、backReportSD.png。原版提示的未包含项为完整会话、外部项目文件等导出范围说明。
+6. 170 逐个核对安装目录 241 个文件，两份成员清单按宿主启用值比较。自检匹配插件独立连接 170，宿主原有直连仍为 143。365 项自动化测试通过，另有归档和回放检查。本次没有重跑 PUCT、OpenEvolve 或研究树。
+
+## 复核和已知差距
+
+解压验收包后运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本核对原始记录、下载文件、两个版本、升级恢复前后内容、导出包引用表、模型请求摘要和状态。original-api.jsonl 和 report-chat.jsonl 分别记录原版 7 次、插件 3 次 deepseek-flash 请求，包括宿主附加请求。响应均为 HTTP 200，转发没有保存请求鉴权或原始对话。插件报告实测于 168，169 与 170 测恢复和导出。
+
+- 原版对话正文和文档均可点。插件从消息卡进入阅读器后点引用。跨端导入后点开的是文件快照成果，未创建原版 SourceFile 图谱节点。
+- 支持个人桌面当前会话的非隐藏 UTF-8 文本附件，限 5 万字、200000 字节。通过宿主会话元数据和本地上传目录校验，只读用户点名的普通文件。要求平台支持相对目录描述符和禁止跟随链接。没有测试 macOS，Windows 不支持这条目录读取方式。另可在「科研笔记 → 预览」保存工作区文本快照。未实测本版工作区按钮、PDF 页码、并发账户或图谱服务的完整引用链。
+- 最近三份分支输入可用于下一份报告。get_report_sources 每份最多提供 1500 字，返回截断标记。以实际快照正文为准。实验结果、文献全文与附件其他内容不能从题录推断。手动保存进度或导出研究包会包含快照正文。
+
 # ScienceDiscovery 0.9.167 科研入口、报告引用与跨会话恢复
 
 安装包 SHA-256 为 `0270e70f6548c1e3ab8302ff44ed7b8c5a8d145499a81bd000268f9e5ee40349`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

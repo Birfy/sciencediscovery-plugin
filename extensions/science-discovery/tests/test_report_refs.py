@@ -135,3 +135,59 @@ class ReportRefs(unittest.TestCase):
         self.assertFalse(report_refs.change(self.state, key))
         self.assertEqual(self.refs()[0]["live"], "ambiguous")
         self.assertEqual(self.branch["notes"].count("record"), 2)
+
+
+class SourceFiles(unittest.TestCase):
+    def test_file_aliases_are_local_to_a_report_and_frozen(self):
+        from package.plugins.research import report_files
+        s = dict(mode="report", branches=[dict(name="主问题", notes=[])], active=0, versions=[])
+        report_files.freeze(s, "uploads/a.txt", "January")
+        lab.save(s, "answer", "intermediate")
+        report_files.freeze(s, "uploads/a.txt", "February")
+        saved = report_refs.capture(s)
+        self.assertEqual(report_refs.labels(saved), {
+            "sourcefile1":{"version":1}, "artifact1":{"version":2}, "sourcefile2":{"version":3}})
+        turn = dict(state=s, ix=0, mode="report", report_refs=saved)
+        refs = report_refs.material(turn)["references"]
+        self.assertEqual(refs["sourcefile1"]["filename"], "uploads/a.txt")
+        self.assertEqual(refs["sourcefile1"]["excerpt"], "January")
+        self.assertEqual(refs["sourcefile2"]["excerpt"], "February")
+        lab.save(s, "report", "[sourcefile1] and [sourcefile2]")
+        report = s["versions"][-1]
+        report.update(saved)
+        def first():
+            return report_refs.packet(s, report)["references"][0]
+        self.assertEqual(first()["kind"], "sourcefile")
+        self.assertEqual(first()["mime"], "text/plain")
+        s["versions"][0]["text"] = "replacement"
+        self.assertIn("error", first())
+        self.assertNotIn("text", first())
+        del s["versions"][0]
+        self.assertIn("error", first())
+        self.assertNotIn("text", first())
+
+    def test_legacy_file_input_keeps_artifact_number(self):
+        s = dict(mode="report", branches=[dict(name="主问题", notes=[])], active=0, versions=[])
+        lab.save(s, "initial", "data", source="generated.txt")
+        saved = report_refs.capture(s)
+        self.assertEqual(report_refs.labels(saved), {"artifact1":{"version":1}})
+
+    def test_upload_rejects_unsafe_names_links_and_other_sessions(self):
+        import tempfile, os
+        from pathlib import Path
+        from package.plugins.research.report_files import uploaded_text
+        if os.open not in os.supports_dir_fd or not hasattr(os, "O_NOFOLLOW"):
+            self.skipTest("local uploads require directory descriptors")
+        with tempfile.TemporaryDirectory() as root:
+            p = Path(root)/"web_here"/"uploads"
+            p.mkdir(parents=True)
+            (p/"data.txt").write_text("ok")
+            self.assertEqual(uploaded_text(root, "web_here", "data.txt"), "ok")
+            (p/"alias.txt").symlink_to("data.txt")
+            (Path(root)/"web_link").symlink_to(p.parent, target_is_directory=True)
+            for sid, file in (("web_here","alias.txt"), ("web_other","data.txt"),
+                              ("web_link","data.txt"), ("web_here","../uploads/data.txt"),
+                              ("web_here",str(p/"data.txt")), ("web_here","hidden.py"),
+                              ("../web_here","data.txt")):
+                with self.assertRaises((ValueError, OSError)):
+                    uploaded_text(root, sid, file)

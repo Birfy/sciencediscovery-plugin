@@ -207,7 +207,7 @@ async def export_page(ops, state, token):
     a{{display:inline-block;font-weight:600;background:#315ae8;color:white;border-radius:9px;padding:8px 18px;text-decoration:none;margin-top:12px}}</style>
     <small>ScienceDiscovery　/　研究包</small><h2>{escape(state["branches"][0]["name"])}</h2>
     <div>{len(state["branches"])} 个分支　·　{nodes} 个研究树节点　·　{len(state.get("versions", []))} 个版本　·　{len(raw) / 1024:.1f} KB</div>
-    <p>包含本会话的研究树、证据、演化记录、成果正文及溯源。可能包含敏感内容，分享前请检查。{disclosure}</p>
+    <p>包含本会话的研究树、证据、演化记录、成果正文、已保存的文件快照及溯源。可能包含敏感内容，分享前请检查。{disclosure}</p>
     {extra}{link}</html>"""
     return await publish_html(ops, html, parts)
 

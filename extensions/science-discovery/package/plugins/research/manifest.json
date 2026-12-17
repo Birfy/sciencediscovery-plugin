@@ -3,7 +3,7 @@
   "package_type": "extension",
   "package": {
     "id": "science.discovery.research",
-    "version": "0.9.167",
+    "version": "0.9.170",
     "domain": "agentserver"
   },
   "display": {
