@@ -258,20 +258,39 @@ def card(d, script):
     return c
 
 
+def evaluator_problem(message):
+    """Classify engine errors without exposing evaluator output or local paths."""
+    if message.startswith("the evaluator wrote neither"):
+        return ("评估器没有输出结果。请把 JSON 写入 SCIENCE_AGENT_RESULT 指定的文件。"
+                "遇到无效候选时写入 valid=false 和原因，再正常退出。")
+    if message.startswith(("what the evaluator wrote is not parsable JSON",
+                           "the JSON the evaluator wrote is not an object")):
+        return "评估器输出格式错误。请写入一个含 valid 和 metrics 的 JSON 对象。"
+    if message.startswith("the evaluator did not report criterion"):
+        return "评估器未返回目标指标。请检查 metrics 中的名称是否与清单一致。"
+    if message.startswith("the evaluator ran for over"):
+        return "评估器运行超时。请减少每个分片的计算量后重新验证。"
+    return "评估器执行失败。请检查脚本、依赖和结果文件格式，修正后重新验证。"
+
+
 def measure(d, code, script, slots, stop=None):
-    from .sciencediscovery_evolve.script_domain import _run_evaluator, cases_for
+    from .sciencediscovery_evolve.script_domain import ScriptError, _run_evaluator, cases_for
 
     if stop and stop():
         raise InterruptedError
-    response = _run_evaluator(
-        code,
-        script,
-        cases_for(slots, 10, 0),
-        capability=capability(),
-        timeout=8,
-        should_stop=stop,
-    )
-    result = (response.get("metrics") or {}).get(d["metric"])
+    try:
+        response = _run_evaluator(
+            code,
+            script,
+            cases_for(slots, 10, 0),
+            capability=capability(),
+            timeout=8,
+            should_stop=stop,
+        )
+    except ScriptError as exc:
+        raise ExperimentError(evaluator_problem(str(exc))) from None
+    metrics = response.get("metrics")
+    result = metrics.get(d["metric"]) if isinstance(metrics, dict) else None
     if (
         response.get("valid") is not True
         or type(result) not in (int, float)
@@ -283,16 +302,18 @@ def measure(d, code, script, slots, stop=None):
 
 
 def probe(d, data):
-    from .sciencediscovery_evolve.script_domain import ScriptError
-
     baseline, script = data[:2]
     gate = range(4, 8)
-    a = measure(d, baseline, script, gate)
-    if a != measure(d, baseline, script, gate):
+    try:
+        a = measure(d, baseline, script, gate)
+        b = measure(d, baseline, script, gate)
+    except ExperimentError as exc:
+        raise ExperimentError(f"基线试跑失败。{exc}") from None
+    if a != b:
         raise ExperimentError("两次基线结果不一致，请固定随机种子后重试。")
     try:
         measure(d, "raise RuntimeError('invalid candidate')", script, gate)
-    except (ScriptError, ExperimentError):
+    except ExperimentError:
         return dict(value=a, backend=capability().backend)
     raise ExperimentError("评估器仍接受损坏的候选，请在加载失败时返回 valid=false。")
 
@@ -392,13 +413,22 @@ def run(d, data, generate, publish, cancel):
     engine = engines.load(d["algorithm"])
     nodes = {}
     end = {}
+    failure = None
     with tempfile.TemporaryDirectory(prefix="sd-run-") as tmp:
         store = CandidateStore(Path(tmp))
 
         def emit(e):
+            nonlocal failure
             k = e["type"]
             n = e.get("nodeIndex")
-            if k == "search_finished":
+            if k == "log":
+                # SD's OpenEvolve engine catches ScriptError and emits a warning.
+                # Never surface the free-form log tail to users or to the model.
+                prefix = "the search was ended by an error: ScriptError: "
+                message = e.get("message") or ""
+                if message.startswith(prefix):
+                    failure = evaluator_problem(message[len(prefix):])
+            elif k == "search_finished":
                 end.update(e)
             elif k in ("seeded", "expanded") and e.get("valid", True):
                 code = baseline if k == "seeded" else store.get(rid, e["codeHash"])
@@ -421,12 +451,19 @@ def run(d, data, generate, publish, cancel):
             elif n in nodes and k == "merged":
                 nodes[n]["accepted"] = e.get("accepted", False)
 
-        engine(store_root=Path(tmp), completion_factory=factory).run(
-            spec, emit, cancel.is_set
-        )
+        from .sciencediscovery_evolve.script_domain import ScriptError
+        try:
+            engine(store_root=Path(tmp), completion_factory=factory).run(
+                spec, emit, cancel.is_set
+            )
+        except ScriptError as exc:
+            failure = evaluator_problem(str(exc))
     chosen = end.get("bestNodeIndex")
     if cancel.is_set():
         raise InterruptedError
+    if failure and end.get("status") != "succeeded":
+        stage = f"第 {count} 次扩展中断" if count else "基线评估中断"
+        raise ExperimentError(f"{stage}。{failure}")
     if (
         end.get("status") != "succeeded"
         or chosen not in nodes
@@ -434,8 +471,13 @@ def run(d, data, generate, publish, cancel):
     ):
         raise ExperimentError("没有可用的搜索结果，请检查候选接口、依赖和评估器。")
     for n in dict.fromkeys([0, chosen]):
-        nodes[n]["test"] = measure(d, nodes[n]["text"], script, [8, 9], cancel.is_set)
+        try:
+            nodes[n]["test"] = measure(d, nodes[n]["text"], script, [8, 9], cancel.is_set)
+        except ExperimentError as exc:
+            stage = "基线" if not n else f"优选 #{n}"
+            raise ExperimentError(f"{stage} 独立测试失败。{exc}") from None
     return dict(
+        attempts=count,
         id=rid,
         method="puct" if d["algorithm"] == "puct" else "open",
         scorecard=scorecard["hash"],

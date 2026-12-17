@@ -110,6 +110,9 @@ def summary(d):
             winner=job["test"][1],
         )
         result["files"] = job.get("files")
+        if "attempts" in job:
+            result["attempts"] = job["attempts"]
+            result["unscored"] = max(0, job["attempts"] - (len(job["nodes"]) - 1))
         if job.get("baselineSource"):
             result["baselineSource"] = job["baselineSource"]
     if job.get("id") and job["id"] != d["id"]:
@@ -674,6 +677,8 @@ def save(s, d, job):
         "local": "本地参数搜索",
     }.get(job.get("provider"), "模型生成")
     result += f" {provider} · 已评测 {len(job['nodes']) - 1} 个新候选 · 模型调用 {job['calls']} 次。"
+    if d["kind"] == "program" and job.get("attempts", 0) > len(job["nodes"]) - 1:
+        result += f" 另有 {job['attempts'] - len(job['nodes']) + 1} 次尝试未计分。"
     if job.get("modelTokens") is not None:
         result += f" 服务报告用量 {job['modelTokens']:,} token。"
     previous = s["active"], s["mode"]

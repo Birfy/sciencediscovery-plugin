@@ -1368,8 +1368,14 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     ))
                 title = {"program": "复评 · 归一化得分", "codec": "复评 · 压缩大小"}.get(
                     d["kind"], "候选盲评")
+                caption = f"新候选 {count} / {d['rounds']}"
+                extra = []
+                if d["kind"] == "program" and "attempts" in job:
+                    attempts = job["attempts"]
+                    caption = f"已尝试 {attempts} / {d['rounds']}"
+                    extra.append(muted(f"新候选计分 {count} · 未计分 {max(0, attempts - count)}"))
                 blocks.append(card(column(
-                    section(title, muted(f"新候选 {count} / {d['rounds']}")),
+                    section(title, muted(caption)), *extra,
                     *rows, gap="sm",
                 )))
             if job:

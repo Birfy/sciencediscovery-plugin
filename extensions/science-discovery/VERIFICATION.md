@@ -1,3 +1,21 @@
+# ScienceDiscovery 0.9.101 评估器诊断和失败恢复
+
+安装包 SHA-256 为 `bbcf26b57eabe9d664a204bbf15ce380c5919628576ad81447a42ff86f8f31d4`。桌面环境为 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。未改动宿主。原版的 [script_domain](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/script_domain.py) 区分评估器运行失败和主动标记无效。本轮复测上次节点 6 的程序实验。
+
+| 操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 在原生「我的扩展」上传 0.9.101，打开同一会话 | 核验 235 项。升级前 8 个版本。宿主 MCP 仍报 0.9.100，插件自检提示按 0.9.101 处理 | prior.png、install101.png、upgrade.png、installed.txt、versions.txt |
+| 从主对话发送「验证节点 6：work/nonzero100/broken101.json」，确认评估器试跑 | 评估器写入格式错误的 JSON。第 1 步提示输出格式及字段要求，保持待确认。界面没有显示故障文件里的私有测试标记 | brokenJson.png、proof/baselineError.json、proof/broken101.py |
+| 选择 OpenEvolve，重新提交上次的 strict.json，核对清单、试跑与四次扩展预算后确认 | 与 0.9.100 失败记录的所有输入摘要一致。基线通过，首个项目候选为零，脚本抛异常且没有写结果。第 4 步明确标出第 1 次扩展中断、SCIENCE_AGENT_RESULT 和 valid=false。未生成版本 | openevolveStrictResult.png、proof/strictFailure.json、proof/failed101.json |
+| 点「重新验证」 | 回到第 1 步，同一份清单，未自动启动。两种失败与重试之后原 8 个版本、旧实验和分支均保持一致 | retry101.png、proof/retry101.json |
+| 在同一主对话改交 contract.json，评估器按协议拒绝零值，重新核对及启动两种引擎 | OpenEvolve v9、PUCT v10 各尝试 4 次，3 个新候选计分，1 次未计分。两者都按复评结果保留 β = −0.11 的基线。独立测试 MAE 持平于 0.045218593327。文件候选无模型调用，未用预置分数 | openevolveContractResult.png、puctContractResult.png、trace101.png、proof/v9.json、proof/v10.json |
+
+完全退出后重新打开同一会话。10 个版本、9 项实验、分支和当前设计与退出前逐项一致。宿主 MCP 的三个引擎自检都返回 0.9.101，见 proof/boot.txt、proof/restored.json、reopened.png 和 end101.png。
+
+复核时在解压目录运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本读取常数返回值，用正弦加法公式独立复算各分片的平均绝对误差，不执行候选。已复核两次实验实际保留的候选和基线，未计分项未补算虚构分数。
+
+本轮使用项目候选。未重新调用模型生成新的代码。243 项自动化测试及离线归档复算是补充检查。未计分数量按尝试次数与计分数量之差显示，不推断所有未计分项的原因。引擎抛异常时仍可能提前终止，修正清单后需要重新确认。诊断仅展示固定类别，未知异常不会原样转发。尚未覆盖每种系统、资源耗尽及所有格式错误。
+
 # ScienceDiscovery 0.9.100 沿用优选代码继续实验
 
 桌面环境为 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖安装，未改动宿主。ZIP 的 SHA-256 为 `e8435fa9d025f93b4cb63472b245d01bdf9f5a1aea1440fdacc771b6c792b4e5`。
