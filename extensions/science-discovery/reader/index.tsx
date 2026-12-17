@@ -19,20 +19,35 @@ function Viewer(){
  const [pack,setPack]=useState(null);
  const selectDoc=(doc)=>{setRaw(false);setFile({name:doc.name,report:doc.report,content:new TextDecoder().decode(doc.bytes)})};
  const pick=useRef(null);
+ const generation=useRef(0);
  async function load(f){
    if(!f)return;
+   const request=++generation.current;
+   // A previous file must not be readable or downloadable as the new one.
+   setPack(null);setFile({name:"",content:""});setRaw(false);error("");
    if(f.size>20*1024*1024){error("请打开 20 MB 以内的文件。");return}
    if(!/\.(pdb|ent|cif|mcif|mmcif|pqr|sdf|mol2?|xyz|md|json|csv|tsv|py|txt|xlsx|sdresearch)$/i.test(f.name)){error("暂不支持这种格式。");return}
    try{
      if(/\.sdresearch$/i.test(f.name)){
-       const data=await inspect(f);setPack({...data,key:Date.now()});selectDoc(data.docs[0]);error("");return;
+       const data=await inspect(f);
+       if(request!==generation.current)return;
+       setPack({...data,key:request});selectDoc(data.docs[0]);return;
      }
-     setPack(null);
      if(/\.xlsx$/i.test(f.name)){
-       const reader=new FileReader();reader.onload=()=>setFile({name:f.name,dataUrl:reader.result});reader.readAsDataURL(f);
-     }else setFile({name:f.name,content:await f.text()});
-     error("");setRaw(false);
-   }catch{error("文件读取或校验失败，请检查格式与大小。研究包解压后上限 32 MB。")}
+       const dataUrl=await new Promise<string>((resolve,reject)=>{
+         const reader=new FileReader();
+         reader.onload=()=>resolve(String(reader.result));
+         reader.onerror=reader.onabort=()=>reject();
+         reader.readAsDataURL(f);
+       });
+       if(request===generation.current)setFile({name:f.name,dataUrl});
+     }else{
+       const content=await f.text();
+       if(request===generation.current)setFile({name:f.name,content});
+     }
+   }catch{
+     if(request===generation.current)error("文件读取或校验失败，请检查格式与大小。研究包解压后上限 32 MB。");
+   }
  }
  const slot={label:file.name,path:file.name,loading:false,content:file.content,mediaType:file.mimeType,dataUrl:file.dataUrl};
  const open=()=>pick.current.click();

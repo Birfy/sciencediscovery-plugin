@@ -52,7 +52,7 @@ export async function inspect(f:File){
       if(bytes&&bytes.length<=2000000 && docs.length<512){
         const doc={name:row.path.slice(-200),bytes};
         docs.push(doc);
-        if(m.producer?.plugin==="science.discovery.native" && /^research\/(history\.json|version-\d+\.md)$/.test(row.path)){
+        if(m.producer?.plugin==="science.discovery.native" && /^research\/(history\.json|version-\d+\.(?:md|py|json|csv|tsv|txt|pdb|cif|mmcif|sdf|mol|xyz))$/.test(row.path)){
           if(local.has(row.path)||row.checksum!==row.objectPath||bytes.length!==row.size)fail();
           local.set(row.path,doc);
         }
@@ -75,9 +75,11 @@ async function bindHistory(local:Map<string,Doc>){
   const digest=(s:string)=>/^[a-f0-9]{64}$/.test(s) && typeof s==="string";
   const safe=(s:unknown)=>typeof s==="string"?s:"";
   for(const row of rows){
+    const stem="version-"+String(row.id).padStart(4,"0")+".";
+    const original=safe(row.file).split(".").pop()?.toLowerCase();
     if(!Number.isSafeInteger(row.id)||row.id<=0||byVersion.has(row.id)||
         !Number.isSafeInteger(row.branch)||row.branch<0||!digest(row.sha)||
-        row.document!=="version-"+String(row.id).padStart(4,"0")+".md")fail();
+        (row.document!==stem+"md" && (row.cut || !original || row.document!==stem+original)))fail();
     const doc=local.get("research/"+row.document);
     if(!doc||(!row.cut && await sha(doc.bytes)!==row.sha))fail();
     byVersion.set(row.id,{row,doc,text:utf8.decode(doc.bytes)});

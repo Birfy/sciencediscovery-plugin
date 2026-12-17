@@ -1,3 +1,31 @@
+# ScienceDiscovery 0.9.120 原版导入与预览
+
+安装包 SHA-256 为 `93924930093c4f252194bf5ae4a6c9281b78138c021500e8167b0226d16c5422`。本次验证从 WorkSwarm 导出实验成果，在原版 Desktop 打开、下载、创建独立副本，并在插件阅读器切换有效包和损坏包。
+
+## 环境与复现
+
+- [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14。以标签提交定位，仓内 Electron、Python 内部版本分别为 0.2.5.beta1、0.2.9.beta5。未修改宿主。
+- [原版 Desktop](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop) 使用该提交的桌面前端源码在 Chromium 运行，连接原版 API，另启动 Evolve 和记忆图谱服务。不覆盖打包版 macOS 和桌面原生文件对话框。此环境仅用来对照，插件无需另装 SD 前端。
+
+1. 先用 0.9.118 的附测试包导入原版。旧包能通过校验，但复算脚本没有进入可见的产物目录，版本代码按 Markdown 排版，见 selected34.png。新包按历史版本自己的文件类型导出，附测试时将六个文件列入原版产物。旧包仍可读，原来的排版不会自动修复。
+2. 在 WorkSwarm「扩展 → 上传文件创建」依次从 0.9.118 更新到中间版 0.9.119、交付版 0.9.120。见 installed119.png、install.png、installed.txt，核对 239 个文件，两个启用标记按宿主写入值比对。热升级后宿主 MCP 列表已注册新版本，直接调用仍返回 0.9.119。插件自检识别版本不符。完全退出后重新打开，PUCT、OpenEvolve、Idea Tree 三次直接探测均返回 0.9.120 和 ready。见 versions.txt、proof/boot.txt。新装不据此要求一律重启。
+3. 冷启动进入原任务的「科研笔记 → Evolve」，查到之前完成的 v35，35 个版本原有记录保持一致。4 个服务的工具清单前后一致，技能库存含用户禁用项。见 reopened.png、proof/reopened.json、proof/before.json、proof/boot.json。这里验证恢复和服务探测，没有在本版重新发起三种模型任务。
+4. 选「成果溯源 → 附测试复算 v35 → 下载 .sdresearch」，校验 30 条清单记录，原版流式和内存导入均通过。原版「导入会话」展示 28 个对象，导入为只读证据快照，界面提示省略项。只导出证据，未携带完整聊天记录。见 final35.png、finalIn.png、snapshot.png、proof/import.txt、proof/exports.json。中间版另测普通导出不带这六个复算附件，见 proof/exports119.json。普通包也可能含成果源代码。
+5. 在原版产物列表打开复算文件，逐个下载 solver.py、selected.py、run_tests.py、cases.py、run.json、replay.json。下载字节与导出校验值一致。版本选择从 v35 切到 v32，保留 Python 换行。见 read-*.png、finalPicker.png、previous.png、proof/catalog.json 和 proof/finalDownloads.json。
+6. 点「继续聊天」创建独立副本，在副本再次下载 solver.py，再切回原快照，仍为只读。两版各一对快照和副本，四个目录中的六个文件分别同内容、不同 inode。见 finalCopy.png、unchanged.png、proof/branch.json、proof/copies.json。原版通过自定义网关连接测试 deepseek-flash，HTTP 200，见 proof/test.jsonl。未接入 Hyperbot，未在副本发送新消息，不能据此认定模型续聊通过。
+7. 保持清单不变，将包内 solver.py 的 return 1 改成 return 0。原版拒绝导入。中间版插件仍残留上一包的操作入口。0.9.120 在 WorkSwarm「预览 → 打开本地文件」按有效、损坏、有效连续选择，失败时清空上一个文件和下载入口，再打开后正常显示测试脚本。见 finalRefuse.png、rejected.png、verified35.png、clear.png、recovered.png。
+
+## 独立检查
+
+解压验收包，先核对 SHA256SUMS。检查 proof/v35 下的 Python 源文件后运行以下命令。脚本会加载用例、基线和候选代码，用欧几里得算法另算期望值。未打包私有会话、完整研究包或凭据。
+
+```sh
+sha256sum -c SHA256SUMS
+python3 proof/check.py
+```
+
+v35 是 0.9.118 已执行的 OpenEvolve 项目候选复跑，使用先前真实模型生成的代码。本次重算基线通过 212/357，优选通过 357/357，和原始记录一致。此数值仅描述该组整数最大公约数测试。另有 290 个回归测试通过，见 tests.txt、archive.log、replay.log。这些测试不代替端到端验收。宿主热更新、完整轨迹、宿主内可写导入及其余差距仍见 PARITY.md。
+
 # ScienceDiscovery 0.9.118 历史测试复算
 
 安装包 SHA-256 为 `37f8440f5ddb0583c17b4a79af9401b2c7060c2cedb4d49fa8503def45b394e6`。在 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版、Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14、bubblewrap 实测。未修改宿主。

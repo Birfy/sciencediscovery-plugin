@@ -12,6 +12,42 @@ def encode(data):
     return json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode()
 
 
+# Restrict exported extensions to passive formats the Desktop and plugin
+# readers both understand. Never use a workspace filename as a package path.
+FORMATS = {
+    "md": ("markdown", "text/markdown"), "py": ("other", "text/x-python"),
+    "json": ("json", "application/json"), "csv": ("dataset", "text/csv"),
+    "tsv": ("dataset", "text/tab-separated-values"), "txt": ("other", "text/plain"),
+    "pdb": ("structure", "chemical/x-pdb"), "cif": ("structure", "chemical/x-cif"),
+    "mmcif": ("structure", "chemical/x-mmcif"), "sdf": ("structure", "chemical/x-mdl-sdfile"),
+    "mol": ("structure", "chemical/x-mdl-molfile"), "xyz": ("structure", "chemical/x-xyz"),
+}
+
+
+def suffix(v):
+    ext = (v.get("file") or "").rpartition(".")[2].lower()
+    return ext if ext in FORMATS and not v.get("cut") else "md"
+
+
+def _attachment(row, sid, project, title, created, label):
+    """Expose an already-included object in the original Desktop catalog."""
+    path = row["path"]
+    key = sha256(path.encode()).hexdigest()[:20]
+    kind, media = FORMATS[path.rsplit(".", 1)[1]]
+    item = dict(id="file-" + key, projectId=project, sessionId=sid,
+                createdInSessionId=sid, createdInSessionTitle=title,
+                createdAt=created, updatedAt=created, origin="server_generated", kind=kind,
+                logicalName=path, name=path, title=label, currentVersion=1)
+    item["versions"] = [dict(
+        id="snapshot-" + key, artifactId=item["id"], version=1,
+        sessionId=sid, projectId=project, createdAt=created, sourcePath=path,
+        mediaType=media, objectPath=row["objectPath"],
+        content=dict(hash=row["checksum"], size=row["size"]),
+        inputArtifactVersionIds=[], executionRunIds=[],
+    )]
+    return item
+
+
 def _artifacts(versions, rows, sid, project, title):
     """Preserve SD version numbers, including gaps and repeated content."""
     groups, known = {}, {}
@@ -22,12 +58,14 @@ def _artifacts(versions, rows, sid, project, title):
         job = v.get("judgment") or {}
         # Identical filenames from unrelated experiments are not revisions.
         key = (v["branch"], v["stage"], v.get("file"), job.get("scorecard"))
+        ext = suffix(v)
+        kind, media = FORMATS[ext]
         if key not in groups:
-            name = f"research/result-{number:04d}.md"
+            name = f"research/result-{number:04d}.{ext}"
             groups[key] = dict(
                 id=f"result-{number}", projectId=project, sessionId=sid,
                 createdInSessionId=sid, createdInSessionTitle=title,
-                createdAt=v["time"], origin="server_generated", kind="markdown",
+                createdAt=v["time"], origin="server_generated", kind=kind,
                 logicalName=name, name=name, title=v.get("file") or f"研究成果 v{number}",
                 versions=[],
             )
@@ -41,12 +79,19 @@ def _artifacts(versions, rows, sid, project, title):
         version = dict(
             id=f"version-{number}", artifactId=item["id"], version=number,
             sessionId=sid, projectId=project, createdAt=v["time"],
-            sourcePath=row["path"], mediaType="text/markdown",
+            sourcePath=row["path"], mediaType=media,
             objectPath=row["objectPath"],
             content=dict(hash=row["checksum"], size=row["size"]),
             inputArtifactVersionIds=list(dict.fromkeys(inputs)), executionRunIds=[],
         )
-        if item["versions"]:
+        parent = job.get("baselineSource")
+        if parent:
+            # A non-winning candidate is not the published artifact of its run.
+            # Only claim ancestry when the published bytes are an exact match.
+            ancestor = known.get((parent.get("version"), parent.get("sha")))
+            if ancestor and any(x["id"] == ancestor for x in item["versions"]):
+                version["baseVersionId"] = ancestor
+        elif item["versions"] and not job:
             version["baseVersionId"] = item["versions"][-1]["id"]
         item["versions"].append(version)
         known[number, v["sha"]] = version["id"]
@@ -298,7 +343,7 @@ def archive(state, token, *, reproduce=None):
     add("tree.json", encode(dict(active=state["active"], branches=state["branches"])))
     history = []
     for v in state.get("versions", []):
-        name = f"version-{v['id']:04d}.md"
+        name = f"version-{v['id']:04d}.{suffix(v)}"
         add(name, v["text"])
         history.append(dict({k: x for k, x in v.items() if k != "text"}, document=name))
     artifacts = _artifacts(state.get("versions", []), workspace[1:], sid, project, title)
@@ -342,6 +387,20 @@ def archive(state, token, *, reproduce=None):
                    if "replay.json" in sources else "本次保留了基线，没有不同的优选代码。")
                 + "不含其他候选及模型生成过程。"
             )
+    # Importing workspace rows alone does not make them visible in the
+    # Desktop artifact panel. Keep bytes in the original content store.
+    created = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    for row in workspace:
+        path = row["path"]
+        if path.startswith("research/experiment/"):
+            label = f"复算 v{metadata['version']} · {path.rsplit('/', 1)[1]}"
+        elif path == "research/tree.json" and any(b.get("research") for b in state["branches"]):
+            label = "研究树记录 · tree.json"
+        elif path == "research/history.json" and any(v.get("judgment") for v in history):
+            label = "实验溯源 · history.json"
+        else:
+            continue
+        artifacts.append(_attachment(row, sid, project, title, created, label))
     session = dict(
         session=dict(id=sid, title=title, projectId=project),
         workspace=workspace,
@@ -364,7 +423,7 @@ def archive(state, token, *, reproduce=None):
                         "会话原文、运行环境或完整执行轨迹。截断的版本只包含保存的片段。")
     files["README.md"] = (
         "# ScienceDiscovery · WorkSwarm\n\nresearch/tree.json 保存研究树、证据与演化记录。"
-        "history.json 保存版本来源与完整正文摘要。version-*.md 是留存正文。\n\n"
+        "history.json 保存版本来源与完整正文摘要。version-* 按原文件类型保存正文。\n\n"
         "如有文献，research/references/ 按版本分开保存 CSL JSON。retrieved 是检索命中，"
         "selected 是手动收录。作者可能不全，引用前请核对原文。\n\n"
         + omissions[0] + instructions
@@ -383,12 +442,12 @@ def archive(state, token, *, reproduce=None):
         format="sciencediscovery-research-package",
         schemaVersion=1,
         packageKind="evidence",
-        createdAt=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        createdAt=created,
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.118",
+            version="0.9.120",
             plugin="science.discovery.native",
-            pluginVersion="0.9.118",
+            pluginVersion="0.9.120",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

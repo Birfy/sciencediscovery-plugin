@@ -62,6 +62,47 @@ class PackageTests(unittest.TestCase):
         self.assertNotEqual(a["title"], b["title"])
         self.assertNotIn("baseVersionId", b["versions"][0])
 
+    def test_native_preview_paths_and_media(self):
+        for name, kind, mime in (("x.py", "other", "text/x-python"),
+                                 ("x.PDB", "structure", "chemical/x-pdb"),
+                                 ("a.csv", "dataset", "text/csv"),
+                                 ("x.json", "json", "application/json")):
+            lab.save(self.state, name, "data", source=name)
+            items, files = unpack(self.state)
+            item = items[-1]
+            row = item["versions"][0]
+            self.assertEqual((item["kind"], row["mediaType"]), (kind, mime))
+            self.assertEqual(row["sourcePath"], f"research/version-{len(items):04d}." + name.split(".")[-1].lower())
+            self.assertEqual(files[row["sourcePath"]], b"data")
+        lab.save(self.state, "evil", "plain", source="../../not-a-path.html")
+        item = unpack(self.state)[0][-1]
+        self.assertEqual(item["versions"][0]["sourcePath"], "research/version-0005.md")
+
+    def test_catalog_attachments_match_verified_bytes(self):
+        v = self.record()
+        s = recovery.clean(self.state)
+        ordinary, _ = unpack(s)
+        self.assertFalse(any("experiment/" in a["name"] for a in ordinary))
+        artifacts, files = unpack(s, evidence.reproduction(s, v))
+        refs = {a["name"]: a["versions"][0] for a in artifacts if "experiment/" in a["name"]}
+        self.assertEqual(set(refs), {k for k in files if "experiment/" in k})
+        self.assertEqual(len(refs), 4)
+        for key,row in refs.items():
+            self.assertEqual(row["sourcePath"], key)
+            self.assertEqual(row["objectPath"], lab.digest(files[key].decode()))
+            self.assertEqual(row["content"]["size"],len(files[key]))
+
+    def test_fork_lineage_uses_actual_seed(self):
+        for i in range(3):
+            lab.save(self.state, str(i), str(i), source="x.py")
+            self.state["versions"][-1]["judgment"] = {"scorecard": "same"}
+        for n,code in [(1,"other"),(2,"0")]:
+            self.state["versions"][n]["judgment"]["baselineSource"] = {"version":1,"sha":lab.digest(code)}
+        items, _ = unpack(self.state)
+        a,b,c = items[0]["versions"]
+        self.assertNotIn("baseVersionId", b)
+        self.assertEqual(c["baseVersionId"],a["id"])
+
     def test_artifact_numbers_and_lineage(self):
         s = self.state
         for turn, name in enumerate(["first.md", "other.md", "first.md"], 1):
