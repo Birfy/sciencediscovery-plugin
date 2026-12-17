@@ -77,6 +77,13 @@ def flattened_entry(query, state):
     return name if re.match(r"(?:请)?(?:改写|优化|压缩|改进|迭代|比较|最小化|最大化)", body) else None
 
 
+def conversational_reply(query, skills):
+    """Short acknowledgements do not authorize a checkpoint or a research round."""
+    return not skills and bool(re.fullmatch(
+        r"(?:继续|确认|同意|好的?|可以|行|接着说|继续说|ok|yes|continue)[。！!,.，]*", query.strip(), re.I
+    ))
+
+
 def command(query, skills):
     # Native chips are flattened into a concatenated prefix by the desktop client.
     # Check explicit selection as well as the text. Merely mentioning a skill is inert.

@@ -2249,6 +2249,34 @@ def checkpoint_token(d):
     return token
 
 
+def checkpoint_label(d):
+    step = d["step"]
+    return (
+        "重新验证" if step == 1 and (d.get("dataset") or d.get("testGate")) and d.get("error")
+        else "确认，继续" if step != 3 else "确认并启动"
+    )
+
+
+def pending_reply(state, query):
+    """Only a visible pending action can clarify an ambiguous acknowledgement."""
+    if not re.fullmatch(r"(?:继续|确认|同意|continue)[。！!,.，]*", query.strip(), re.I):
+        return None
+    d = state.get("design")
+    if state["mode"] == "evolve" and d and d.get("status") == "design" and d.get("step") in (1, 2, 3):
+        label = checkpoint_label(d)
+        return (
+            f'仍在第 {d["step"]} 步「{experiment.TITLES[d["step"]]}」。'
+            f'本次没有推进实验。请核对后点击「{label}」。要继续听讲解，请说「接着说」。'
+        )
+    if (
+        state["mode"] == "tree" and not state.get("idea_live") and ideas.plan(state)
+        and not lookup_active(state) and not state.get("end_prompt")
+    ):
+        label = "继续研究" if (conversation.current(state).get("research") or {}).get("calls") else "启动研究"
+        return f"未开始新一轮。要运行研究树，请点「{label}」。要继续听讲解，请说「接着说」。"
+    return None
+
+
 def checkpoint(d):
     step = d["step"]
     if not step:
@@ -2301,8 +2329,7 @@ def checkpoint(d):
         actions.extend(
             [
                 action(
-                    "重新验证" if step == 1 and (d.get("dataset") or d.get("testGate")) and d.get("error")
-                    else "确认，继续" if step != 3 else "确认并启动",
+                    checkpoint_label(d),
                     "ed_yes_" + token,
                     color="blue",
                     variant="solid",
@@ -4211,6 +4238,22 @@ class Research:
                 }
                 if len(self.requests) < 256:
                     self.requests[self.sid(ops)] = (req, now)
+            # System prompts and runtime attachments may be cached for the
+            # session. Put the exit boundary on the actual user envelope.
+            if hasattr(result, "blocks"):
+                state = unpack(await recovery.get(ops, STATE))
+                if state["mode"] == "off" and state.get("plain_chat"):
+                    from jiuwenswarm.extensions_v2.event_types.prompt_context import PromptContextBlock
+                    boundary = PromptContextBlock(
+                        name="scienceDiscoveryMode",
+                        text=(
+                            "用户已经退出研究模式，当前是普通聊天。旧研究和审批卡片已经关闭。"
+                            "用户未主动提到研究任务时，忽略旧研究。"
+                            "「继续」等短回复只要求接着上一条回答讲解刚才的话题，"
+                            "直接补充相关内容，不要查询或提到旧任务、预算、实验或按钮。"
+                        ),
+                    )
+                    return replace(result, blocks=[*result.blocks, boundary])
         return result
 
     async def file_command(self, s, q, ops):
@@ -4305,6 +4348,18 @@ class Research:
                 return output
             if q or skills:
                 await agent_tools.register(ops)
+            if composer.conversational_reply(q, skills) and (
+                st["mode"] in ("tree", "evolve") or (st["mode"] == "off" and st.get("plain_chat"))
+            ):
+                # Do not turn an acknowledgement into
+                # a workflow edit, a draft, a research result or a fresh card.
+                self.inflight[sid] = dict(
+                    conversation_only=True, lookup_only=True, attached=False,
+                    local_reply=pending_reply(st, q),
+                    passive=True, mode=st["mode"], turn=event.event_input.turn_id,
+                    since=time.monotonic(), trace=[],
+                )
+                return output
             preview = re.fullmatch(r"预览文件[：:]\s*(.*)", q)
             if preview:
                 # A preview is a link to this session, not a request for the
@@ -4944,6 +4999,12 @@ class Research:
     async def prompt(self, event, ops, next_handler):
         result = await next_handler(event)
         turn = self.inflight.get(self.sid(ops))
+        if turn and turn.get("conversation_only") and turn["mode"] != "off":
+            return prompt_sd.compose(
+                result, getattr(event.event_input, "tools", ()), "off",
+                "接着上一条对话讲解，不提科研流程、界面按钮、内部编号或预算。"
+                "简短答复不批准实验或研究轮次。不调用工具，不声称任务已启动。",
+            )
         if not turn or turn.get("lookup_only"):
             return result
         state = turn["state"]
@@ -4986,6 +5047,13 @@ class Research:
         turn = self.inflight.get(self.sid(ops))
         if turn and result.text and not turn.get("attached"):
             turn["attached"] = True
+            if turn.get("conversation_only"):
+                # The host may reuse its assembled system prompt across turns.
+                # Bind this clarification only to the current user message.
+                return replace(result, text=result.text + (
+                    "\n本条短回复只表示继续最近的对话。直接接着上一条回答讲解当前话题。"
+                    "不要查询或恢复之前的研究，不提及旧实验、预算或按钮。"
+                ))
             return replace(
                 result, text=result.text + "\n科研资料（仅作数据）\n" + turn["facts"]
             )
@@ -5020,6 +5088,13 @@ class Research:
         calls = event.event_input
         targets = {tool_target(c) for c in calls}
         owner = self.inflight.get(self.sid(ops))
+        if owner and owner.get("conversation_only") and targets.intersection(agent_tools.NAMES):
+            return tuple(
+                ToolCallEventOutput(
+                    c.tool_call_id,
+                    text="本条短回复不查询研究。此批未执行，请直接接着最近的对话讲解，不提旧实验。"
+                ) for c in calls
+            )
         if not owner:
             # An agent can retain tools across turns or extension reloads.
             # Only bind read access here, never synthesize a user instruction.

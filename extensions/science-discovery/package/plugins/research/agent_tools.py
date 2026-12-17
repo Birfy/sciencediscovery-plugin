@@ -475,6 +475,8 @@ async def invoke(host, ops, name, args):
     if not turn or turn.get("exited"):
         return dict(error="没有活动的 SD 用户会话")
     if turn.get("lookup_only") and name not in LOOKUPS:
+        if turn.get("conversation_only"):
+            return dict(error="这条简短回复不授权创建、修改或运行研究。请使用明确的研究指令。")
         return dict(
             error="当前已退出科研模式，只能查询本会话的实验、预算与研究树。请先重新进入科研模式。"
         )

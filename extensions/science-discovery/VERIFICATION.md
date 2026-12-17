@@ -1,3 +1,25 @@
+# ScienceDiscovery 0.9.141 主对话与实验确认
+
+安装包 SHA-256 为 `2a40b5d7ccd8270a40ce3dfc8de638b239e30e12410d42ef910e2ce1c3f233a4`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 入口
+
+[原版 Desktop](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/views/Composer.tsx#L628-L664) 在输入框设置里提供「程序演进实验」和「研究思路树」。原版没有常驻的「阶段」和「接续」。插件沿用 129 版的入口，在输入框中通过 /evolve-design 和 /idea-tree-team 选技能，或者在「科研笔记」选任务。保存的研究和更多任务在笔记中。下面的防误触规则为插件实现，未对原版做同句行为认定。
+
+## 复现与修正
+
+1. 136 在日晷展板改写任务中输入「继续」，第 1 步变成第 2 步，见 before.png 和 beforeContinue.png。137 和 138 保护了步骤，但真实模型在第 2 步就提示点「确认并启动」。见 preContinued.png 和 intercontinued.png。139 由本地直接按当前卡片提示。此后仍发现退出模式、询问日晷原理再发「继续」时，模型把话题带回旧实验，见 staleAnswer.png。140 拦下简短回复触发的科研工具后，仍出现同样的跑题，见 staleAnswer140.png。
+2. 在「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖安装 141。核对 240 个文件，两份子插件清单由宿主添加启用标志。退出过的会话升级后保持普通聊天。在「科研笔记 → 程序演进实验」找回原草稿，待确认事项回到第 1 步，未沿用升级前的授权。见 install.png、afterUpgrade.png、restored.png。
+3. 同一草稿，点「确认，继续」进入第 2 步。发「继续」只收到第 2 步提示。再次点击进入第 3 步，发「确认」只提示核对后点击「确认并启动」。见 checkpoint.png、continued.png、budget.png、confirmed.png。两次本地提示没有发起模型请求。核对设计、研究分支和成果历史摘要，无任务、无新增评分、无版本写入。没有点击最终启动。
+4. 点 × 后，主对话询问日晷的原理，再发「继续」。141 在用户明确退出后通过宿主 prompt.context 标记当前为普通聊天，模型继续讲解日晷，未提到审批，实验状态保持 off。见 exit.png、plainNode.png、ordinary.png。验收只核对话题和实验隔离，未校审模型的日晷表述。
+5. 另建会话登记刻度板的研究树，发「继续」保持待启动。见 registered.png、treeContinue.png。发「接着说」，deepseek-flash 回答刻度间隔测量方法，点 × 后回到普通聊天。见 treeTalk.png、treeExit.png。模型给的数字是举例，没有执行测量。141 的 6 个 HTTP 200 包含这三次对话的 3 个流式请求和 3 个非流式请求。
+
+## 证据与边界
+
+在验收压缩包解压目录执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。状态摘录由已安装插件的会话记录生成，核对设计、分支、成果三个字段的 SHA-256。preDialogs 为 137 至 139 的排查记录。dialogs 前 4 个请求来自 140，其后为 141。日志只保存测试请求摘要、时间、返回状态和流事件，包含辅助请求，HTTP 次数不能视为实验轮次。guard 仅表示请求文本含对应词句，可能来自历史。client_gone 和 client_end 表示客户端连接状态。没有把提示、测试样例或模型讲解当成实验成绩。
+
+322 项回归测试、安装包检查和两种算法的回放检查通过。当前版进程自检 PUCT、OpenEvolve 与研究树就绪。热更新后宿主直连仍返回 136，见 versions.txt。141 未重新执行完整搜索、跨版本冷启动、macOS 或原版同题对照。普通聊天仍可能受模型与会话历史影响，单例不保证其他模型行为。
+
 # ScienceDiscovery 0.9.136 实验历史、回放、图谱与重启
 
 安装包 SHA-256 为 `c2be47a7acc8cc45579af353151e6873d3f560d1e4afdaf27a5a62d6a5fdf070`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

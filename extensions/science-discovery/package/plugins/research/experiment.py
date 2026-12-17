@@ -588,7 +588,7 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
         return False
     else:
         confirm = re.fullmatch(
-            r"(?:确认(?:检查点\s*([123])(?:/4)?)?(?:[，, ]*继续)?|继续|开始搜索|启动实验|同意|确认并启动|确认运行)[。！!]?",
+            r"(?:确认检查点\s*([123])(?:/4)?(?:[，, ]*继续)?|确认[，, ]*继续|开始搜索|启动实验|确认并启动|确认运行)[。！!]?",
             q,
         )
         if not confirm and not design_edit(q, d["kind"]):
@@ -597,6 +597,8 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
         if confirm:
             if confirm[1] and int(confirm[1]) != d["step"]:
                 d["error"] = "该检查点已过期，请查看当前步骤。"
+            elif d["step"] == 3 and not confirm[1] and q.startswith("确认") and "继续" in q:
+                d["error"] = "预算尚未批准。请核对后点击「确认并启动」。"
             elif defer_dataset and d["step"] == 1 and (d.get("dataset") or d.get("testGate")):
                 d["validateDataset"] = True
             else:
