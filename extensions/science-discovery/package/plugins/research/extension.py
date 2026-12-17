@@ -174,6 +174,31 @@ def clip(value):
     return value
 
 
+def graph_setting(ops):
+    # Same personal profile across sessions. Keep this outside saved studies
+    # so restoring a checkpoint never changes the current user's preference.
+    meta = ops.session_context.metadata
+    identity = [meta.get("user_id", ""), meta.get("team_name") or ""]
+    key = "study_graph_" + lab.digest(json.dumps(identity))[:40]
+    return StateRef(PKG, key, scope="application")
+
+
+def graph_card(state):
+    off = state.get("_graph_off")
+    controls = [action("启用图谱", "graph_enable")] if off else [
+        action("检查图谱", "graph_probe"),
+        action("查看图谱", "memory", type="link", openPanel="reader"),
+        action("关闭图谱", "graph_disable", type="text"),
+    ]
+    return card(
+        section("科研记忆图谱", tag("已关闭" if off else "已启用", "default" if off else "success")),
+        muted("已暂停此账号的会话和项目图谱。笔记和成果仍保留。" if off else
+              "关联课题、证据、实验与成果。普通聊天不会自动加入图谱。"),
+        *([state["_graph_result"]] if not off and state.get("_graph_result") else []),
+        row(*controls, wrap=True),
+    )
+
+
 def notebook_start():
     return column(
         section("开始研究", action("已保存的研究", "carry_list", type="text", icon="clock")),
@@ -734,6 +759,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 mcp.append(text("请检查工具全名，不能使用通配符。", type="danger"))
         return panel(
             section("工具与资源", action("保存与恢复研究", "carry_list", icon="clock")),
+            graph_card(state),
             card(
                 text("后端自检", strong=True),
                 muted(source),
@@ -2870,6 +2896,7 @@ def permitted(call, state, extra=frozenset()):
 class Research:
     def __init__(self):
         self.drawings = {}
+        self.graph_checks = {}
         self.inflight = {}
         self.jobs = set()
         self.calculations = set()
@@ -2941,6 +2968,45 @@ class Research:
             await ops.ui.render(UiRenderInput(target))
         return await next_handler(event)
 
+    async def graph_control(self, ops, key):
+        from . import memory
+
+        ref = graph_setting(ops)
+        pref = await recovery.get(ops, ref)
+        off = pref.exists and pref.value.get("disabled")
+        sid = self.sid(ops)
+        if key == "graph_probe":
+            if off:
+                return
+            data = memory.snapshot(unpack(await recovery.get(ops, STATE)))
+            try:
+                async with asyncio.timeout(20):
+                    graph = await runtime_client.one("memory_graph", data)
+                nodes, edges = graph["nodes"], graph["edges"]
+                if not isinstance(nodes, list) or not nodes or not isinstance(edges, list):
+                    raise ValueError("invalid graph")
+                msg = f"本会话 · {len(nodes)} 个节点 · {len(edges)} 条关系"
+                if not edges:
+                    msg += "。添加证据或生成成果后会显示关联。"
+                ok = True
+            except Exception:
+                msg = "图谱检查失败。请在 MCP 管理中检查 sdresearch 连接后重试。"
+                ok = False
+            # Keep only the verdict, bound to this snapshot, never the payload.
+            if len(self.graph_checks) >= 64:
+                self.graph_checks.pop(next(iter(self.graph_checks)))
+            self.graph_checks[sid] = (
+                pref.version, lab.digest(json.dumps(data, sort_keys=True)),
+                text(time.strftime("%H:%M:%S · ") + msg, type="success" if ok else "danger", size="small"),
+            )
+        else:
+            result = await recovery.put(ops, ref, {"disabled": key == "graph_disable"},
+                                        expected_version=pref.version)
+            if not getattr(result, "is_set", True):
+                raise RuntimeError("图谱设置已变化，请刷新后重试。")
+            self.graph_checks.pop(sid, None)
+        await self.render_targets(ops, [(PANEL, "notebook")])
+
     async def render(self, event, ops, next_handler):
         req = event.event_input
         if req.target.slot_id not in SLOTS:
@@ -2969,6 +3035,15 @@ class Research:
                     replace(req, root=reply_view(state, req.target.instance_key, entries)),
                 )
             )
+        if (req.target.slot_id == PANEL and req.target.instance_key != "reader"
+                and state.get("page") == "tools"):
+            from . import memory
+            pref = await recovery.get(ops, graph_setting(ops))
+            state["_graph_off"] = pref.exists and pref.value.get("disabled")
+            check = self.graph_checks.get(self.sid(ops))
+            if (check and check[0] == pref.version and
+                    check[1] == lab.digest(json.dumps(memory.snapshot(state), sort_keys=True))):
+                state["_graph_result"] = check[2]
         url = files = preview = fresh = None
         if req.target.instance_key == "reader":
             key = (ops.session_context.metadata.get("user_id", ""), req.target.key)
@@ -3029,6 +3104,18 @@ class Research:
             elif ref in ("@memory", "@project"):
                 from . import memory
 
+                pref = await recovery.get(ops, graph_setting(ops))
+                if pref.exists and pref.value.get("disabled"):
+                    body = Node("Panel", {"title": "研究记忆图谱", "icon": "file-text"}, (
+                        column(text("图谱已关闭", strong=True),
+                               muted("在科研笔记的「工具与资源」中重新启用。已有记录不会被删除。"),
+                               padding="md"),
+                    ))
+                    result = await next_handler(Event(event.event_type, replace(req, root=body)))
+                    if old and result.status == "delivered" and self.drawings.get(key) is old:
+                        self.drawings.pop(key)
+                        await ops.ui.release_resources(old[2])
+                    return result
                 try:
                     graph = await runtime_client.one(
                         "memory_graph",
@@ -3619,6 +3706,11 @@ class Research:
             running or sid in self.jobs or event.event_input.target.slot_id != PANEL
             or event.event_input.target.instance_key not in ("", "notebook")
         ):
+            return receipt
+        if key in ("graph_probe", "graph_enable", "graph_disable"):
+            target = event.event_input.target
+            if target.slot_id == PANEL and target.instance_key == "notebook":
+                await self.graph_control(ops, key)
             return receipt
         if key in ("import_sd", "sd_refresh"):
             if key == "import_sd":

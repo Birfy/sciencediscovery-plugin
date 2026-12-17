@@ -58,3 +58,25 @@ class NativeEntry(unittest.TestCase):
                          "idea-tree-team")
         self.state["design"] = {"status": "design", "step": 2}
         self.assertIsNone(composer.flattened_entry("evolve-design改写摘要", self.state))
+
+    def test_graph_setting_is_account_scoped_and_not_in_saved_studies(self):
+        from package.plugins.research import continuity
+        ctx = SimpleNamespace(metadata={"user_id": "a"}, session_id="one")
+        ops = SimpleNamespace(session_context=ctx)
+        pref = ui.graph_setting(ops)
+        self.assertEqual(pref.scope, "application")
+        ctx.session_id = "two"
+        self.assertEqual(pref.key, ui.graph_setting(ops).key)
+        ctx.metadata["user_id"] = "b"
+        self.assertNotEqual(pref.key, ui.graph_setting(ops).key)
+        self.assertNotIn("_graph_off", continuity.KEEP)
+
+    def test_graph_setting_hides_check_when_off(self):
+        self.state.update(page="tools", _graph_result=ui.text("probe verdict"))
+        for disabled in (True, False):
+            self.state["_graph_off"] = disabled
+            panel = ui.view(ui.PANEL, self.state)
+            self.assertTrue(validate_root(panel).ok)
+            self.assertEqual("probe verdict" in str(panel), not disabled)
+            self.assertEqual("graph_enable" in str(panel), disabled)
+            self.assertEqual("graph_probe" in str(panel), not disabled)

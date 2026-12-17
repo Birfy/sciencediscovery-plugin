@@ -1,3 +1,32 @@
+# ScienceDiscovery 0.9.130 原版入口和科学记忆检查
+
+安装包 SHA-256 为 `27129ec2fd36542927724c96795a1ba0c3ec86240d419ad0848a151d283dcb1d`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 原版 Desktop 实测
+
+使用 [ScienceDiscovery 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407) 的 Desktop 源码，在 Chromium 中运行桌面视图，连接本地 API、演进与记忆服务。使用隔离的测试数据。
+
+| 操作 | 观察到的行为 | 截图 |
+|---|---|---|
+| 打开输入框的会话设置 | 两项研究入口和专家。没有「阶段」或「接续」按钮 | originalSettings.png |
+| 选研究思路树 | 可以设模板、强度、方向、深度和节点数。空白会话尚不能单独保存参数 | originalIdea.png |
+| 选程序演进实验 | 可选 PUCT 和 OpenEvolve，有检查点确认及「填入输入框」 | originalEvolve.png |
+| 首页选文献调研，再点研究现状综述 | 出现四个选题，点选后将问题填入输入框，未发送 | originalQuick.png、originalPrompt.png |
+| 设置中关闭科学记忆，再打开并重新检查 | 关闭时不显示检查状态，开启后显示运行正常 | originalOff.png、originalOn.png |
+
+## 插件桌面验收
+
+1. 从「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖安装。对照 ZIP 的 239 个文件，两个成员清单由宿主写入启用标记。见 install.png 和 installed.txt。
+2. 进入之前的日影研究，在科研笔记的「工具与资源」点击「检查图谱」。通过 sdresearch 调用 memory_graph，检查结果为 6 个节点、5 条关系，点「查看图谱」看见研究问题、证据、实验设计和报告。见 checked.png 和 beforeOff.png。
+3. 保留阅读器标签，回到工具与资源关闭图谱，原图从阅读器消失，重新点击图谱仍提示已关闭。切换到日晷展板会话仍为关闭，返回后重新启用、检查和查看，数量和内容恢复。见 disabled.png、paused.png、other.png、enabled.png 和 restored.png。
+4. 再次关闭后完整重启 Electron。通过「详情面板 → ＋ → 科研笔记」重新打开工具与资源，开关仍为关闭。启用、检查并查看，恢复到同一分支，6 个节点和 5 条边与原数据相同。见 beforeRestart.png、afterRestart.png、probeCold.png 和 coldView.png。
+5. 热升级后宿主登记 130，直连仍返回 125。插件在确认宿主服务已启用后使用当前版本的 stdio 进程。重启后直连的 PUCT、OpenEvolve 和研究树均为 130 并报告就绪。见 versions.txt、proof/reopened.json 和 proof/after-restart.txt。单独核对数据时直接调用了 MCP，界面开关不控制工具权限。
+6. 解压验收包，运行 `sha256sum -c SHA256SUMS` 以及 `python3 proof/check.py`。对比 129、热升级、冷启动后的图谱，复算 v1 报告正文 SHA-256。305 项回归测试和控件结构校验通过。
+
+## 仍有差距
+
+开关控制本机账号下的会话和项目图谱视图，不会删除记录、关闭 WorkSwarm 记忆或关闭 MCP 服务。图谱来自科研记录，普通聊天不自动抽取。没有验证多端同步、多个账号并发操作、服务主动断开和完整引用追踪。宿主没有同款输入框设置菜单扩展位置，原版快捷选题自动填入输入框尚未对齐。本轮没有请求新模型回复或启动搜索，图中实验设计仍待确认。Linux 开发环境的结果不代表 macOS 发行版。
+
 # ScienceDiscovery 0.9.129 原生输入和图谱更新
 
 安装包 SHA-256 为 `b90860a4fe9d01102abfce8880056fb684840f4dc8fcbbae2af308303243631c`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
