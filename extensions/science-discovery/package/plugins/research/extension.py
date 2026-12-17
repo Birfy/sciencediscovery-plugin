@@ -287,6 +287,10 @@ def composer_controls(state):
                 ),
                 gap="sm",
             )
+        # A restored run has no message anchor. Keep terminal details in
+        # its board rather than projecting them below every new message.
+        if d["status"] in ("done", "failed", "cancelled"):
+            return line
         if not d.get("request") or d.get("migrated") or d.get("draft") and d["status"] == "design":
             if d.get("draft") and d["status"] == "design":
                 token = d["id"] + "_" + str(d["step"])
@@ -300,7 +304,7 @@ def composer_controls(state):
                     row(action("确认并启动" if d["step"] == 3 else "确认，继续",
                                "ed_yes_" + token, color="blue", variant="solid"),
                         action("取消", "ed_stop_" + token, type="text"),
-                        muted("主对话可调整算法和扩展次数"), wrap=True),
+                        muted("本轮请求精简代码" if d.get("concise_retry") else "主对话可调整算法和扩展次数"), wrap=True),
                     gap="sm",
                 )
             return column(line, checkpoint(d), gap="sm")
@@ -1207,6 +1211,13 @@ def view(slot, state, image_url=None, files=None, preview=None):
                           + f" · 最多扩展 {d['rounds']} 次"),
                     gap="sm",
                 )))
+            if status == "failed" and mode == "evolve" and d["ix"] == ix:
+                short = d["kind"] == "program" and "输出上限" in (d.get("error") or "")
+                blocks.append(row(
+                    action("重新验证", f"ed_retry_{d['id']}_{d['step']}", type="primary"),
+                    muted(("重试时请求精简代码。" if short else "") + "从第 1 步重新核对，确认前不会启动搜索。"),
+                    wrap=True,
+                ))
             if d["kind"] == "codec" and d.get("probe"):
                 blocks.append(muted("样本 · " + (d.get("input") or "旧实验未绑定文件")))
             if job:
@@ -1835,17 +1846,6 @@ def checkpoint(d):
             )
     elif d["status"] == "running":
         actions.append(action("停止实验", "ed_stop_" + token))
-    elif d["status"] == "failed":
-        actions.append(action("重新验证", "ed_retry_" + token, type="primary"))
-    elif d["status"] == "done":
-        actions.append(
-            action(
-                "成果 v" + str(d["version"]),
-                "ed_trace",
-                openPanel="notebook",
-                icon="file-text",
-            )
-        )
     actions.append(action("进展看板", "ed_board", type="link", openPanel="notebook"))
     blocks.append(row(*actions, wrap=True, gap="sm"))
     return Node("Card", {"size": "small"}, (column(*blocks, gap="sm"),))
@@ -1961,11 +1961,11 @@ def reply_main(state, request_id):
         and d.get("request") == request_id
         and state["mode"] == "evolve"
     ):
-        if d.get("draft") and d["status"] == "design":
+        if d["status"] in ("done", "failed", "cancelled") or (
+            d.get("draft") and d["status"] == "design"
+        ):
             return row()
         return checkpoint(d)
-    if state["mode"] != "off" and request_id in state.get("checkpoints", {}):
-        return muted(state["checkpoints"][request_id])
     # Keep plain chat untouched, and never attach one turn's actions to another.
     if state.get("last_reply") != request_id or state["mode"] == "off":
         return row()
@@ -2481,7 +2481,6 @@ class Research:
                         *state.get("chat_history", {}),
                         state.get("design", {}).get("request"),
                     )
-                    or req.instance_key in state.get("checkpoints", {})
                     or artifacts.for_reply(state, req.instance_key)
                     or req.instance_key in state.get("outputs", {})
                 ):
@@ -3246,11 +3245,10 @@ class Research:
                 if key.startswith("ed_retry_"):
                     if d["status"] != "failed" or d["ix"] != state["active"]:
                         return receipt
-                    previous = d
+                    # The previous anchor can belong to a plain chat on older builds.
+                    # Retrying from the board starts a fresh, unapproved design.
                     await experiment.message(state, "重试", [], ops)
                     d = state["design"]
-                    if previous.get("request"):
-                        d["request"] = previous["request"]
                 elif key.startswith("ed_stop_"):
                     if d["status"] not in ("design", "running"):
                         return receipt
@@ -3668,7 +3666,7 @@ class Research:
                             break
                 d.pop("launch", None)
                 control = composer.Notice(
-                    "这是 evolve-design 的主会话。根据 experiment 字段和当前提问简短说明本步，不要代用户确认。会话下方自动显示检查点卡片。不要再次输出表单或检查点代码块，不编造指标或提示去右边设计。"
+                    "根据 experiment 和当前提问简短说明本步，不代用户确认。设计步骤在主对话中确认，结果、失败原因和重新验证入口在 Evolve 看板。不要重复表单、编造指标或提示去右边设计。"
                 )
             elif special:
                 control = special
@@ -3728,6 +3726,16 @@ class Research:
                     st["branches"][0]["name"] = question.splitlines()[0][:60]
                     st["branches"][0]["objective"] = question[:2000]
                     control = "已记录主问题。"
+            if st["mode"] == "evolve" and not ed and not control and not job_kind:
+                # Reading status or chatting must not move the experiment to
+                # a new request, re-launch it or save this answer as a candidate.
+                self.inflight[sid] = dict(
+                    base_only=True, passive=True, attached=True, user_query=q,
+                    request_id=req if time.monotonic() - when < 180 else None,
+                    state=st, mode="evolve", turn=event.event_input.turn_id,
+                    since=time.monotonic(), trace=[],
+                )
+                return output
             if control or st.pop("picker", None) or (q and st["mode"] != "off"):
                 st.pop("picker", None)
                 st.pop("pending", None)
@@ -3926,15 +3934,13 @@ class Research:
                 and state.get("design", {}).get("id") == data["design"]
             ):
                 d = state["design"]
-                if d.get("request"):
-                    records = state.setdefault("checkpoints", {})
-                    records[d["request"]] = d.get("summary", "Evolve · 已记录")
-                    state["checkpoints"] = dict(list(records.items())[-24:])
+                previous_request = d.get("request")
+                state.pop("checkpoints", None)
                 d.pop("migrated", None)
                 # Locally completed turns may have no native message anchor.
                 # Keep their controls in the composer across refresh and retry.
                 d["request"] = None if data.get("local_reply") else data["request_id"]
-                d["summary"] = f"Evolve · {d['step']}/4　" + experiment.describe(d)
+                d.pop("summary", None)
                 if (
                     d["kind"] == "text"
                     and d["status"] == "design"
@@ -3945,6 +3951,8 @@ class Research:
                     if 0 < len(draft) <= 1800:
                         d["seed"] = draft
                 await recovery.put(ops, STATE, state, expected_version=snap.version)
+                if previous_request and previous_request != d["request"]:
+                    await self.repaint(ops, dict(request=previous_request))
                 await self.repaint(ops, d)
                 await self.launch(ops, d)
                 return result
@@ -4088,6 +4096,11 @@ class Research:
         mode = state["mode"]
         tools = getattr(event.event_input, "tools", ())
         if turn.get("base_only"):
+            if mode == "evolve":
+                return prompt_sd.compose(
+                    result, tools, "off",
+                    "只回答本轮问题。不要主动提及旧实验或重试。询问实验状态时调用 get_evolve_run，以工具实际返回为准。",
+                )
             return prompt_sd.compose(result, tools, "off", "", state)
         if mode == "off":
             return prompt_sd.compose(

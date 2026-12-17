@@ -273,12 +273,34 @@ async def forward(d, ops):
         d.update(status="running", progress=[], launch=True)
 
 
+def design_edit(q, kind):
+    """Only a complete edit, never a question mentioning a parameter."""
+    if q in ("调整", "需要调整"):
+        return True
+    if re.fullmatch(r"(?:改用|使用)?\s*(?:openevolve|puct)", q, re.I):
+        return True
+    budget = r"(?:改为|改成|调整为|扩展|预算|最多|运行|跑)?\s*\d{1,3}\s*(?:次(?:扩展)?|轮|个候选)"
+    if kind == "program":
+        return bool(re.fullmatch(budget, q))
+    if q.startswith(("任务：", "目标：", "新实验：", "基线：", "标准：", "量表：", "样本：", "样本:")):
+        return True
+    if q in ("自动继续", "自动运行"):
+        return True
+    option = r"(?:不要用?|不用|禁用|禁止|别用|改用|使用)?(?:本地搜索|离线搜索|模型搜索|模型)"
+    setting = rf"(?:{budget}|{option}|(?:改用|使用)?\s*(?:openevolve|puct))"
+    return bool(re.fullmatch(rf"{setting}(?:[，,、 ]+{setting})*[。！!]?", q, re.I))
+
+
 async def message(s, q, skills, ops):
     if not q and not skills:
         return False
     cmd = command(q, skills)
     d = s.get("design")
     active = s["mode"] == "evolve"
+    short_retry = bool(
+        d and d.get("status") == "failed" and "输出上限" in (d.get("error") or "")
+        and q in ("重新运行", "重新开始", "重试", "重试实验")
+    )
     auto = re.fullmatch(r"自动设计实验[：:]\s*(.+)|自动验证节点\s*#?(\d{1,4})(?:[：:]\s*(.*))?", q, re.S)
     if auto and not (d and d.get("status") == "running"):
         from . import design
@@ -295,7 +317,7 @@ async def message(s, q, skills, ops):
             and q in ("重新运行", "重新开始", "重试", "重试实验")):
         old = d
         d = create(s, old["objective"], dict(algorithm=old["algorithm"]))
-        d["status"] = "design"
+        d.update(status="design", concise_retry=short_retry)
         for key in ("objective", "kind", "input", "link", "rounds", "draft", "author",
                     "metric", "bounds", "direction", "files", "hashes", "ix"):
             d[key] = old[key]
@@ -307,7 +329,9 @@ async def message(s, q, skills, ops):
     bare = cmd[0] if cmd else q
     spec = (
         re.fullmatch(r"(?:实验清单\s*[：:]\s*)?(.+\.json)", bare)
-        if (cmd or active or q.startswith("实验清单"))
+        if (cmd or q.startswith("实验清单") or
+            (active and (not d or d.get("status") in ("design", "unsupported"))
+             and re.fullmatch(r"[^\s]+\.json", bare)))
         and not re.search(r"(?:^|\s)样本[：:]", bare)
         else None
     )
@@ -357,7 +381,8 @@ async def message(s, q, skills, ops):
                 name,
                 cmd[1] if cmd else dict(algorithm=(d or {}).get("algorithm", "puct")),
             )
-            d.update(meta, kind="program", auto=False, status="design", link=link)
+            d.update(meta, kind="program", auto=False, status="design", link=link,
+                     concise_retry=short_retry)
         except programs.ExperimentError as e:
             d = create(s, name)
             d.update(status="unsupported", error=str(e))
@@ -377,13 +402,16 @@ async def message(s, q, skills, ops):
             "停止运行",
         ):
             d["status"] = "cancelled"
-        return True
+            return True
+        return False
     if cmd or not d or not d["step"] or d.get("new"):
+        if not cmd and kind(q) == "unknown":
+            return False
         body, flags = cmd or (q, {})
         if not cmd and d and d.get("auto"):
             flags["auto"] = True
         d = create(s, body, flags)
-    elif q in ("取消", "取消实验", "停止", "结束实验"):
+    elif d["status"] in ("design", "unsupported") and q in ("取消", "取消实验", "停止", "结束实验"):
         d.update(status="cancelled")
     elif d["status"] in ("done", "cancelled", "failed"):
         if q in ("重新运行", "重新开始", "重试", "重试实验"):
@@ -410,17 +438,22 @@ async def message(s, q, skills, ops):
             d.update(status="design", step=1)
         elif q.startswith("新实验："):
             d = create(s, q[4:])
+        else:
+            return False
         return True
     elif d["status"] == "unsupported":
-        if re.search("压缩|文本|摘要|提示词", q):
+        if q.startswith(("任务：", "目标：", "新实验：")) or re.match(r"^(?:优化|改进|改写|压缩)", q):
             create(s, q)
-        return True
+            return True
+        return False
     else:
-        d.pop("error", None)
         confirm = re.fullmatch(
             r"(?:确认(?:检查点\s*([123])(?:/4)?)?(?:[，, ]*继续)?|继续|开始搜索|启动实验|同意|确认并启动|确认运行)[。！!]?",
             q,
         )
+        if not confirm and not design_edit(q, d["kind"]):
+            return False
+        d.pop("error", None)
         if confirm:
             if confirm[1] and int(confirm[1]) != d["step"]:
                 d["error"] = "该检查点已过期，请查看当前步骤。"
@@ -434,7 +467,7 @@ async def message(s, q, skills, ops):
             budget = re.fullmatch(r"(?:改为|改成|调整为)?([1-9]|1[0-2])次扩展", q.replace(" ", ""))
             if budget and not d.get("local"):
                 d["rounds"] = int(budget[1])
-            elif re.fullmatch(r"(改用|使用)?(openevolve|puct)", q, re.I):
+            elif re.fullmatch(r"(改用|使用)?\s*(openevolve|puct)", q, re.I):
                 d["algorithm"] = "puct" if "puct" in q.lower() else "openevolve"
             else:
                 d["error"] = "自定义实验需要逐步确认。修改文件后请重新发送实验清单。"

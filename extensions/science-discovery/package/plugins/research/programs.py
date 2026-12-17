@@ -340,10 +340,13 @@ def run(d, data, generate, publish, cancel):
             count += 1
             if choices:
                 return "```python\n" + choices[count - 1] + "\n```"
-            reply = generate(
-                prompt,
-                "SD_PROGRAM 每次只选一种改进方案，按任务和接口直接输出一个简洁的 Python 代码块。不得改变评估器、访问外部资源或读写文件。",
-            )
+            instruction = "SD_PROGRAM 每次只选一种改进方案，按任务和接口直接输出一个简洁的 Python 代码块。不得改变评估器、访问外部资源或读写文件。"
+            if d.get("concise_retry"):
+                instruction += (
+                    "上次输出被截断。本轮仅对父候选作一个小改动，保留全部必要接口。"
+                    "不展开推导或穷举，只返回完整可运行代码，不附解释。"
+                )
+            reply = generate(prompt, instruction)
             if len(reply.encode()) > 12000:
                 raise ExperimentError("候选过长。")
             return reply
