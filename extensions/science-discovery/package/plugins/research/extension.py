@@ -1234,7 +1234,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 short = d["kind"] == "program" and "输出上限" in (d.get("error") or "")
                 blocks.append(row(
                     action("重新验证", f"ed_retry_{d['id']}_{d['step']}", type="primary"),
-                    muted(("重试时请求精简代码。" if short else "") + "从第 1 步重新核对，确认前不会启动搜索。"),
+                    muted(("重试时请求精简代码。" if short else "") + "确认前不会启动搜索。"),
                     wrap=True,
                 ))
             if d["kind"] == "codec" and d.get("probe"):
@@ -2827,13 +2827,12 @@ class Research:
                         cancel.set()
                         return
                     if error:
+                        live.pop("pendingModel", None)
                         live.update(status="failed", error=error)
                     elif job:
                         experiment.save(state, live, job)
                     elif n:
-                        live["progress"].append(
-                            {k: v for k, v in n.items() if k != "text"}
-                        )
+                        experiment.record_progress(live, n)
                     try:
                         await recovery.put(ops, STATE, state, expected_version=snap.version)
                     except Exception as problem:

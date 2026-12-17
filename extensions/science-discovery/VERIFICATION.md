@@ -1,3 +1,26 @@
+# ScienceDiscovery 0.9.70 模型反馈、失败恢复和本地执行验收
+
+环境为 Debian 13 x86_64、WorkSwarm 0.2.11.beta1 Electron 个人模式。宿主未改动，原版对照仍锁定 44ce40808d3b6f1c2fe0cfec55db646154b2e407。本轮未重跑原版全量测试。安装包 SHA-256 为 `d37f6a14b13079a7e736a152ca96e117ba24bed66a10eaf17396ab053a097b69`。
+
+### 真实模型试验未完成
+
+在桌面主对话发送「Evolve：--algorithm puct work/quad68/design.json」，在审阅清单、评估器试跑和预算后确认。所有程序题均以等距采样数据估算积分。模型请求经本机测试中继转发，记录消息摘要、前序代码摘要、可比对的分数、返回状态和用量。未保留密钥、推理文本或完整对话。中继不生成候选或分数。
+
+| 桌面版本与操作 | 实际结果 | 验收包证据 |
+|---|---|---|
+| 0.9.67 直连账户测试，改回指定网关后重新验证 | 直连返回 402，网关请求 2 达到输出上限。再次点击「重新验证」并逐步确认后，请求 3、4 各有完整候选并实际评估，下一次消息包含前序候选和评分。请求 5 截断，未写入成功版本 | rejected.jsonl、partial.json、legacy_end.png |
+| 0.9.68 上传安装。在 A 会话以 OpenEvolve 提交 weights.json，在 B 会话以 PUCT 提交同一份清单 | 两条任务实际重叠。请求 6 和 8 生成不同代码，分别完成一次评估。请求 7 和 9 各带本任务的上轮代码和分数，随后截断。两条任务的成果数保持 8 和 2。覆盖到 0.9.70 后仍能看到失败原因与已评估数量 | timeline.jsonl、second.png、puct_wait.png、open-partial.json、puct-partial.json、puct70_restored.png |
+| A 会话另外提交仅调整一个端点权重的 endpoint.json，预算两次 | 0.9.68 和未发布的诊断版本 0.9.69 分别发送请求 10、11。两份消息的摘要相同，均返回 length，总用量均为 17,020 token。独立的本地请求格式检查显示切换参数能改变发出的字段，未能消除截断。交付版本保留宿主参数 | endpoint_end.png、open69_end.png、before_wire.txt、after_wire.txt |
+| 从「我的扩展 → 创建 → 上传文件创建」安装 0.9.70，重开 A、B 看板 | 231 个文件核对通过。A 会话原有八条实验及成果内容摘要保持一致。A 显示 0/2，B 显示 1/3，均显示未生成成果。A 点击「重新验证」回到第一步，取消后未启动任务 | upload.png、installed.txt、before70.txt、after70.txt、open70_restored.png、retry70.png、puct70_restored.png |
+
+在验收包根目录执行 `python3 check_feedback.py`。脚本核对 proof/calls.jsonl 中后续请求包含的候选源码哈希和前次评分。只验证反馈传递，无法证明模型如何利用反馈。失败实验未归档可复算的候选源码。网关 10 次请求中 4 次返回完整代码，6 次截断。0.9.70 的模型等待提示沿用 0.9.68 的实测路径，0.9.70 未重新进行真实模型生成。断点续跑和多轮生成至完成仍有差距。
+
+### 0.9.70 本地执行通过
+
+另在 A 会话用 0.9.67 验收中的 integral.json 分别重新启动 OpenEvolve、PUCT。每次四个项目候选、零次模型请求。宿主旧连接报告 0.9.66，实际执行回执均为 0.9.70。成果 v9 和 v10 各有基线及四个候选。两者选择中点法，独立测试 MAE 由 0.02949563493 降至 0.00070851672。进入验收包 local 目录，检查 Python 代码后运行 `python3 recompute.py`，可复核两个实验的全部验证分数和已记录测试值。仅覆盖既定积分任务的有限样本。
+
+另有 178 项单元测试、归档与回放回归检查通过。它们不计入真实模型验收。完整对照见 PARITY.md。
+
 # ScienceDiscovery 0.9.67 四次扩展、停止、重提与图表验收
 
 环境为 Debian 13 x86_64、WorkSwarm 0.2.11.beta1 Electron 开发版，个人模式，未改动宿主。原版基准为 44ce40808d3b6f1c2fe0cfec55db646154b2e407，本轮使用原版 Desktop 的图表组件，未在原版重复运行相同实验。安装包 SHA-256 为 `bf70de01a86d142c2705cc579afdc50b54e3afe8d12e50ff7fed75fe4e5694be`。

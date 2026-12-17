@@ -340,7 +340,11 @@ def run(d, data, generate, publish, cancel):
             count += 1
             if choices:
                 return "```python\n" + choices[count - 1] + "\n```"
-            instruction = "SD_PROGRAM 每次只选一种改进方案，按任务和接口直接输出一个简洁的 Python 代码块。不得改变评估器、访问外部资源或读写文件。"
+            instruction = (
+                "SD_PROGRAM 每次只尝试一种改进，优先保留父候选中有效的部分。"
+                "直接返回完整、简洁的 Python 代码块，保留接口，不附推导或方案比较。"
+                "不得改变评估器、访问外部资源或读写文件。"
+            )
             if d.get("concise_retry"):
                 instruction += (
                     "上次输出被截断。本轮仅对父候选作一个小改动，保留全部必要接口。"

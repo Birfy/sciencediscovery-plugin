@@ -142,6 +142,8 @@ def model_failure(exc):
             code = getattr(getattr(exc, "response", None), "status_code", None)
         if code in (401, 403):
             return "模型鉴权失败，请核对 WorkSwarm 中的密钥和模型访问权限。"
+        if code == 402:
+            return "模型服务返回 HTTP 402，请核对账户余额或计费权限，也可切换模型后重新验证。"
         if code == 429:
             return "模型服务返回 429，请检查限流或额度，稍后再试。"
         if isinstance(code, int) and 400 <= code <= 599:
@@ -226,6 +228,11 @@ async def run_job(kind, payload, model, emit, stop):
                     raise programs.ExperimentError(f"本轮已达 {cap} 次模型请求上限，未提交额外请求。")
                 replies = {}
                 if asks and not stop.is_set():
+                    track = kind == "evolve_run" and payload["plan"]["kind"] == "program"
+                    if track:
+                        await emit(dict(requestPhase="model", requestNumber=calls))
+                        if stop.is_set():
+                            continue
                     tasks = [asyncio.create_task(answer(k, v)) for k, v in asks.items()]
                     try:
                         while not stop.is_set() and not all(t.done() for t in tasks):
@@ -234,6 +241,8 @@ async def run_job(kind, payload, model, emit, stop):
                             )
                         if not stop.is_set():
                             replies = dict(await asyncio.gather(*tasks))
+                            if track and not stop.is_set():
+                                await emit(dict(requestPhase="returned", requestNumber=calls))
                     finally:
                         for task in tasks:
                             if not task.done():

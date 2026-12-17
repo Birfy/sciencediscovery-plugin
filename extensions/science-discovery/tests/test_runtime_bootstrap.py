@@ -224,6 +224,50 @@ class WorkerDiagnostics(unittest.IsolatedAsyncioTestCase):
             make.assert_not_called()
             self.assertIsNone(run.await_args.args[2])
 
+    async def test_program_waiting_never_creates_a_score(self):
+        import threading
+        from package.plugins.research import runtime_client as rt
+
+        @asynccontextmanager
+        async def channel(*args):
+            yield object()
+
+        events = []
+        async def emit(record):
+            events.append(record)
+
+        responses = [
+            dict(status="running", progress=[dict(index=0)], requests={"a": ["private"]}),
+            dict(status="done", progress=[dict(index=1, score=0.5)], result={"ok": True}),
+        ]
+        with patch.object(rt, "transport", channel), patch.object(
+            rt, "submit", AsyncMock(return_value=dict(job="one"))
+        ), patch.object(rt, "call", AsyncMock(side_effect=responses)), patch.object(
+            rt, "model_answer", AsyncMock(return_value=dict(content="private"))
+        ):
+            await rt.run_job("evolve_run", dict(plan=dict(kind="program", rounds=1)),
+                             object(), emit, threading.Event())
+        self.assertEqual(len(events), 4)
+        self.assertNotIn("private", str(events))
+        d = dict(status="running", step=4, algorithm="puct", progress=[], kind="program",
+                 rounds=1, objective="integrate", id="test")
+        for record in events[:2]:
+            experiment.record_progress(d, record)
+        self.assertIn("等待模型", experiment.describe(d))
+        self.assertEqual(experiment.summary(d)["evaluated"], 0)
+        self.assertEqual(experiment.summary(d)["pendingModel"]["number"], 1)
+        experiment.record_progress(d, events[2])
+        self.assertIn("等待评估", experiment.describe(d))
+        self.assertEqual(experiment.summary(d)["evaluated"], 0)
+        for status in ("cancelled", "failed"):
+            self.assertNotIn("pendingModel", experiment.summary(dict(d, status=status)))
+        experiment.record_progress(d, events[3])
+        self.assertNotIn("pendingModel", experiment.summary(d))
+        self.assertEqual(experiment.summary(d)["evaluated"], 1)
+        failed = dict(d, status="failed", error="模型达到输出上限。")
+        self.assertIn("已评估 1 / 1 个新候选，未生成成果", experiment.describe(failed))
+        self.assertIn("第一步", experiment.describe(failed))
+
     async def test_timeout_identifies_model_not_gateway(self):
         from package.plugins.research import runtime_client as rt
 
@@ -238,6 +282,9 @@ class WorkerDiagnostics(unittest.IsolatedAsyncioTestCase):
 
         err = RuntimeError("private message")
         err.__cause__ = RuntimeError("private url")
+        err.__cause__.status_code = 402
+        self.assertIn("计费", rt.model_failure(err))
+        self.assertNotIn("private", rt.model_failure(err))
         err.__cause__.status_code = 429
         self.assertIn("429", rt.model_failure(err))
         self.assertNotIn("private", rt.model_failure(err))

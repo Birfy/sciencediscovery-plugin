@@ -97,6 +97,8 @@ def summary(d):
         draftHash=d["hashes"][0] if d.get("draft") else None,
         local=d.get("local", False),
     )
+    if d["status"] == "running" and d.get("pendingModel"):
+        result["pendingModel"] = d["pendingModel"]
     if d.get("kind") == "program" and d["status"] == "done" and job.get("test"):
         result["holdout"] = dict(
             metric=job["metric"],
@@ -272,6 +274,7 @@ async def forward(d, ops):
     d["history"].append(describe(d))
     d["step"] += 1
     if d["step"] == 4:
+        d.pop("pendingModel", None)
         d.update(status="running", progress=[], launch=True)
 
 
@@ -523,6 +526,18 @@ async def message(s, q, skills, ops):
     return True
 
 
+def record_progress(d, record):
+    # A model response can be truncated, invalid or rejected by the evaluator.
+    # Never count the request as an evaluated node or persist its prompt.
+    if record.get("requestPhase") in ("model", "returned"):
+        d["pendingModel"] = {
+            "phase": record["requestPhase"], "number": record["requestNumber"]
+        }
+    else:
+        d.pop("pendingModel", None)
+        d["progress"].append({k: v for k, v in record.items() if k != "text"})
+
+
 def describe(d):
     k = d["kind"]
     if not d["step"]:
@@ -535,7 +550,11 @@ def describe(d):
     if d["status"] == "cancelled":
         return "已取消本次实验。"
     if d["status"] == "failed":
-        return d.get("error", "实验中断，发送「重试」重新设计。")
+        reason = d.get("error") or "实验中断，发送「重试」重新设计。"
+        if k == "program" and d["step"] == 4:
+            count = max(0, len(d.get("progress", [])) - 1)
+            return f"{reason} 已评估 {count} / {d['rounds']} 个新候选，未生成成果。重新验证会从第一步开始。"
+        return reason
     if d["status"] == "done":
         return d["result"]
     if k == "program" and d["step"] < 4:
@@ -571,7 +590,14 @@ def describe(d):
             + (" 无效或重复参数将停止实验。" if k == "codec" and not d["local"] else "")
             + " 确认后立即启动。"
         )
-    return f"{algorithm(d)} 已启动，已评估 {max(0, len(d['progress']) - 1)} / {d['rounds']} 个新候选。"
+    progress = f"已评估 {max(0, len(d['progress']) - 1)} / {d['rounds']} 个新候选。"
+    pending = d.get("pendingModel")
+    if pending and d["status"] == "running":
+        number = pending["number"]
+        if pending["phase"] == "model":
+            return f"等待模型返回第 {number} 次请求的代码（单次上限 120 秒）。{progress}"
+        return f"已收到第 {number} 次模型回复，等待评估。{progress}"
+    return f"{algorithm(d)} 已启动，{progress}"
 
 
 def algorithm(d):
