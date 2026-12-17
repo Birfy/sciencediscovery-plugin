@@ -138,13 +138,18 @@ def _fork(state, old, version, node, evaluator, *, selected):
         baseline=node["text"], evaluator=evaluator, metric=old["metric"],
         direction=old["direction"], bounds=list(old["bounds"]),
     ))
-    parent = dict(version=version["id"], candidate=node["index"], sha=node["sha"],
-                  evaluator=lab.digest(evaluator))
-    parent["selected"] = selected
+    parent = dict(candidate=node["index"], sha=node["sha"],
+                  evaluator=lab.digest(evaluator), selected=selected)
+    if version is None:
+        parent.update(interrupted=old["id"], score=node["score"])
+        source = "中止实验"
+    else:
+        parent["version"] = version["id"]
+        source = f"v{version['id']}"
     label = "优选" if selected else ("基线" if node["index"] == 0 else "候选")
     d = experiment.create(state, "", dict(algorithm=old["algorithm"]))
     d.update(kind="program", step=1, input="会话实验草案", link=old.get("link"),
-             objective=old["objective"], author=f"沿用 v{version['id']} {label} #{node['index']}",
+             objective=old["objective"], author=f"沿用 {source} {label} #{node['index']}",
              baselineSource=parent, draft=draft, metric=draft["metric"], bounds=draft["bounds"],
              direction=draft["direction"], files=["baseline.py", "evaluate.py"],
              hashes=[digest(draft), parent["sha"], parent["evaluator"]])
@@ -216,3 +221,32 @@ async def from_history(ops, state, run_id, index):
     meta.update(algorithm="puct" if job["method"] == "puct" else "openevolve",
                 objective=job["objective"], link=anchor)
     return _fork(state, meta, version, candidate, evaluator, selected=index == job["winner"])
+
+def interrupted(state):
+    """Only evaluated candidates of the last unfinished run on this branch."""
+    d = state.get("design") or {}
+    if (state.get("mode") != "evolve" or d.get("kind") != "program" or d.get("step") != 4
+            or d.get("status") not in {"cancelled", "failed"} or d.get("ix") != state.get("active")
+            or not d.get("id") or not d.get("probe") or d.get("job")):
+        return []
+    sources = d.get("checkpointSources", {})
+    return [n for n in d.get("progress", []) if type(n.get("index")) is int and n["index"] > 0
+            and type(n.get("score")) in (float, int) and math.isfinite(n["score"])
+            and str(n["index"]) in sources]
+
+
+async def from_interrupted(ops, state, run_id, index):
+    old = state.get("design") or {}
+    node = next((n for n in interrupted(state) if n["index"] == index), None)
+    if not node or type(index) is not int or old["id"] != run_id:
+        raise programs.ExperimentError("原实验或分支已变化，请重新选择。")
+    code = old["checkpointSources"][str(index)]
+    if not isinstance(code, str) or lab.digest(code) != node.get("sha"):
+        raise programs.ExperimentError("无法核实中止实验的候选代码，请重新提交实验清单。")
+    anchor = old.get("link")
+    if anchor:
+        current = link(state, anchor["number"])
+        if any(current[k] != anchor[k] for k in ("tree", "node")):
+            raise programs.ExperimentError("原研究节点已变化，请重新选择节点。")
+    _, evaluator, *_ = await programs.frozen(ops, old)
+    return _fork(state, old, None, dict(node, text=code), evaluator, selected=False)

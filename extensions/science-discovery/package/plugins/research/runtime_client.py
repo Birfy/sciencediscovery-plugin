@@ -14,7 +14,7 @@ async def call(rpc, tool, **args):
         raise programs.ExperimentError(
             "科研 MCP 调用失败 · " + tool + "。请检查扩展版本、连接和运行依赖。"
         )
-    if data.get("error"):
+    if data.get("error") and not (tool == "task_step" and data.get("status") == "failed"):
         raise programs.ExperimentError(data["error"])
     return data
 
@@ -258,6 +258,9 @@ async def run_job(kind, payload, model, emit, stop):
                 )
                 for record in out.get("progress", []):
                     await emit(record)
+                if out["status"] == "failed":
+                    finished = True
+                    raise programs.ExperimentError(out.get("error") or "科研任务未完成。")
                 if out["status"] == "done":
                     finished = True
                     if track:

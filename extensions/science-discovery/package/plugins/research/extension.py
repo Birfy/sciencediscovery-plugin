@@ -276,9 +276,12 @@ def composer_controls(state):
     if mode == "evolve":
         d = state.get("design")
         sources = design.history(state)
-        if sources:
+        partial = design.interrupted(state)
+        if sources or partial:
             origin = next(((v, j) for v, j in sources if j["id"] == d.get("source_job")), None)
             choices = [("winner", "沿用优选")] if design.reusable(state) else []
+            for n in partial:
+                choices.append((f"partial-{n['index']}", f"本次 · 候选 #{n['index']} · {n['score']:.6g}"))
             for v, j in sources:
                 method = "PUCT" if j["method"] == "puct" else "OpenEvolve"
                 choices.append((j["id"], f"v{v['id']} · {method} · {j['metric']}"))
@@ -311,8 +314,8 @@ def composer_controls(state):
                 simple("自动" if d and d.get("auto") else "逐步确认", "ed_pace")
             )
         elif d["status"] != "running":
-            if sources or design.reusable(state):
-                if not sources:
+            if sources or partial or design.reusable(state):
+                if not sources and not partial:
                     picks.append(simple("沿用优选", "ed_fork_" + d["id"]))
                 picks.append(simple("", "ed_new", icon="plus", **{"aria-label": "新实验"}))
             else:
@@ -1335,7 +1338,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
             if d.get("baselineSource"):
                 src = d["baselineSource"]
                 kind = "优选" if src.get("selected", True) else ("基线" if src["candidate"] == 0 else "候选")
-                blocks.append(muted(f"基线来自 v{src['version']} · {kind} #{src['candidate']} · {src['sha'][:10]}"))
+                origin = "中止实验" if src.get("interrupted") else f"v{src['version']}"
+                blocks.append(muted(f"基线来自 {origin} · {kind} #{src['candidate']} · {src['sha'][:10]}"))
             if summary:
                 title, smaller, values, change, verdict, tone = summary
                 winner = job["winner"]
@@ -1366,6 +1370,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
                           + f" · 最多扩展 {d['rounds']} 次"),
                     gap="sm",
                 )))
+            partial = design.interrupted(state)
+            if partial:
+                blocks.append(muted(f"保留了 {len(partial)} 个已计分候选。可在主对话点「选基线」重新验证，未生成成果。"))
             if status == "failed" and mode == "evolve" and d["ix"] == ix:
                 short = d["kind"] == "program" and "输出上限" in (d.get("error") or "")
                 blocks.append(row(
@@ -3665,6 +3672,9 @@ class Research:
                         if not design.reusable(state):
                             return receipt
                         d = await design.from_winner(ops, state)
+                    elif (key.startswith("ed_origin_") and isinstance(choice, str)
+                          and re.fullmatch(r"partial-[0-9]{1,2}", choice)):
+                        d = await design.from_interrupted(ops, state, old["id"], int(choice[8:]))
                     elif key.startswith("ed_origin_") and isinstance(choice, str) and choice in sources:
                         old["source_job"] = choice
                         old.pop("fork_error", None)

@@ -139,3 +139,47 @@ class ContinueWinner(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(design.frozen(fork), [obj["baseline"], obj["evaluator"]])
         self.assertEqual(fork["step"], 1)
         self.assertFalse(fork["auto"] or fork.get("extended") or fork["local"])
+
+    async def test_interrupted_program_sources_stay_out_of_status_and_require_approval(self):
+        for status in ("cancelled", "failed"):
+            s = deepcopy(self.state)
+            d = s["design"]
+            d.pop("job")
+            d.pop("version")
+            d.update(status="running", probe=dict(value=1))
+            source = "def f(): return 42"
+            experiment.record_progress(d, dict(index=0, score=0))
+            experiment.record_progress(d, dict(index=2, programSource=source, score=0.75,
+                                               sha=lab.digest(source)))
+            self.assertFalse(design.interrupted(s))
+            d["status"] = status
+            self.assertNotIn(source, str(d["progress"]))
+            self.assertNotIn(source, str(experiment.summary(d)))
+            self.assertIn("本次 · 候选 #2", str(ui.composer_controls(s)))
+            self.assertNotIn(source, str(ui.composer_controls(s)))
+            previous = deepcopy(s)
+            for run_id, index in ((d["id"], 0), (d["id"], 1), ("stale", 2), (d["id"], True)):
+                with self.assertRaises(programs.ExperimentError):
+                    await design.from_interrupted(None, s, run_id, index)
+            d["checkpointSources"]["2"] += " "
+            with self.assertRaises(programs.ExperimentError):
+                await design.from_interrupted(None, s, d["id"], 2)
+            d["checkpointSources"]["2"] = source
+            self.assertEqual(previous, s)
+            fork = await design.from_interrupted(None, s, d["id"], 2)
+            self.assertEqual(fork["draft"]["baseline"], source)
+            self.assertEqual(fork["baselineSource"]["interrupted"], d["id"])
+            self.assertNotIn("version", fork["baselineSource"])
+            self.assertEqual((fork["step"], fork["rounds"], fork["auto"]), (1, 1, False))
+            self.assertEqual(s["experiments"], previous["experiments"])
+            self.assertEqual(s["versions"], previous["versions"])
+
+    async def test_no_fork_from_legacy_or_unverified_progress(self):
+        s = self.state
+        d = s["design"]
+        d.pop("job")
+        d.update(status="cancelled", probe=dict(value=1))
+        experiment.record_progress(d, dict(index=2, score=0.3, sha="123"))
+        experiment.record_progress(d, dict(index=3, score=0.5, sha="456", programSource="invalid"))
+        self.assertFalse(design.interrupted(s))
+        self.assertNotIn("checkpointSources", d)

@@ -75,7 +75,10 @@ class Run:
                     return dict(record=state, calls=calls)
 
                 async def emit(n):
-                    self.progress.append({k: v for k, v in n.items() if k != "text"})
+                    item = {k: v for k, v in n.items() if k != "text"}
+                    if plan["kind"] == "program" and n.get("index") and n.get("text"):
+                        item["programSource"] = n["text"]
+                    self.progress.append(item)
                     self.pulse.set()
 
                 plan = data["plan"]
@@ -196,12 +199,12 @@ async def task_step(
         try:
             return dict(status="done", result=run.task.result(), progress=progress)
         except ModuleNotFoundError as exc:
-            return dict(status="failed", error=engines.diagnosis(exc))
+            return dict(status="failed", progress=progress, error=engines.diagnosis(exc))
         except programs.ExperimentError as exc:
-            return dict(status="failed", error=str(exc))
+            return dict(status="failed", progress=progress, error=str(exc))
         except (Exception, asyncio.CancelledError) as exc:
             return dict(
-                status="failed",
+                status="failed", progress=progress,
                 error="任务已停止"
                 if run.stop.is_set()
                 else "SD 执行失败 · " + type(exc).__name__,

@@ -1,3 +1,21 @@
+# ScienceDiscovery 0.9.104 中止程序实验后沿用候选
+
+安装包 SHA-256 为 `0b2b6ff673c6cb168958b63e28c61f680979f19d418695a61d25bd6ad9f06e7e`。测试环境为 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。没有改动宿主。对照原版 [停止原因及是否允许留出测试](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/cancellation.py#L18) 和 [候选源码保存](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/candidates.py#L64)。本轮测用户主动停止，未测预算耗尽后的收尾。
+
+| 桌面操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 在「我的扩展」上传 ZIP，回到节点 6 的会话 | 核验 235 项。升级前 11 个版本和 10 个实验。宿主 MCP 仍报 0.9.103，插件按 0.9.104 处理 | install104.png、installed.txt、versions.txt、prior.png |
+| 选择新实验，发送「验证节点 6：work/stop104/run.json」 | 清单、基线、评估器和四个项目候选在 proof 中。基线 β = 0.31，候选 #1 为 −0.07。评估器计算五点差分误差，第二项设置 3 秒等待便于操作，不改变评分公式 | start.png、probe.png、budget.png、proof/run.json、proof/measure.py |
+| 确认 PUCT，看到 1 / 4 后点「停止实验」 | 已取消，仅保留基线与 #1 的计分。没有独立测试结果、优选、成果版本或新增实验记录 | runningpuct.png、stoppuct.png、candidatespuct.png、proof/puct.json |
+| 临时给评估器加一行注释，点「选基线」下的「本次 · 候选 #1」 | 文件变化触发拦截，恢复原文件后重选回到第 1 步。核对并确认，新基线复评 MAE 为 0.045106880289，符合此前 #1 的归一化得分。未沿用授权 | changed.png、restoredpuct.png、validatedpuct.png、proof/changed.json、proof/puctFork.json |
+| 取消草案，在新实验下选 OpenEvolve，重新提交同一清单，在 1 / 4 时停止，完全退出后重启 | 重启前后保留的第一个候选、代码和评分一致。没有创建新版本。三项宿主引擎自检都返回 0.9.104，宿主资源清单一致 | budgetOpen.png、runningopenevolve.png、stopopenevolve.png、reopened.png、proof/openevolve.json、proof/afterboot.json、proof/boot.txt |
+| 从「选基线」选择本次 #1，重新核对并试跑 | 草案来源为中止的 OpenEvolve 实验，保留原始编号、源码和评估器摘要及研究节点。验证阶段实测 MAE 与 PUCT 相同。选择提高预算并确认一次扩展 | restoredopenevolve.png、validatedopenevolve.png、source.png、modelBudget.png、actual.png、proof/openevolveFork.json |
+| 主对话确认一次真实生成，打开看板和成果溯源 | deepseek-flash 通过流式接口返回 β = −0.11，服务报告 76,826 token。复评 MAE 从 0.045106880289 降至 0.045104158073，独立测试 MAE 从 0.045187018903 升至 0.045218593327。看板显示「退步 +0.07%」。v12 记录了中止实验的 ID、#1、原始代码摘要、评估器摘要及关联节点。原有 11 个版本不变 | done.png、trace.png、proof/v12.json、proof/requests.jsonl、proof/responses.jsonl |
+
+解压后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本提取候选中的常数，以三角恒等式独立复算实测的复评和留出误差，比较代码及评估器摘要，不执行候选。两次中止运行只核对已计分部分。模型请求经临时本地转发，记录请求摘要、是否含基线、模型与 HTTP 状态等元数据，未打包密钥或流式原文。249 项自动化测试和离线回放检查为补充。
+
+当前可沿用的是本分支当前中止程序实验中已经送达会话的计分候选。替换当前实验前需要先选择，旧版只存分数的中断记录无法补回源码。新草案需要重新验证并授权。原搜索队列、随机状态、未完成的请求和未送到宿主的候选均没有恢复。此次中止发生在项目候选搜索期间，模型在后续新实验中实际调用一次。模型生成过程中停止、运行时强制退出以及 macOS 生产版仍待回归。
+
 # ScienceDiscovery 0.9.103 退出 Evolve 与恢复确认
 
 安装包 SHA-256 为 `f46eeb6536ef32be3ed183f5d334a7c15ebf6e6cba6a1a216d29fbd36d0585d7`。使用 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。没有改动宿主。对照 [原版 Evolve 版本及评估说明](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/evolve.md#L29)。本次验证设计期退出、历史文件变动、覆盖升级和同版重启。运行中任务的断点恢复另行验收。

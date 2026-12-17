@@ -549,7 +549,14 @@ def record_progress(d, record):
         }
     else:
         d.pop("pendingModel", None)
-        d["progress"].append({k: v for k, v in record.items() if k != "text"})
+        # Keep validated source out of score rows and model-facing summaries.
+        src = record.get("programSource")
+        index = record.get("index")
+        if (d.get("kind") == "program" and type(index) is int and 0 < index <= 12
+                and isinstance(src, str) and 0 < len(src.encode()) <= 12000
+                and record.get("sha") == lab.digest(src) and record.get("score") is not None):
+            d.setdefault("checkpointSources", {})[str(index)] = src
+        d["progress"].append({k: v for k, v in record.items() if k not in ("text", "programSource")})
 
 
 def describe(d):
@@ -735,6 +742,7 @@ def save(s, d, job):
             {k: v for k, v in x.items() if k != "text"} for x in job["nodes"]
         ]
         v["judgment"]["sample"] = d.get("input") or "文本盲评"
+        d.pop("checkpointSources", None)
         d.update(result=result, status="done", version=v["id"], progress=[], job=job)
         s["experiments"] = (s.get("experiments", []) + [job])[-10:]
         if d.get("draft") and d.get("hashes"):
