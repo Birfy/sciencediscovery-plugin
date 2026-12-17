@@ -14,7 +14,7 @@ def unpack(state, reproduce=None):
     raw = evidence.archive(state, "session", reproduce=reproduce)
     with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
         records = json.load(archive.extractfile("records.json"))
-        files = {f["path"]: archive.extractfile(f["objectPath"]).read()
+        files = {f["path"]: archive.extractfile("objects/" + f["objectPath"]).read()
                  for f in records["sessions"][0]["workspace"]}
     return records["artifacts"], files
 
@@ -39,6 +39,28 @@ class PackageTests(unittest.TestCase):
                    files=dict(zip(["会话实验草案", "baseline.py", "evaluate.py"], self.hashes)))
         experiment.save(self.state, d, job)
         return self.state["versions"][-1]
+
+    def test_desktop_copy_uses_raw_digest_and_utf8_size(self):
+        lab.save(self.state, "one", "研究记录")
+        raw = evidence.archive(self.state, "copy")
+        with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+            records = json.load(archive.extractfile("records.json"))
+            for row in records["sessions"][0]["workspace"]:
+                self.assertEqual(row["objectPath"], row["checksum"])
+                content = archive.extractfile("objects/" + row["objectPath"]).read()
+                self.assertEqual(row["size"], len(content))
+                self.assertNotIn("sizeBytes", row)
+            self.assertEqual(records["artifacts"][0]["versions"][0]["content"],
+                             {"hash": lab.digest("研究记录"), "size": len("研究记录".encode())})
+
+    def test_same_name_in_separate_branches(self):
+        lab.save(self.state, "a", "first", source="candidate.py")
+        lab.fork(self.state, "another")
+        self.state["active"] = 1
+        lab.save(self.state, "b", "second", source="candidate.py")
+        a, b = unpack(self.state)[0]
+        self.assertNotEqual(a["title"], b["title"])
+        self.assertNotIn("baseVersionId", b["versions"][0])
 
     def test_artifact_numbers_and_lineage(self):
         s = self.state

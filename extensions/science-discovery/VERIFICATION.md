@@ -1,3 +1,19 @@
+# ScienceDiscovery 0.9.59 研究包接续验收
+
+环境为 Debian 13 x86_64，WorkSwarm 0.2.11.beta1 Electron 开发版，个人模式。原版 ScienceDiscovery 固定在 44ce40808d3b6f1c2fe0cfec55db646154b2e407，同机 Chromium 运行原版 Desktop 前端和实际 API，使用隔离的数据目录。宿主未改动。安装包 SHA-256 为 `1b25e5afa3dd0376198c6786ec769ecd33fe5f2df857f46d273e4a08020727b0`。
+
+| 入口与操作 | 实际结果 | 验收包中的证据 |
+|---|---|---|
+| 原版导入 0.9.58 的复算包并点「继续聊天」 | 可以只读，复制时报 workspace bytes 15 missing、15 unexpected。原版复制时以 path、objectPath、size 做完整性核对。0.9.59 工作区记录改用裸摘要和真实字节长度，清单仍用 objects/ 路径和 sizeBytes | before-copy.png、after-copy.png |
+| WorkSwarm 扩展页上传 0.9.59，在原会话点「看板 → 成果」 | 核验 231 个文件，只有两项清单由宿主增加 enable。9 个版本可见。分别下载普通研究包和 v9 复算包。用插件阅读器重新打开后可读 run.json | upload.png、installed.txt、results.png、normal.png、repro.png、reopen.png |
+| 原版「导入会话」分别选择两个新导出包，点击「继续聊天」 | 两次创建请求均返回 HTTP 202，并分别新建独立工作区。普通包 11 个、复算包 15 个文件在快照和副本中都与对应对象逐字节相同。两包各含 7 个研究树节点，节点 2 关联 v9 | normal-ro.png、normal-rw.png、readonly.png、writable.png、files.txt |
+| 原版复算副本上传 continuation-check.txt，再打开「产物」 | 只读目录仍有 15 个文件，副本增加到 16 个。原有 6 组产物、9 个版本的摘要匹配。3 组同名候选标注 v2、v6、v9，最后一组菜单内可见 v7、v8、v9 | upload-copy.png、artifacts.png、versions.png |
+| 从可写副本取出 experiment 文件，隔离复算 | 以已审查的等差数列实验测试分片 9、6 运行基线和候选，两次 valid 均为 true，MAE 4.5 和 0 与原记录一致 | independent.txt、verify_experiment.py、experiment/ |
+
+在 Linux 安装 bubblewrap 后，在验收包解压目录运行 `python3 verify_experiment.py experiment`。脚本仅允许这份经过审查的 v9 源码。164 项单元测试通过，另有打包引擎和回放测试。这些测试不代替桌面实测。
+
+本轮复算已有实验，未重新调用模型生成候选。已验证原版可写副本的创建及上传，未验证原版 Hyperbot 在副本中续聊。WorkSwarm 本地阅读器仅支持只读，完整消息、执行轨迹及权限不会随包导入。遇到旧包复制失败，请从原会话重新导出，保留原始包。
+
 # ScienceDiscovery 0.9.58 研究包与复算验收
 
 环境为 Debian 13 x86_64，WorkSwarm 0.2.11.beta1 Electron 43.7.6 开发版，个人模式。原版 ScienceDiscovery 基线为 44ce4080，使用同机 Chromium 运行原版 Desktop 前端和实际 API，导入到隔离的原版数据目录。未更改宿主。安装包 SHA-256 为 `6838cd8df36f591792c84482ffc4384f08f074154f64592b9c620daa4c9079c0`。

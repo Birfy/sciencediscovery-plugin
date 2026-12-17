@@ -1,4 +1,4 @@
-# ScienceDiscovery 0.9.58 · WorkSwarm 科研系统扩展
+# ScienceDiscovery 0.9.59 · WorkSwarm 科研系统扩展
 
 目标是 WorkSwarm v0.2.11.beta1 本机个人部署。扩展 ID 为 science.discovery.native，包含网关外观和科研两个成员。复用原生会话、模型、目录、技能、专家和 MCP。没有修改 WorkSwarm。安装前请信任来源，系统扩展能在宿主进程运行 Python。
 
@@ -7,6 +7,10 @@
 升级前请从「成果」导出研究包留档，直接安装新版后完全退出并重启 WorkSwarm。旧实验失败后在原会话中发送「重试」，或点击「重新验证」。插件会保留算法、预算、样本路径和基线，重新确认后再运行。
 
 本版直接导入随包分发的 AgentDescent。启动 Evolve 前先通过 sdresearch 检查引擎。若 WorkSwarm 仍在使用旧版 MCP 进程，插件会核实注册路径和启用状态，在发出任务前为本次实验启动相同脚本的独立 stdio 会话。已提交的任务不会自动重发。PUCT 和 OpenEvolve 的内置压缩测试均使用标准库，项目脚本仍要求隔离运行。
+
+## 研究包
+
+在「科研笔记 → 成果」下载研究包，原版 Desktop 可通过「导入会话」检查只读快照。从原版「继续聊天」创建副本后，工作区使用独立文件。早期版本导出的包若提示 workspace bytes 校验失败，请从 WorkSwarm 原会话重新导出。插件的本地阅读器只读打开文件。包内没有完整聊天记录、权限或原项目目录。
 
 ## 计算实验、画布与恢复
 
@@ -18,16 +22,16 @@
 
 ## 安装
 
-0.9.58 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
+0.9.59 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
 
 在扩展页上传整个 ZIP，或在 WorkSwarm 会话发送安装命令。按本机实际位置修改绝对路径。
 
 ```text
-/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.58.zip"
+/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.59.zip"
 /extension query science.discovery.native
 ```
 
-macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.58.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.58.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
+macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.59.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.59.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
 
 ## 后端环境与自检
 

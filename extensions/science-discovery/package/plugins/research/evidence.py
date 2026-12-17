@@ -42,14 +42,21 @@ def _artifacts(versions, rows, sid, project, title):
             sessionId=sid, projectId=project, createdAt=v["time"],
             sourcePath=row["path"], mediaType="text/markdown",
             objectPath=row["objectPath"],
-            content=dict(hash=row["checksum"], size=row["sizeBytes"]),
+            content=dict(hash=row["checksum"], size=row["size"]),
             inputArtifactVersionIds=list(dict.fromkeys(inputs)), executionRunIds=[],
         )
         if item["versions"]:
             version["baseVersionId"] = item["versions"][-1]["id"]
         item["versions"].append(version)
         known[number, v["sha"]] = version["id"]
-    return list(groups.values())
+    # Distinguish same-name results with different scorecards or branches
+    # without changing their artifact IDs, ancestry or version numbers.
+    items = list(groups.values())
+    titles = [item["title"] for item in items]
+    for item in items:
+        if titles.count(item["title"]) > 1:
+            item["title"] += f" · v{item['currentVersion']}"
+    return items
 
 
 def reproduction(state, v):
@@ -96,11 +103,13 @@ def archive(state, token, *, reproduce=None):
         addr = sha256(data).hexdigest()
         path = "objects/" + addr
         files[path] = data
+        # Desktop compares these records verbatim when forking a read-only
+        # import. Only inventory entries use objects/<digest> and sizeBytes.
         workspace.append(
             dict(
                 path="research/" + name,
-                sizeBytes=len(data),
-                objectPath=path,
+                size=len(data),
+                objectPath=addr,
                 checksum=addr,
             )
         )
@@ -162,9 +171,9 @@ def archive(state, token, *, reproduce=None):
         createdAt=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.58",
+            version="0.9.59",
             plugin="science.discovery.native",
-            pluginVersion="0.9.58",
+            pluginVersion="0.9.59",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,
