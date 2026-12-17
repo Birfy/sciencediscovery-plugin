@@ -80,3 +80,50 @@ class NativeEntry(unittest.TestCase):
             self.assertEqual("probe verdict" in str(panel), not disabled)
             self.assertEqual("graph_enable" in str(panel), disabled)
             self.assertEqual("graph_probe" in str(panel), not disabled)
+
+    def test_registered_topic_has_one_compact_launch_row_and_accurate_board(self):
+        from package.plugins.research import conversation
+        s = self.state
+        conversation.prepare(s, "研究树：日影与太阳高度有何关系？请只登记课题。", [])
+        bar = ui.composer_controls(s)
+        panel = ui.view(ui.PANEL, s)
+        self.assertTrue(validate_root(bar).ok and validate_root(panel).ok)
+        self.assertNotIn("日影", str(bar))
+        self.assertIn("it_once_" + ui.study_token(s), str(bar))
+        self.assertIn("待启动", str(panel))
+        self.assertNotIn("选择技能", str(panel))
+        self.assertIn("日影", str(panel))
+        ui.update(s, "pick_off", None)
+        self.assertFalse(ui.composer_controls(s).children)
+        self.assertNotIn("待启动", str(ui.view(ui.PANEL, s)))
+
+    def test_tree_sources_use_frozen_citations_only(self):
+        from package.plugins.research import ideas, conversation
+        s = self.state
+        b = s["branches"][0]
+        paper = dict(identifier="10.1234/saved", url="https://doi.org/10.1234/saved",
+                     title="Saved record", source="crossref")
+        b['papers'] = dict(rows=[paper])
+        conversation.save_paper(s, 0)
+        conversation.prepare(s, "研究树：问题？请只登记课题。", [])
+        r = b["research"] = ideas.start(ideas.plan(s), "test")
+        b["notes"].clear()
+        b["papers"] = dict(rows=[dict(paper, identifier="2", title="Later record")])
+        graph = memory.project(memory.snapshot(s))
+        record = next(n for n in graph["nodes"] if n["title"]=="Saved record")
+        self.assertEqual([x for x in graph["edges"] if x[-1]=="研究材料"],
+                         [[record["key"], "h"+r["id"]+"-ROOT", "研究材料"]])
+        for unavailable in ("", "not json", "[]", '{"citations":null}'):
+            r["materials"] = unavailable
+            self.assertNotIn("研究材料", str(memory.project(memory.snapshot(s))))
+
+    def test_early_stop_distinguishes_completed_rounds_from_requested_rounds(self):
+        from package.plugins.research import ideas
+        r = dict(status="completed", reason="No new legal candidate fits the remaining tree limits",
+                 round=1, settings={"maxRounds":2}, version=2)
+        self.assertIn("节点数", ideas.early_stop(r))
+        self.assertIn("v2", ideas.early_stop(r))
+        for status in ("paused", "ended", "interrupted"):
+            self.assertFalse(ideas.early_stop(dict(r, status=status)))
+        self.assertFalse(ideas.early_stop(dict(r, round=2)))
+        self.assertNotIn("private", ideas.early_stop(dict(r, reason="private model text")))

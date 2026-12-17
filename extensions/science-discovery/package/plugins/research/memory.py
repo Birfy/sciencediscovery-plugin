@@ -184,6 +184,20 @@ def project(state):
             for x in items:
                 parent = nodes.get(prefix + (x.get("parentId") or ""))
                 link(parent or root, nodes[prefix + x["id"]], "展开" if parent else "研究树")
+            # Only frozen citations went to the research engine. A later
+            # search or a current note cannot establish that attribution.
+            direction = nodes.get(prefix + "ROOT")
+            if direction:
+                try:
+                    frozen = json.loads(study.get("materials") or "{}")
+                except (ValueError, TypeError):
+                    frozen = {}
+                citations = frozen.get("citations") if isinstance(frozen, dict) else None
+                for paper in citations if isinstance(citations, list) else ():
+                    if isinstance(paper, dict) and all(
+                        isinstance(paper.get(k), str) and paper[k] for k in ("identifier", "url", "title")
+                    ):
+                        link(publication(paper), direction, "研究材料")
     d = state.get("design") or {}
     labels = {"design": "设计中", "checking": "验证中", "running": "运行中",
               "failed": "未完成", "cancelled": "已取消"}

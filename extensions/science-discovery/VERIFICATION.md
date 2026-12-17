@@ -1,3 +1,22 @@
+# ScienceDiscovery 0.9.134 研究树恢复与材料溯源
+
+安装包 SHA-256 为 `a35607976e531d2fb73181b34b29d9dcfb073c7eecfc2ce24c67e7f4c18e44a7`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 主对话登记课题
+
+先在会话查文献并将题录记为证据。本次使用上轮通过文献 MCP 获取的 Crossref 题录 Deep learning（10.1038/nature14539），只有元数据。进入同一分支，在主对话发送「研究树：同样的训练样本下，留出集划分怎样影响泛化误差估计？请只登记课题，等待我点击启动。」点当前强度修改研究参数，点「启动研究」运行一轮，在右侧科研笔记观察进度。单独登记不执行评审。保存成果后在「图谱」点论文，「研究材料」关联的是启动时传入的文献，不能据此认定论文支持相关假设。
+
+## 两次实测
+
+1. 第一会话研究用留出集区分泛化与记忆。0.9.132 选择快速、节点上限 5，图谱保持打开，从 6 节点 7 关系更新为 9 节点 10 关系。13 次 deepseek-flash 请求后得到 3 个树节点，两份候选的模型评分为 7.5 和 7.675，保存 v2。见 topic、limits、before、autoNodes、work、first 截图。
+2. 热升级 133，核对研究 ID、冻结材料、模型、评审及报告相同。点击继续，发出 1 次模型请求，剩余限制下无合法新候选，仍为第 1 轮，未生成新版本。旧版显示已完成。安装 134 后显示提前结束、1/2 轮和原因。原报告哈希未变。见 upgraded、source、oldStatus、install、early。
+3. 第二会话在 133 登记留出集划分课题。134 选择快速、节点上限 10，生成 9 个节点。模型汇总时点击暂停。前 11 次请求有 10 次完成，第 11 次的迟到响应没有改变暂停快照。点击继续后再发出 9 次请求，首个请求与中断请求内容哈希相同。已保存的 9 个评审环节逐项核对哈希，全部一致。第 1 轮保存为 v2 后暂停，未启动第 2 轮。候选 4、8 的模型加权评分为 6.875 和 7.925。见 ready、params、current、pausing、paused、resumed、finalTree 和 finalTrace。图谱通过 134 版 sdresearch MCP 返回 24 节点、31 关系，界面可从文献定位到研究根节点。见 finalGraph、finalPaper 和 proof/memory.json。
+4. 解压验收包，运行 `sha256sum -c SHA256SUMS` 和 `python proof/check.py`。在已安装原版依赖的环境运行 `python proof/compare_original.py 原版源码目录 initial.json finished.json`。使用 [原版 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407) 的研究树模板和校验器，4 个候选各 5 个环节通过，按科学有效性、证据准备度、可行性 40%、35%、25% 复算一致。模型评审分数不代表实测泛化误差。
+
+## 范围
+
+安装文件核对 240 项，两个成员清单允许宿主启用标记。313 项回归测试通过，另有归档与回放检查。热升级后 WorkSwarm 的 MCP 直连仍报告 130，插件自动使用版本匹配的 134 进程。自检就绪不等于实验已运行。本轮未重跑 PUCT、OpenEvolve、原版桌面同题对照、macOS 或多用户隔离测试。
+
 # ScienceDiscovery 0.9.132 原生文献检索和证据图谱
 
 安装包 SHA-256 为 `bc1077be9e1b0e85c109d1a007b9481dc41598a7043fd819ef16180f7c53bc54`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

@@ -460,7 +460,7 @@ def composer_controls(state):
         )
     if mode == "tree" and b["name"] != "主问题":
         if not b.get("research"):
-            return column(line, tree_launch(state), gap="sm")
+            return tree_launch(state, controls=picks)
         if (
             not state.get("chat_request")
             or state.get("chat_mode") != "tree"
@@ -1576,6 +1576,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
             "interrupted": "已中断",
             "budget_exhausted": "预算已用完",
         }.get(r["status"], r["status"])
+        stopped = ideas.early_stop(r)
+        if stopped:
+            status = "提前结束"
         failure = branch.get("study_error")
         if failure:
             status = "本轮未完成"
@@ -1585,7 +1588,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             type="link",
         )
         if branch.get("showResearch"):
-            tone = ("error" if failure else "success"
+            tone = ("error" if failure else "warning" if stopped else "success"
                     if r["status"] == "completed" else "processing")
             result = [
                 section("研究思路树", tag(status, tone)),
@@ -1593,7 +1596,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 card(metrics(
                     ("研究轮次", f"{r['round']} / {opts['maxRounds']}"),
                     ("节点", str(len(r["nodes"]))),
-                    ("已保存轮次请求", str(r.get("calls", 0))),
+                    ("累计模型请求", str(r.get("calls", 0))),
                 )),
                 row(muted(f"{r['template']['label']} · {'最大化' if opts['scoreDirection'] == 'maximize' else '最小化'} · {r['modelId']}"),
                     row(action("交互画布", "tree_canvas", openPanel="reader", icon="git-branch"),
@@ -1607,6 +1610,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 result.append(muted("上轮运行服务 · sdresearch " + r["runtimeVersion"]))
             if failure:
                 result.append(msg(failure))
+            elif stopped:
+                result.append(msg(stopped))
             if image_url:
                 result.append(
                     Node(
@@ -1724,8 +1729,19 @@ def view(slot, state, image_url=None, files=None, preview=None):
         )
     if notes:
         head.append(card(*[text(str(i + 1) + "　" + n) for i, n in enumerate(notes)]))
-    if not research:
-        head.append(msg("在对话框输入 /idea-tree 选择技能并发送课题，确认后在这里查看研究进度。"))
+    if not research and mode == "tree" and ideas.plan(state):
+        cfg = ideas.config(state)
+        refs = conversation.accepted(state)
+        counts = f"{len(notes)} 条笔记，其中 {len(refs)} 条文献" if notes else "尚无分支证据"
+        head.append(card(column(
+            section("准备研究", tag("待启动")),
+            text(f"{cfg['template']} · {conversation.LEVEL.get(cfg['width'], '手动')}"),
+            muted(f"深度 {cfg['depth']} · 最多 {cfg['budget']} 个节点 · {counts}"),
+            muted("在输入框下方点击「启动研究」运行一轮。展开强度菜单可修改参数或连续运行。"),
+            gap="sm",
+        )))
+    elif not research and mode == "tree" and branch["name"] == "主问题":
+        head.append(msg("在主对话输入研究问题，登记后可在输入框下方启动研究。"))
     review = branch.get("review")
     if review:
         head.append(
@@ -1889,7 +1905,7 @@ def pause_study(s):
     return action("暂停研究", "it_stop_" + s["idea_live"].get("token", "expired"), type="text")
 
 
-def tree_launch(s):
+def tree_launch(s, *, controls=None):
     b = conversation.current(s)
     if s.get("idea_live"):
         return row(
@@ -1922,34 +1938,25 @@ def tree_launch(s):
             )
         )
         side.append(
-            menu("it_more_" + token, "研究选项", choices, text("选项", size="small"))
+            menu("it_more_" + token, "研究选项", choices, text(conversation.LEVEL.get(cfg["width"], "参数"), size="small"))
         )
     else:
         side.append(action("研究参数", "it_edit", type="link"))
-    name = b.get("objective", b["name"]).splitlines()[0]
-    lines.append(
-        row(
-            row(
-                icon("git-branch"),
-                text(
-                    name[:32] + ("…" if len(name) > 32 else ""),
-                    strong=True,
-                    size="small",
-                ),
-                muted(conversation.LEVEL.get(cfg["width"], "手动") + " · 1 轮"),
-                wrap=True,
-            ),
-            row(*side),
-            justify="between",
-            wrap=True,
-        )
-    )
+    if controls is not None:
+        # Keep one row when the task already appears in the conversation.
+        # Preserve the signed, branch-specific launch and option handlers.
+        lines.append(row(*controls, *side, gap="sm", wrap=True))
+    else:
+        name = b.get("objective", b["name"]).splitlines()[0]
+        lines.append(row(text(name[:32] + ("…" if len(name) > 32 else ""), strong=True,
+                              size="small"), *side, gap="sm", wrap=True))
     if s.get("it_edit"):
         lines.extend(
             [
                 tree_settings(s),
                 muted(
-                    "使用会话模型，每轮最多 48 次请求。检索仅限公开关键词，会发往五个文献库。"
+                    "使用会话模型，每轮最多 48 次请求。"
+                    + ("选择检索时只发送确认的公开关键词。" if ideas.can_lookup(s) else "")
                 ),
             ]
         )
@@ -1990,6 +1997,8 @@ def chat_card(s, *, compact=False):
                 "completed": "已完成", "ended": "已结束",
                 "budget_exhausted": "预算已用完", "interrupted": "已中断",
             }.get(r["status"], r["status"])
+            if ideas.early_stop(r):
+                status = "提前结束"
             if b.get("study_error"):
                 status = "已中断"
             links.append(muted(f"{status} · {r['round']}/{r['settings']['maxRounds']} 轮"))
@@ -2021,7 +2030,9 @@ def chat_card(s, *, compact=False):
                 )
             if n.get("insight"):
                 cards.append(text(n["insight"][:340]))
-            if r.get("status") == "completed":
+            if ideas.early_stop(r):
+                cards.append(muted("研究提前结束。" + ideas.early_stop(r)))
+            elif r.get("status") == "completed":
                 cards.append(muted("研究已完成，模型评分仍需实测验证。"))
             elif r.get("status") == "ended":
                 cards.append(muted("研究已结束。已保留节点和成果，继续探索请新建课题。"))
@@ -2068,6 +2079,8 @@ def chat_card(s, *, compact=False):
                 lines = [row(*links, gap="none", wrap=True)]
                 if b.get("study_error"):
                     lines.append(muted(b["study_error"]))
+                elif ideas.early_stop(r):
+                    lines.append(muted(ideas.early_stop(r)))
                 elif r["status"] == "interrupted" and r.get("reason"):
                     lines.append(muted(r["reason"][:150]))
                 elif r["status"] == "paused" and s.get("chat_note") and not str(s["chat_note"]).startswith(("已暂停研究", "第 ")):
