@@ -97,3 +97,50 @@ class ProgramBudget(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("partial", str(err.exception))
             self.assertEqual(closed, [True])
             model.invoke.assert_not_called()
+
+    async def test_custom_run_cap_changes_approval_and_never_raises_limits(self):
+        state = dict(active=0, mode="evolve", branches=[{}])
+        d = experiment.create(state, "beta")
+        d.update(kind="program", step=3, status="design", algorithm="puct", extended=True,
+                 rounds=3, model="session", metric="mae", direction="minimize")
+        initial = extension.checkpoint_token(d)
+        self.assertFalse(await experiment.message(state, "总预算 1 token 可以吗", [], None))
+        for value in ("0", "600001", "20000000000000", "95999"):
+            await experiment.message(state, f"总预算 {value} token", [], None)
+            await experiment.forward(d, None)
+            self.assertEqual(d["step"], 3)
+            self.assertIn("总预算", d["error"])
+        self.assertTrue(await experiment.message(state, "总预算 96000 token", [], None))
+        self.assertNotEqual(initial, extension.checkpoint_token(d))
+        self.assertEqual(experiment.summary(d)["budget"]["maxTokens"], 96000)
+        self.assertIn("余额不足", programs.describe(d))
+        await experiment.message(state, "改用 OpenEvolve", [], None)
+        await experiment.forward(d, None)
+        self.assertEqual(d["step"], 3)
+        await experiment.message(state, "总预算 128000", [], None)
+        await experiment.forward(d, None)
+        self.assertEqual(d["step"], 4)
+        self.assertEqual(d["status"], "running")
+        for value in (0, 999999, True, 16000.5):
+            with self.assertRaises(programs.ExperimentError):
+                programs.budget(dict(d, tokenBudget=value))
+
+    async def test_budget_refusal_uses_control_message_instead_of_cancelling(self):
+        events = [dict(status="running", requests={"a": []}),
+                  dict(status="running", requests={"b": []}),
+                  dict(status="done", result={"stop": "budget_exhausted"})]
+        rpc = AsyncMock(side_effect=events)
+        answer = AsyncMock(return_value=dict(content="candidate", tokens=43))
+        plan = dict(kind="program", rounds=2, algorithm="puct", tokenBudget=16000)
+        @asynccontextmanager
+        async def channel(*args):
+            yield object()
+        with patch.object(rt, "transport", channel), patch.object(
+            rt, "submit", AsyncMock(return_value=dict(job="one"))
+        ), patch.object(rt, "call", rpc), patch.object(rt, "model_answer", answer):
+            result = await rt.run_job("evolve_run", dict(plan=plan), object(),
+                                      AsyncMock(), threading.Event())
+        answer.assert_awaited_once()
+        self.assertEqual(result["modelTokens"], 43)
+        self.assertFalse(rpc.await_args.kwargs["cancel"])
+        self.assertEqual(rpc.await_args.kwargs["replies"], {"b": {"budgetExhausted": True}})

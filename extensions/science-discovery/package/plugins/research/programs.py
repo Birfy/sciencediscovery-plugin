@@ -9,6 +9,10 @@ class ExperimentError(ValueError):
     pass
 
 
+class BudgetExhausted(ExperimentError):
+    """The next generation was not submitted. No candidate was attempted."""
+
+
 class SearchDisconnected(ExperimentError):
     """The host connection ended without returning a final result."""
 
@@ -22,11 +26,14 @@ RUN_TOKENS = 600_000
 def budget(d):
     extended = (d.get("kind") == "program" and not d.get("local")
                 and d.get("extended") is True)
+    total = d.get("tokenBudget", RUN_TOKENS) if d.get("kind") == "program" and not d.get("local") else RUN_TOKENS
+    if type(total) is not int or not 1 <= total <= RUN_TOKENS:
+        raise ExperimentError("程序实验总预算应为 1 至 600,000 token 的整数。")
     return dict(
         maxTokensPerCall=EXTENDED[d["algorithm"]] if extended else 16_000,
         modelTimeoutSeconds=900 if extended else 120,
         timeoutSeconds=7200 if extended else 1200,
-        maxTokens=RUN_TOKENS,
+        maxTokens=total,
     )
 
 
@@ -352,8 +359,10 @@ def describe(d):
             else (
                 f"将任务、代码和评估反馈交给 {d['model']}，最多 {d['rounds']} 次额外生成请求。"
                 f"每次输出上限 {limits['maxTokensPerCall']:,} token（含推理），"
-                f"最长 {limits['modelTimeoutSeconds']} 秒。总预算 {RUN_TOKENS:,} token，"
+                f"最长 {limits['modelTimeoutSeconds']} 秒。总预算 {limits['maxTokens']:,} token，"
                 f"{limits['timeoutSeconds']//60} 分钟。"
+                + ("余额不足单次上限时停止生成，保留有效候选做独立测试。"
+                   if d["rounds"] * limits["maxTokensPerCall"] > limits["maxTokens"] else "")
                 + ("使用流式接口，可能增加费用。" if d.get("extended") else "回复「提高预算」可减少推理截断。")
             )
         )
@@ -387,6 +396,18 @@ def run(d, data, generate, publish, cancel):
         script=script,
         candidate_timeout_seconds=8,
     )
+    from .sciencediscovery_evolve.cancellation import StopGate, BUDGET
+
+    class Gate(StopGate):
+        # The engine may ignore a budget stop during bounded final evaluation.
+        # An explicit user stop still interrupts that evaluation.
+        def __call__(self):
+            return cancel.is_set() or super().__call__()
+
+        def is_set(self):
+            return cancel.is_set() or super().is_set()
+
+    gate = Gate()
     count = 0
 
     def factory(spec, sink, stop):
@@ -407,7 +428,14 @@ def run(d, data, generate, publish, cancel):
                     "上次输出被截断。本轮仅对父候选作一个小改动，保留全部必要接口。"
                     "不展开推导或穷举，只返回完整可运行代码，不附解释。"
                 )
-            reply = generate(prompt, instruction)
+            try:
+                reply = generate(prompt, instruction)
+            except BudgetExhausted:
+                count -= 1
+                gate.stop(cause=BUDGET)
+                if len(args) >= 3:
+                    args[2](gate.reason)
+                return ""
             if len(reply.encode()) > 12000:
                 raise ExperimentError("候选过长。")
             return reply
@@ -458,7 +486,7 @@ def run(d, data, generate, publish, cancel):
         from .sciencediscovery_evolve.script_domain import ScriptError
         try:
             engine(store_root=Path(tmp), completion_factory=factory).run(
-                spec, emit, cancel.is_set
+                spec, emit, gate
             )
         except ScriptError as exc:
             failure = evaluator_problem(str(exc))
@@ -468,8 +496,11 @@ def run(d, data, generate, publish, cancel):
     if failure and end.get("status") != "succeeded":
         stage = f"第 {count} 次扩展中断" if count else "基线评估中断"
         raise ExperimentError(f"{stage}。{failure}")
+    exhausted = gate.cause == BUDGET
+    if exhausted and len({n["text"].strip() for n in nodes.values()}) < 2:
+        raise ExperimentError("剩余预算不足一次完整生成，且没有可独立测试的新候选。")
     if (
-        end.get("status") != "succeeded"
+        (end.get("status") != "succeeded" and not (exhausted and end.get("status") == "stopped"))
         or chosen not in nodes
         or len({n["text"].strip() for n in nodes.values()}) < 2
     ):
@@ -491,7 +522,7 @@ def run(d, data, generate, publish, cancel):
         provider="project" if choices else "model",
         winner=chosen,
         nodes=list(nodes.values()),
-        stop=end.get("stopReason", ""),
+        stop="budget_exhausted" if exhausted else end.get("stopReason", ""),
         origin=0,
         metric=d["metric"],
         direction=d["direction"],

@@ -1,3 +1,35 @@
+# ScienceDiscovery 0.9.107 程序实验的预算与独立测试
+
+安装包 SHA-256 为 `2d6b8663b7eb97783f8d22bf36001d22dfdcc314d3a0a0ccea4d2e4e46d8f442`。实测使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14，未修改宿主。版本标识差异见 0.9.105 的环境说明。
+
+对照 SD [预算常量和扩展次数](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/packages/schema/src/evolve-budget.ts#L25-L110) 与 [停止原因和允许完成独立测试的条件](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/cancellation.py#L15-L33)。本版仅在下一次输出额度不足时向引擎传递预算停止原因。用户主动停止、等待超时或断线不触发这条路径。预算默认与最高值为 600,000 token，可在主对话下调。按服务商报告的总量扣减，缺失时按预留额度扣减。预留按输出上限计算，未包含对下一次输入长度的精确预估，因此无法保证实际计费上限。
+
+| 桌面操作 | 结果 | 证据 |
+|---|---|---|
+| 在 0.9.106 同一会话从「我的扩展」上传 0.9.107 | 235 项核对通过。旧 MCP 进程仍回报 0.9.106，插件识别差异，改由当前版本处理。4 项服务、17 个技能和 9 个专家模板清单一致 | prior.png、install107.png、installed.txt、versions.txt、proof/resources.json、proof/hot.json |
+| 对已停止的 PUCT 点重新验证，节点 6 沿用 β = −0.07。主对话改为 2 次扩展，提高预算，发送「总预算 96000 token」并确认 | 共 1 次真实模型请求，返回用量 16,295 token，余额不足下一次预留。1 个候选计分，未请求第 2 个。看板明确显示预算不足，完成独立测试并保存 v14 | puctProbe.png、puctBudget.png、puctRunning.png、puctDone.png、proof/puct.jsonl、proof/puctResult.json |
+| 从「选基线」沿用 v14 优选，在主对话改用 OpenEvolve，确认隔离试跑，指定 2 次扩展。提高预算后先给总额 96,000 再点启动 | 未达单次输出预留 128,000，仍处于第 3 步，未提交请求或新成果。输入「总预算 128000 token」后才可确认 | openDraft.png、openProbe.png、openBlocked.png、proof/openBlocked.json、openBudget.png |
+| 通过主对话确认 OpenEvolve，生成期间回到成果页，查看 v14 溯源并下载复算包 | 通过真实模型生成 1 个候选，用量 74,328 token。余额不够预留第二个请求。保存 v15，看板标明独立测试退步 0.10% | openRunning.png、artifactsRunning.png、trace14.png、openDone.png、proof/open.jsonl、proof/openResult.json |
+| 在成果页分别点击复算包 v14 和 v15，在 SD 阅读器下载 | 校验两份包中的清单、脚本、代码、评分规则和分片。按导出分片 9、6 在 bwrap 隔离环境重新执行基线与优选，均与原始结果一致 | export14.png、export15.png、proof/export14.json、proof/export15.json |
+| 完全退出测试桌面后启动，再查原会话和服务 | 两次搜索结果和来源保留。宿主的三个引擎自检都返回 0.9.107 | proof/boot.txt、proof/openRestart.json、proof/reboot.json、reopened.png |
+
+## 分数如何解读
+
+验证误差和留出误差均为 MAE，越低越好。PUCT 生成的 β 为 1e−12，复评为 0.045112430431，略高于原基线 0.045106880289，故 v14 保留基线。该候选的事后留出复算为 0.045131773631。这一数值未参与选择，也没有替换 v14 的独立测试成绩。
+
+OpenEvolve 从 v14 继续，生成 β = −0.12797434，复评误差降至 0.045103051040。独立测试误差从 0.045187018903 上升至 0.045232784742。v15 记录了此次退步，两次搜索都没有证明新候选在独立测试上优于基线。
+
+
+## 验证范围
+
+两次均使用同一台已安装插件的 WorkSwarm 桌面、同一节点和评估器。使用用户指定的真实模型服务，经本机转发器仅放行已确认的 deepseek-flash 程序请求。每个实验只允许一个请求，额外请求会被记录并拒绝。未出现额外请求记录。归档请求哈希、接收时间、HTTP 状态和流式用量，未保存密钥或模型推理过程。最终成果引用 sdresearch 的实验运行 ID 和评分规则哈希。此处“预算不足”指余额不够预留完整的下一次输出，未实际消耗 600,000 token。
+
+解压后运行 `sha256sum -c SHA256SUMS` 及 `python3 proof/check.py`。脚本不导入插件，不运行候选源码。独立读取 β，由三角恒等式对验证集 576 点和留出集 288 点复算。按复评分片选择优选，再对照独立测试。脚本也对未胜出的候选计算留出误差，仅作事后核对，不用于选择。完整研究包包含会话历史，未直接公开。验收材料提供试验输入、候选、评分、筛选后的节点和版本数据、复算包元数据及重新执行结果。
+
+补充检查包括 255 项单元测试、安装包回放和归档脚本。浏览器内单独加载包中组件，核对 16 个节点在四种窗口下的显示和缩放、历史研究包的两层引用及焦点恢复、1UBQ.pdb 的 Mol* 和无 WebGL 降级显示，均通过。见 proof 中的 tree_canvas、report_archive、molstar、reader 日志。组件检查不代替桌面验收。
+
+尚未覆盖服务商真实账单、墙钟超时和预算同时触发、持续干预、并行工作器、全部平台。当前扩展程序实验为串行 1–12 次，单次隔离评估限时 8 秒。原版提供更多扩展次数、并行度和不同的候选时限。热升级后原始 MCP 连接仍可能指向上一版。
+
 # ScienceDiscovery 0.9.106 在模型生成程序期间停止实验
 
 安装包 SHA-256 为 `ead7c8569e003dc03e0e19f71d9416bb817f4d02dd0118394b31c82f9d002702`。在 Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14 下运行 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版。未修改宿主。版本标识差异见 0.9.105 的环境说明。

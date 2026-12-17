@@ -255,6 +255,7 @@ async def run_job(kind, payload, model, emit, stop):
         limits = programs.budget(plan)
         accounted = 0
         reported = 0
+        exhausted = False
 
         async def answer(ref, msgs):
             return ref, await model_answer(
@@ -275,6 +276,8 @@ async def run_job(kind, payload, model, emit, stop):
                 if out["status"] == "done":
                     finished = True
                     if track:
+                        if exhausted and out["result"].get("stop") != "budget_exhausted":
+                            raise programs.ExperimentError("剩余预算不足，科研服务未确认预算停止状态。")
                         out["result"].update(modelTokens=reported, budget=limits)
                     return out["result"]
                 asks = out.get("requests", {})
@@ -294,7 +297,13 @@ async def run_job(kind, payload, model, emit, stop):
                         # Reserve a full output before another request. Unknown usage
                         # consumes the reservation but must never become a measurement.
                         if accounted + len(asks) * limits["maxTokensPerCall"] > limits["maxTokens"]:
-                            raise programs.ExperimentError("剩余预算不足一次完整生成，已停止追加请求。请减少扩展次数。")
+                            # Return a typed refusal via the existing pending request.
+                            # Only the engine can select and test the best scored node.
+                            if exhausted:
+                                raise programs.ExperimentError("剩余预算不足，科研服务仍在申请生成。")
+                            exhausted = True
+                            replies = {k: {"budgetExhausted": True} for k in asks}
+                            continue
                         await emit(dict(requestPhase="model", requestNumber=calls))
                         if stop.is_set():
                             continue

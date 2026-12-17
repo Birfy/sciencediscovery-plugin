@@ -1351,6 +1351,10 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 text(d["objective"] if len(d["objective"]) <= 110 else
                      d["objective"][:110].rstrip() + "…"),
             ]
+            if job.get("stop") == "budget_exhausted":
+                blocks.append(row(tag("预算不足", "warning"),
+                                  muted(f"模型请求 {job['calls']} / {d['rounds']} · 已完成独立测试"),
+                                  wrap=True))
             if d.get("baselineSource"):
                 src = d["baselineSource"]
                 kind = "优选" if src.get("selected", True) else ("基线" if src["candidate"] == 0 else "候选")
@@ -2133,6 +2137,8 @@ def checkpoint_token(d):
     if d["step"] == 3 and d.get("kind") == "program" and not d.get("local"):
         # A stale button must never approve changed spending limits.
         token += f"_{d['algorithm']}_{d['rounds']}_{int(bool(d.get('extended')))}"
+        if "tokenBudget" in d:
+            token += f"_{d['tokenBudget']}"
     return token
 
 

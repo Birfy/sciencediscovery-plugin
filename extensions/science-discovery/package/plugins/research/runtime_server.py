@@ -46,6 +46,8 @@ class Run:
         self.pulse.set()
         try:
             ans = await asyncio.wait_for(future, self.model_timeout + 18)
+            if ans.get("budgetExhausted") is True:
+                raise programs.BudgetExhausted("剩余预算不足一次完整生成。")
             return SimpleNamespace(
                 content=ans["content"],
                 usage_metadata=dict(total_tokens=ans.get("tokens")),

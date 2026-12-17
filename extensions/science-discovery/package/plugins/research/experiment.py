@@ -99,6 +99,8 @@ def summary(d):
     )
     if d.get("kind") == "program" and not d.get("local"):
         result["budget"] = programs.budget(d)
+        if job.get("stop"):
+            result["stopReason"] = job["stop"]
         result["modelTokens"] = job.get("modelTokens", d.get("modelTokens"))
     if d["status"] == "cancelled" and d.get("stoppedRequest"):
         result["stoppedRequest"] = dict(d["stoppedRequest"])
@@ -294,6 +296,11 @@ async def forward(d, ops):
         elif not d.get("seed"):
             d["error"] = "请用「基线：…」发送要改进的文本。"
             return
+    if d["step"] == 3 and d["kind"] == "program" and not d.get("local"):
+        limits = programs.budget(d)
+        if d.get("invalidTokenBudget") or limits["maxTokens"] < limits["maxTokensPerCall"]:
+            d["error"] = f"请在主对话输入「总预算 {limits['maxTokensPerCall']} token」或更高额度，最多 600000。"
+            return
     if d["step"] == 2:
         if d["local"]:
             d["model"] = "项目候选" if d["kind"] == "program" else "本地参数搜索"
@@ -312,6 +319,9 @@ async def forward(d, ops):
         d.update(status="running", progress=[], launch=True)
 
 
+TOKEN_BUDGET = re.compile(r"总预算[：: ]*([0-9]+)\s*(?:tokens?)?", re.I)
+
+
 def design_edit(q, kind):
     """Only a complete edit, never a question mentioning a parameter."""
     if q in ("调整", "需要调整"):
@@ -320,7 +330,7 @@ def design_edit(q, kind):
         return True
     budget = r"(?:改为|改成|调整为|扩展|预算|最多|运行|跑)?\s*\d{1,3}\s*(?:次(?:扩展)?|轮|个候选)"
     if kind == "program":
-        return q in ("提高预算", "恢复标准预算") or bool(re.fullmatch(budget, q))
+        return q in ("提高预算", "恢复标准预算") or bool(TOKEN_BUDGET.fullmatch(q) or re.fullmatch(budget, q))
     if q.startswith(("任务：", "目标：", "新实验：", "基线：", "标准：", "量表：", "样本：", "样本:")):
         return True
     if q in ("自动继续", "自动运行"):
@@ -360,6 +370,8 @@ async def message(s, q, skills, ops):
         for key in ("objective", "kind", "input", "link", "rounds", "draft", "author",
                     "metric", "bounds", "direction", "files", "hashes", "ix"):
             d[key] = old[key]
+        if "tokenBudget" in old:
+            d["tokenBudget"] = old["tokenBudget"]
         if old.get("baselineSource"):
             d["baselineSource"] = dict(old["baselineSource"])
         return True
@@ -413,6 +425,7 @@ async def message(s, q, skills, ops):
                 )
             elif not spec:
                 link = d.get("link")
+            prior_plan = d or {}
             meta, _ = await programs.load(ops, name.strip())
             if link:
                 meta["objective"] = link["hypothesis"] + " · " + meta["objective"]
@@ -422,6 +435,8 @@ async def message(s, q, skills, ops):
                 name,
                 cmd[1] if cmd else dict(algorithm=(d or {}).get("algorithm", "puct")),
             )
+            if not node and not spec and not meta.get("local") and "tokenBudget" in prior_plan:
+                d["tokenBudget"] = prior_plan["tokenBudget"]
             d.update(meta, kind="program", auto=False, status="design", link=link,
                      concise_retry=short_retry)
         except programs.ExperimentError as e:
@@ -506,7 +521,14 @@ async def message(s, q, skills, ops):
             return True
         if d["kind"] == "program":
             budget = re.fullmatch(r"(?:改为|改成|调整为)?([1-9]|1[0-2])次扩展", q.replace(" ", ""))
-            if q in ("提高预算", "恢复标准预算") and not d.get("local"):
+            total = TOKEN_BUDGET.fullmatch(q)
+            if total and not d.get("local"):
+                if len(total[1]) > 6 or not 1 <= int(total[1]) <= programs.RUN_TOKENS:
+                    d.update(invalidTokenBudget=True, error="总预算请输入 1 至 600000 的整数。")
+                    return True
+                d.pop("invalidTokenBudget", None)
+                d["tokenBudget"] = int(total[1])
+            elif q in ("提高预算", "恢复标准预算") and not d.get("local"):
                 d["extended"] = q == "提高预算"
             elif budget and not d.get("local"):
                 d["rounds"] = int(budget[1])
@@ -718,6 +740,8 @@ def save(s, d, job):
     result += f" {provider} · 已评测 {len(job['nodes']) - 1} 个新候选 · 模型调用 {job['calls']} 次。"
     if d["kind"] == "program" and job.get("attempts", 0) > len(job["nodes"]) - 1:
         result += f" 另有 {job['attempts'] - len(job['nodes']) + 1} 次尝试未计分。"
+    if job.get("stop") == "budget_exhausted":
+        result += " 剩余预算不足下一次生成，已对有效候选完成独立测试。"
     if job.get("modelTokens") is not None:
         result += f" 服务报告用量 {job['modelTokens']:,} token。"
     previous = s["active"], s["mode"]
