@@ -92,6 +92,9 @@ def frozen(d):
 
 
 def source(d):
+    if d.get("datasetSeed"):
+        code = programs.seed_code(d)
+        return f"# {d['author']} · {d['baselineSource']['sha']}\n# {d['input']} · {d['metric']}\n\n" + code
     base, evaluator = frozen(d)
     return (f"# {d['author']} · {d['hashes'][0]}\n# baseline.py\n\n" + base +
             "\n\n# ---------- evaluate.py ----------\n\n" + evaluator)
@@ -100,7 +103,7 @@ def source(d):
 def reusable(state):
     d = state.get("design") or {}
     return (state.get("mode") == "evolve" and d.get("kind") == "program"
-            and not d.get("dataset") and d.get("status") == "done" and d.get("ix") == state.get("active")
+            and d.get("status") == "done" and d.get("ix") == state.get("active")
             and d.get("version") is not None and bool(d.get("job")))
 
 
@@ -127,6 +130,13 @@ async def from_winner(ops, state):
         if any(anchor[k] != old["link"][k] for k in ("tree", "node")):
             raise programs.ExperimentError("原研究节点已变化，请重新选择节点。")
     _, evaluator, *_ = await programs.frozen(ops, old)
+    if old.get("dataset") and (
+            old["dataset"] != job.get("dataset") or old["dataset"] != judgment.get("dataset")
+            or programs.card(old, evaluator)["hash"] != job.get("scorecard")
+            or job.get("scorecard") != judgment.get("scorecard")
+            or not any(n.get("index") == winner["index"] and n.get("sha") == winner["sha"]
+                       for n in judgment.get("nodes", []))):
+        raise programs.ExperimentError("原数据集、分片或评分记录不一致，请重新提交清单。")
     return _fork(state, old, version, winner, evaluator, selected=True)
 
 
@@ -134,7 +144,25 @@ def _fork(state, old, version, node, evaluator, *, selected):
     from . import experiment
 
     if old.get("dataset"):
-        raise programs.ExperimentError("请将候选另存为基线并重新提交数据集清单。")
+        # The CSV stays in the workspace. The seed replaces the baseline only
+        # after all original inputs are re-read and verified on every attempt.
+        parent = dict(candidate=node["index"], sha=node["sha"], selected=selected,
+                      datasetSha=lab.digest(evaluator), scorecard=programs.card(old, evaluator)["hash"])
+        if version is None:
+            parent.update(interrupted=old["id"], score=node["score"])
+            source = "中止实验"
+        else:
+            parent.update(version=version["id"], runId=version["judgment"]["id"])
+            source = f"v{version['id']}"
+        label = "优选" if selected else ("基线" if node["index"] == 0 else "候选")
+        params = {k: old[k] for k in ("input", "files", "hashes", "dataset", "metric",
+                                      "bounds", "direction", "objective")}
+        params.update(datasetSeed=node["text"], baselineSource=parent,
+                      author=f"沿用 {source} {label} #{node['index']}", workers=1, local=False)
+        programs.seed_code(params)
+        d = experiment.create(state, "", dict(algorithm=old["algorithm"]))
+        d.update(kind="program", step=1, link=old.get("link"), **params)
+        return d
     draft = validate(dict(
         contract=(old.get("draft") or {}).get("contract") or old["objective"][-1200:],
         baseline=node["text"], evaluator=evaluator, metric=old["metric"],
@@ -170,7 +198,7 @@ def history(state):
     for job in reversed(state.get("experiments", [])):
         v = versions.get(job.get("version"))
         record = (v or {}).get("judgment") or {}
-        if (not job.get("dataset") and job.get("id") and job.get("method") in ("puct", "open")
+        if (job.get("id") and job.get("method") in ("puct", "open")
                 and job.get("files") and job.get("test") and job.get("nodes")
                 and record.get("id") == job["id"] and record.get("sample")
                 and job.get("objective") and job.get("metric") and job.get("scorecard")
@@ -193,7 +221,7 @@ async def from_history(ops, state, run_id, index):
             or not (lab.digest(candidate["text"]) == candidate["sha"] == ref["sha"])
             or candidate["score"] != ref["score"]
             or any(record.get(k) != job.get(k) for k in (
-                "files", "method", "metric", "direction", "link", "objective", "winner", "scorecard"))):
+                "files", "method", "metric", "direction", "link", "objective", "winner", "scorecard", "dataset"))):
         raise programs.ExperimentError(missing)
     anchor = job.get("link")
     if anchor:
@@ -217,7 +245,8 @@ async def from_history(ops, state, run_id, index):
         if files != dict(zip([name, *meta["files"]], meta["hashes"])):
             raise programs.ExperimentError("原实验文件已变化，请恢复原文件或重新提交清单。")
         evaluator = data[1]
-    if (programs.card(meta, evaluator)["hash"] != record["scorecard"]
+    if (meta.get("dataset") != record.get("dataset")
+            or programs.card(meta, evaluator)["hash"] != record["scorecard"]
             or any(meta[k] != job[k] for k in ("metric", "direction"))):
         raise programs.ExperimentError("评估器或评分规则已变化，请重新提交清单。")
     meta.update(algorithm="puct" if job["method"] == "puct" else "openevolve",
@@ -248,7 +277,7 @@ def keep_interrupted(state, old):
         return
     keys = ("id", "status", "step", "ix", "link", "input", "kind", "draft", "algorithm",
             "metric", "direction", "bounds", "objective", "progress", "checkpointSources",
-            "files", "hashes")
+            "files", "hashes", "dataset", "datasetSeed", "baselineSource")
     saved = {k: old[k] for k in keys if k in old}
     saved["probe"] = {"value": old["probe"].get("value")}
     prior = [d for d in state.get("interruptedRuns", []) if d["id"] != old["id"]]

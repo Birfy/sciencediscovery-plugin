@@ -364,13 +364,13 @@ def composer_controls(state):
             if d.get("fork_error"):
                 return column(line, muted(d["fork_error"]), gap="sm")
             return line
-        if not d.get("request") or d.get("migrated") or d.get("draft") and d["status"] == "design":
-            if d.get("draft") and d["status"] == "design":
+        if not d.get("request") or d.get("migrated") or (d.get("draft") or d.get("datasetSeed")) and d["status"] == "design":
+            if (d.get("draft") or d.get("datasetSeed")) and d["status"] == "design":
                 token = checkpoint_token(d)
                 return column(
                     line,
                     row(muted(f"{d['step']}/4 · {experiment.TITLES[d['step']]}"),
-                        action("核对基线和评估器", "draft_" + d["id"], type="link",
+                        action("核对基线代码" if d.get("datasetSeed") else "核对基线和评估器", "draft_" + d["id"], type="link",
                                openPanel="reader", icon="file-text"),
                         wrap=True, justify="between", gap="none"),
                     muted(d.get("error") or experiment.describe(d)),
@@ -2194,8 +2194,8 @@ def checkpoint(d):
         ),
         text(experiment.describe(d)),
     ]
-    if d.get("draft"):
-        blocks.append(action("核对基线和评估器", "draft_" + d["id"], openPanel="reader", icon="file-text"))
+    if d.get("draft") or d.get("datasetSeed"):
+        blocks.append(action("核对基线代码" if d.get("datasetSeed") else "核对基线和评估器", "draft_" + d["id"], openPanel="reader", icon="file-text"))
     if d.get("auto") and d["history"]:
         blocks.insert(
             1, muted("　·　".join(f"{i + 1} {x}" for i, x in enumerate(d["history"])))
@@ -2356,7 +2356,7 @@ def reply_main(state, request_id):
         and state["mode"] == "evolve"
     ):
         if d["status"] in ("done", "failed", "cancelled") or (
-            d.get("draft") and d["status"] == "design"
+            (d.get("draft") or d.get("datasetSeed")) and d["status"] == "design"
         ):
             return row()
         return checkpoint(d)
@@ -2423,7 +2423,7 @@ def update(state, key, value):
         state.pop("picker", None)
         state["reader"] = "@project"
         return True
-    if key.startswith("draft_") and state.get("design", {}).get("draft") and key[6:] == state["design"]["id"]:
+    if key.startswith("draft_") and (state.get("design", {}).get("draft") or state.get("design", {}).get("datasetSeed")) and key[6:] == state["design"]["id"]:
         state["reader"] = "@draft"
         return True
     if key in ("it_board", "it_papers"):
@@ -2996,7 +2996,7 @@ class Research:
                             ),
                         )
                     )
-            elif ref == "@draft" and state.get("design", {}).get("draft"):
+            elif ref == "@draft" and (state.get("design", {}).get("draft") or state.get("design", {}).get("datasetSeed")):
                 file = dict(name="experiment-source.py", content=design.source(state["design"]))
             elif ref == "@tree" and state["branches"][state["active"]].get("research"):
                 from . import canvas

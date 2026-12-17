@@ -121,7 +121,7 @@ def project_action(v):
     return f"export_project_{suffix}{v['id']}_{job['id']}"
 
 
-async def project_reproduction(ops, v, action):
+async def project_reproduction(ops, v, action, experiments=()):
     """Read the selected run's hash-locked inputs after an explicit export."""
     from pathlib import PurePosixPath
     from . import programs
@@ -166,6 +166,20 @@ async def project_reproduction(ops, v, action):
         if (info != job["dataset"] or programs.card(dict(job, bounds=[0, 1]), csv)["hash"]
                 != job["scorecard"]):
             raise programs.ExperimentError("分片或评分配置与所选实验不一致，已停止导出。")
+        if job.get("baselineSource"):
+            # Never substitute the manifest's base.py for a fork's actual seed.
+            source = job["baselineSource"]
+            seed = next((n.get("text") for j in experiments if j.get("id") == job["id"]
+                         and j.get("version") == v["id"] for n in j.get("nodes", [])
+                         if n.get("index") == 0), None)
+            if (not seed or sha256(seed.encode()).hexdigest() != source.get("sha")
+                    or source.get("datasetSha") != hashes[names[1]]
+                    or source.get("scorecard") != job["scorecard"]
+                    or not any(n.get("index") == 0 and n.get("sha") == source["sha"]
+                               for n in job["nodes"])):
+                raise programs.ExperimentError("原基线代码已不可用或摘要不一致，已停止导出。")
+            sources["baseline.py"] = seed
+            meta["baselineSource"] = source
         sources["dataset.csv"] = csv
         sources["split.json"] = encode(split).decode()
         meta.update(mode="dataset_metric", dataset=info, winner=job["winner"])
@@ -312,9 +326,9 @@ def archive(state, token, *, reproduce=None):
         createdAt=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.112",
+            version="0.9.113",
             plugin="science.discovery.native",
-            pluginVersion="0.9.112",
+            pluginVersion="0.9.113",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

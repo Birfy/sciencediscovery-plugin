@@ -1,3 +1,36 @@
+# ScienceDiscovery 0.9.113 数据集基线接续
+
+安装包 SHA-256 为 `a7f7d71f907b398cb9b5dbffa822aa60b2441b1afc22c79dea3127df8a69ce28`。对照 [原版 Evolve 从已有版本继续探索](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/evolve.md#L33) 和 [分片实现](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/api/src/evolution/dataset.ts)。本轮在 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版操作，Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14。沿用 0.9.112 测试会话和隔离计算环境，未改动宿主。入口和操作证据均来自实际 WorkSwarm 桌面，原版同一步骤的桌面交互还未逐项核对。
+
+## 操作和结果
+
+1. 在「扩展 → 我的扩展 → 创建 → 上传文件创建」导入 ZIP，收到导入成功消息。逐项核对 237 个文件，两个子插件清单计入宿主启用标记。见 install.png 和 installed.txt。
+2. 打开上轮 v27 所在会话，在 Evolve 的「选基线」中点「沿用优选」。点「核对基线代码」，阅读器显示 v27 的第 7 个候选和代码摘要。新实验回到第 1 步，默认单次扩展、单个工作器，原有八个项目候选不会重复执行。见 menu.png、fork.png、source.png。会话标题沿用数值微分任务，此项数据实验未绑定研究树节点。
+3. 在上轮测试用 cars.csv 后加一个换行再确认，界面报文件已变化，未运行。恢复原文件再确认。两次隔离基线复评均为 0.9375，损坏候选被拒绝。见 changed.png、checking.png 和 probe.png。报错文字提示重交清单，实测恢复原字节后可在原卡片重试。
+4. 核对分片，在预算页点「提高预算」，确认启动 PUCT。临时转发器仅放行一次与此数据集实验匹配的真实 deepseek-flash 流式生成，HTTP 200，服务报告 4442 token，已关闭转发器。proof/model.jsonl 只保留摘要、时间和计数。看板显示「基线来自 v27 · 优选 #7」。见 budget.png、run.png、result.png。基线和正式执行均由 0.9.113 的独立数据集 MCP 环境完成。
+5. 点「成果溯源 → 附数据复算 v28」，在阅读器下载。核对实际基线为 v27 的 #7，与原清单中的多数类基线不同。v28 的 run.json 保存父版本、父运行、候选号、分片设置和代码摘要。前 27 项版本完整保留。见 trace.png、v28.png、proof/v28 和 proof/forkResult.json。
+
+| 版本 | 方法 | 复评 | 留出 |
+| --- | --- | ---: | ---: |
+| v27 的 #7，即 v28 的基线 | 对排量与重量进行标准化后用最近类中心分类 | 75/80 | 17/20 |
+| v28 的 #1 | 随机森林、极端随机树与 5 近邻按 2∶2∶1 软投票 | 79/80 | 20/20 |
+
+数据源为 [UCI Auto MPG](https://doi.org/10.24432/C5859H)，转换与 CC BY 4.0 许可见 proof/source.md。398 行中 258 行训练、40 行初筛、80 行复评、20 行留出。新候选使用数据中存在的五个数值特征。小留出集跨版本复用，不能据此推断新数据上的准确率。
+
+## 如何复核
+
+解压后先运行 `sha256sum -c SHA256SUMS`。在装有 numpy 2.2.6、scipy 1.15.3、scikit-learn 1.6.1 的 Python 3.12 环境运行 `python3 proof/check.py`。该脚本独立实现基线和 VotingClassifier，未导入插件或执行生成的源码。使用同一份公开数据和原版 planSplit 行号。训练和计算成绩使用同一版本的 scikit-learn，并未跨库复现。原包包含会话历史，不公开完整研究包。proof/import.mts 是现场原版双路径导入检查，另需原版源码和现场研究包。验收材料保留提取的六个附件。另有 277 项单元测试、归档与回放检查。
+
+## 重启与历史候选
+
+热升级显示 0.9.113 已连接，宿主直连三项 engine_status 仍为 0.9.112，见 versions.txt。完全退出测试桌面并重启，三项均返回 0.9.113。升级前后和重启后核对 9 个专家模板、17 项已安装技能及 4 个 MCP 工具清单一致，未逐一调用。重新打开看板仍显示 v27 的 #7 为 v28 基线。再次导出后，六个附件逐字节一致，历史摘要相同。两次导出均通过原版缓冲和流式导入库校验。见 reopened.png、after.png、proof/boot.txt、proof/results.json、proof/import.txt。
+
+在「选基线」中指定历史版本 v27，再选未胜出的 #4。两次隔离验证得到 0.7375，独立复算 59/80。一致后点击「取消」，未进入生成阶段、未新增版本。见 options.png、history.png、alternate.png、cancelled.png 及 proof/alternate.json。此项仅验收选取、基线复评与取消。
+
+## 限制
+
+接续实验需要原工作区清单和全部输入，附数据复算还需要该次基线代码在最近 10 个实验记录内。原始 CSV 不随普通导出附加。未验收超大包分块、在原版 Desktop 中直接打开这些包、macOS 发行包、跨设备迁移或全部实验模式。界面仍保留宿主的 RSI 等导航入口。本轮实测不等于全面对齐。
+
 # ScienceDiscovery 0.9.112 数据集复算与并行分类
 
 安装包 SHA-256 为 `be444d8195886b44dc5f577bf89029b223ea2c7562be8cacbc6e1db5a15c630e`。在 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版测试，使用 Debian 13 x86_64、Xvfb、Electron 43.7.6 和 Python 3.12.14。通过「扩展 → 我的扩展 → 创建 → 上传文件创建」从 0.9.111 升级，核对 237 个文件，两个子插件清单计入宿主启用标记。没有改动宿主。沿用已有数值微分会话及已安装的计算环境，以下三个新实验都未绑定旧研究树节点。阅读器标题沿用会话主问题，实际任务见所选版本的 run.json。

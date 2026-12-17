@@ -224,3 +224,20 @@ class ProjectPackage(unittest.IsolatedAsyncioTestCase):
         src, meta = await evidence.project_reproduction(self.ops, self.v, action)
         self.assertNotIn("replay.json",src)
         self.assertEqual(meta["winner"],0)
+
+    async def test_export_fork_uses_measured_seed_not_manifest_baseline(self):
+        from package.plugins.research import programs
+        action = self.dataset()
+        j = self.v["judgment"]
+        parent = dict(sha=lab.digest("previous"), datasetSha=j["files"]["samples.csv"],
+                      scorecard=j["scorecard"])
+        j["baselineSource"] = parent
+        j["nodes"].append(dict(index=0, sha=parent["sha"]))
+        seed = dict(index=0, text="previous")
+        jobs = [dict(id=j["id"], version=self.v["id"], nodes=[seed])]
+        src, meta = await evidence.project_reproduction(self.ops, self.v, action, jobs)
+        self.assertEqual(src["baseline.py"], "previous")
+        self.assertEqual(meta["baselineSource"], parent)
+        for missing in ([], [dict(jobs[0], version=5)], [dict(jobs[0], nodes=[dict(seed, text="base")])]):
+            with self.assertRaisesRegex(programs.ExperimentError, "原基线"):
+                await evidence.project_reproduction(self.ops, self.v, action, missing)

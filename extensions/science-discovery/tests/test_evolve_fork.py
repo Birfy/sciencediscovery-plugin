@@ -234,3 +234,63 @@ class ContinueWinner(unittest.IsolatedAsyncioTestCase):
                     await runtime_client.run("evolve_run", {}, None, None, None)
                 self.assertIn("连接已断开", str(raised.exception))
                 self.assertNotIn("private", str(raised.exception))
+
+
+class DatasetFork(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        import json
+        from types import SimpleNamespace
+        self.s = s = dict(mode="evolve", active=0, branches=[dict(name="Q", notes=[])])
+        spec = dict(mode="dataset_metric", objective="Predict y", baseline="base.py",
+                    datasetPath="data.csv", targetColumn="y", metric="mae", direction="minimize",
+                    candidates=["a.py"], split=dict(rolloutShards=4, gateShards=8,
+                                                   testShards=2, seed=0, shardRows=2))
+        self.files = dict(zip(("run.json", "data.csv", "base.py", "a.py"),
+                          (json.dumps(spec), "x,y\n" + "".join(f"{i},{i*2}\n" for i in range(40)),
+                           "base", "best")))
+        async def read_file(*, path):
+            return dict(status="ready", file={"content": self.files[path]})
+        self.ops = SimpleNamespace(session=SimpleNamespace(read_file=read_file))
+        meta, data = await programs.load(self.ops, "run.json")
+        d = experiment.create(s, "predict")
+        d.update(kind="program", step=4, model="project", extended=True, **meta)
+        job = dict(id="old", winner=1, objective=d["objective"], dataset=d["dataset"],
+                   scorecard=programs.card(d, data[1])["hash"], model="project", method="puct",
+                   test=[1, 0], calls=0, provider="project", metric="mae", direction="minimize",
+                   nodes=[dict(index=i, score=i, text=code, sha=lab.digest(code))
+                          for i, code in enumerate(("base", "best"))],
+                   files=dict(zip([d["input"], *d["files"]], d["hashes"])))
+        experiment.save(s, d, job)
+
+    async def test_dataset_keeps_split_and_replaces_only_baseline(self):
+        old = deepcopy(self.s)
+        d = await design.from_winner(self.ops, self.s)
+        self.assertEqual(d["step"], 1)
+        self.assertEqual(d["workers"], 1)
+        self.assertFalse(d["local"] or d.get("extended") or d.get("model") or d.get("probe"))
+        self.assertEqual(d["dataset"], old["design"]["dataset"])
+        self.assertIn("核对基线代码", str(ui.composer_controls(self.s)))
+        self.assertTrue(design.source(d).endswith("best"))
+        self.assertNotIn("x,y", str(d))
+        self.assertEqual(await programs.frozen(self.ops, d), ["best", self.files["data.csv"]])
+        self.assertEqual(old["versions"], self.s["versions"])
+
+    async def test_history_dataset_keeps_branch_and_rechecks_inputs(self):
+        d = await design.from_history(self.ops, self.s, "old", 0)
+        self.assertFalse(d["baselineSource"]["selected"])
+        self.assertEqual(d["datasetSeed"], "base")
+        for key in self.files:
+            self.files[key] += "\n"
+            with self.assertRaises(programs.ExperimentError):
+                await programs.frozen(self.ops, d)
+            self.files[key] = self.files[key][:-1]
+        for field in ("datasetSeed", "metric"):
+            with self.assertRaises(programs.ExperimentError):
+                await programs.frozen(self.ops, dict(d, **{field:"tampered"}))
+
+    async def test_mismatch_does_not_replace_completed_run(self):
+        self.s["versions"][0]["judgment"]["scorecard"] = "wrong"
+        before = deepcopy(self.s)
+        with self.assertRaises(programs.ExperimentError):
+            await design.from_winner(self.ops, self.s)
+        self.assertEqual(before, self.s)

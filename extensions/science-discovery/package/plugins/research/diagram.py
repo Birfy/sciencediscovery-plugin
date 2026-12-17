@@ -153,7 +153,7 @@ async def export_page(ops, state, token):
         if state.get("export_project"):
             from . import programs
             try:
-                materials = await evidence.project_reproduction(ops, selected, state["export_project"])
+                materials = await evidence.project_reproduction(ops, selected, state["export_project"], state.get("experiments", []))
             except (programs.ExperimentError, KeyError, TypeError, ValueError) as exc:
                 message = str(exc) if isinstance(exc, programs.ExperimentError) else "记录不完整，无法核验。"
                 return await publish_html(ops, (

@@ -253,6 +253,16 @@ async def load(ops, name):
     return meta, data
 
 
+def seed_code(d):
+    code = d.get("datasetSeed")
+    parent = d.get("baselineSource") or {}
+    if (not d.get("dataset") or d.get("local") or not isinstance(code, str)
+            or not code.strip() or len(code.encode()) > 12000
+            or lab.digest(code) != parent.get("sha")):
+        raise ExperimentError("缺少完整的基线代码或摘要不匹配，请重新选择候选。")
+    return code
+
+
 async def frozen(ops, d):
     if d.get("draft"):
         from . import design
@@ -260,6 +270,14 @@ async def frozen(ops, d):
     meta, data = await load(ops, d["input"])
     if d["hashes"] != meta["hashes"] or d.get("dataset") != meta.get("dataset"):
         raise ExperimentError("实验文件已变化，请重新发送实验清单并确认。")
+    if d.get("datasetSeed") is not None or (d.get("dataset") and d.get("baselineSource")):
+        code = seed_code(d)
+        source = d["baselineSource"]
+        if (lab.digest(data[1]) != source.get("datasetSha")
+                or card(meta, data[1])["hash"] != source.get("scorecard")
+                or card(d, data[1])["hash"] != source.get("scorecard")):
+            raise ExperimentError("数据集或评分规则已变化，请重新选择候选。")
+        return [code, data[1]]
     return data
 
 
@@ -380,6 +398,9 @@ def describe(d):
         metric = f"{info['rows']} 行 · 预测 {info['targetColumn']} · {metric}"
     if d["step"] == 1:
         if info:
+            if d.get("datasetSeed"):
+                return (f"{d['author']} · {metric}。沿用原分片，重新验证基线。"
+                        "确认预算后由会话模型生成新候选，原项目候选不会重复运行。")
             return (f"{metric}。{d['files'][0]} · {d['files'][1]}。请核对代码。首次确认会自动安装独立计算依赖，"
                     "可能需要几分钟。随后隔离复评两次基线，并验证无效候选。")
         if d.get("draft"):
