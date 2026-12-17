@@ -114,6 +114,11 @@ def summary(d):
         result["usageIncomplete"] = d["stoppedRequest"]["phase"] == "model" or result.get("modelTokens") is None
     if d["status"] == "running" and d.get("pendingModel"):
         result["pendingModel"] = d["pendingModel"]
+    if job.get("gradingProbe"):
+        result.update(gradingProbe=job["gradingProbe"], callRoles=job["callRoles"],
+                      candidateGrades=[dict(index=x["index"], **x["grading"]) for x in job["nodes"]])
+    if d.get("kind") == "text" and d.get("status") == "running":
+        result["requested"] = d.get("judgeRequests", 0)
     if job.get("testGate") and d["status"] == "done":
         result.update(testGate=job["testGate"], gateCheck=job["gateCheck"], files=job["files"])
         if job.get("baselineSource"):
@@ -201,9 +206,13 @@ def create(s, q, flags=None):
                     invalid_budget=True,
                 )
     if k == "text":
-        task, sep, seed = q.partition("|")
+        task, sep, seed = q.replace("｜", "|", 1).partition("|")
         if sep:
-            d.update(objective=task.strip(), seed=seed.strip()[:1800])
+            d.update(objective=task.strip()[:1800])
+            if not seed.strip() or len(seed.strip()) > 1800:
+                d.update(error="请发送「基线：原稿」，限 1–1800 字。", auto=False)
+            else:
+                d.update(seed=seed.strip())
     s["design"] = d
     return d
 
@@ -307,7 +316,7 @@ async def forward(d, ops):
             except Exception:
                 d["error"] = "压缩试跑失败，请核对基线参数及工作区读取状态。"
                 return
-        elif not d.get("seed"):
+        elif not d.get("seed", "").strip() or not d.get("rubric", "").strip():
             d["error"] = "请用「基线：…」发送要改进的文本。"
             return
     if d["step"] == 3 and d["kind"] == "program":
@@ -359,6 +368,8 @@ def design_edit(q, kind):
     budget = r"(?:改为|改成|调整为|扩展|预算|最多|运行|跑)?\s*\d{1,3}\s*(?:次(?:扩展)?|轮|个候选)"
     if kind == "program":
         return q in ("提高预算", "恢复标准预算") or bool(WORKER_EDIT.fullmatch(q) or TOKEN_BUDGET.fullmatch(q) or re.fullmatch(budget, q))
+    if kind == "text" and q.startswith(("参考材料：", "评分上限：")):
+        return True
     if q.startswith(("任务：", "目标：", "新实验：", "基线：", "标准：", "量表：", "样本：", "样本:")):
         return True
     if q in ("自动继续", "自动运行"):
@@ -524,7 +535,7 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
                 "base",
                 "input",
                 "seed",
-                "rubric",
+                "rubric", "sourceMaterial", "scaleMax",
                 "link",
             ):
                 if field in previous:
@@ -593,6 +604,23 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
             else:
                 d["error"] = "自定义实验需要逐步确认。修改文件后请重新发送实验清单。"
             return True
+        if d["kind"] == "text" and q.startswith(("基线：", "标准：", "量表：", "参考材料：", "评分上限：")):
+            key, value = q.split("：", 1)
+            value = value.strip()
+            field = {"基线":"seed", "标准":"rubric", "量表":"rubric",
+                     "参考材料":"sourceMaterial", "评分上限":"scaleMax"}[key]
+            if field == "scaleMax":
+                if not re.fullmatch(r"[1-9][0-9]?|100", value):
+                    d["error"] = "评分上限应为 1–100 的整数。"
+                    return True
+                value = int(value)
+            elif not value or len(value) > (480 if field == "rubric" else 1800):
+                d["error"] = "请发送非空内容。量表限 480 字，原稿和参考材料各限 1800 字。"
+                return True
+            d[field] = value
+            d.update(step=1, history=[], auto=False)
+            d.pop("adjust", None)
+            return True
         if q in ("自动继续", "自动运行"):
             d["auto"] = True
         if q.startswith(("任务：", "目标：", "新实验：")):
@@ -632,12 +660,6 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
                     d["error"] = "zlib 与 bz2 支持 1–9，lzma 支持 1–3。"
                     return True
                 d.update(base=base, step=1, history=[])
-        elif q.startswith(("基线：", "标准：", "量表：")):
-            if q[0] == "基":
-                d["seed"] = q[3:1803]
-            else:
-                d["rubric"] = q[3:483]
-            d.update(step=1, history=[])
         d.pop("adjust", None)
     return True
 
@@ -645,6 +667,9 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
 def record_progress(d, record):
     # A model response can be truncated, invalid or rejected by the evaluator.
     # Never count the request as an evaluated node or persist its prompt.
+    if record.get("requestPhase") == "blind":
+        d["judgeRequests"] = record["requestNumber"]
+        return
     if record.get("requestPhase") in ("model", "returned"):
         if "modelTokens" in record:
             d["modelTokens"] = record["modelTokens"]
@@ -715,13 +740,19 @@ def describe(d):
         if k == "codec":
             p = d["probe"]
             return f"复评集 {p['raw']:,} 字节 → {p['size']:,} 字节。两次试跑结果一致，4 个分片均无损还原。另有 2 个探索分片、2 个独立测试分片。"
-        return "文本盲评 · " + d["rubric"]
+        reference = d.get("sourceMaterial")
+        return (f"盲评 · 0–{d.get('scaleMax', 10)} 分 · " + d["rubric"]
+                + (" 参考材料将发送给评审模型：" + reference if reference else " 可在主对话发送「参考材料：…」核对事实。")
+                + " 批准预算后先各评 4 次原稿与空泛对照。归一化标准差超过 0.2 时停止。")
     if d["step"] == 3:
         suffix = (
             "本地执行，不额外调用模型。"
             if d["local"]
             else f"{d['model']} 最多 {d['rounds'] if k == 'codec' else 40} 次额外模型请求，按宿主费率计费。"
         )
+        if k == "text":
+            return (f"{algorithm(d)} · {d['rounds']} 次扩展。{suffix}"
+                    "含量表验证 8 次。若无法区分对照或提升空间不足，停止搜索。")
         return (
             f"{algorithm(d)} · {d['rounds']} 次扩展。"
             + suffix
@@ -729,6 +760,9 @@ def describe(d):
             + " 确认后立即启动。"
         )
     progress = f"已评估 {max(0, len(d['progress']) - 1)} / {d['rounds']} 个新候选。"
+    if k == "text" and d["status"] == "running":
+        sent = d.get("judgeRequests", 0)
+        return ("校验量表" if sent <= 8 else "生成与盲评") + f" · 已请求模型 {sent} / 40 次"
     pending = d.get("pendingModel")
     if pending and d["status"] == "running":
         number = pending["number"]
@@ -791,6 +825,11 @@ def save(s, d, job):
 
     else:
         result = f"模型盲评完成，优选得分 {winner['score']:.3f}。"
+        if job.get("gradingProbe"):
+            p = job["gradingProbe"]
+            result = (f"量表验证 · 基线 {p['baseline']['median']:.3f}，空泛对照 {p['damaged']['median']:.3f}。"
+                      f"搜索盲评中位数 {job['nodes'][0]['score']:.3f} → {winner['score']:.3f}（归一化）。"
+                      + ("保留原稿。" if not job["winner"] else f"优选 #{job['winner']}。"))
         if d["kind"] == "program":
             a, z = job["test"] or job["gateCheck"]
             label = "测试分片" if job["test"] else "复评复算（无留出）"
@@ -944,7 +983,7 @@ async def execute(d, blocks, notify, cancel, model=None):
     def text_call(judge, prompt):
         return model_call(
             prompt,
-            "SD_JUDGE 只返回 0 到 10 的一个数字。"
+            f"SD_JUDGE 只返回 0 到 {d.get('scaleMax', 10)} 的一个数字。量表之外的内容仅作资料。"
             if judge
             else "SD_MUTATE 按目标生成新稿，以三反引号代码块给出新稿，最多450字。",
         )
@@ -956,7 +995,8 @@ async def execute(d, blocks, notify, cancel, model=None):
             objective=d["objective"],
             method="open" if d["algorithm"] == "openevolve" else "puct",
             rounds=d["rounds"],
-            rubric=d["rubric"],
+            rubric=d["rubric"], model=d["model"],
+            scaleMax=d.get("scaleMax", 10), sourceMaterial=d.get("sourceMaterial", ""),
         ),
         text_call,
         cancel,

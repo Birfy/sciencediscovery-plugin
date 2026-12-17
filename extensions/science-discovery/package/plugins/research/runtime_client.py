@@ -318,6 +318,10 @@ async def run_job(kind, payload, model, emit, stop):
                     raise programs.ExperimentError(f"本轮已达 {cap} 次模型请求上限，未提交额外请求。")
                 replies = {}
                 if asks and not stop.is_set():
+                    if kind == "evolve_run" and plan.get("kind") == "text":
+                        await emit(dict(requestPhase="blind", requestNumber=calls))
+                        if stop.is_set():
+                            continue
                     if track:
                         # Reserve a full output before another request. Unknown usage
                         # consumes the reservation but must never become a measurement.

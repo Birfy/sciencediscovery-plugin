@@ -1,3 +1,45 @@
+# ScienceDiscovery 0.9.123 文本盲评与失败恢复
+
+安装包 SHA-256 为 `b0a125e566a2a24e0321e865df50dfafc98308a52fad50307c0ac346025aa418`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14，未修改宿主。对照 [原版 Evolve 技能](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/skills/evolve-design/SKILL.md)、proposal.ts、preflight.ts、probe.py。实际运行原版评分与导入函数，本轮未在原版 Desktop 再做同题生成。
+
+## 桌面步骤与证据
+
+1. 在 WorkSwarm 点「扩展 → 我的扩展 → 创建 → 上传文件创建」。测试配置从 0.9.120 依次升级至中间版 121、122 和交付版 123。install.png、installed.txt 核对 239 个文件，两个启用标记按宿主写入值校验。versions.txt 显示 123 注册成功，宿主仍直连 120。插件自检发现差异后，为当前任务使用新版 stdio 服务。完全退出后重开，proof/boot.txt 三项引擎均返回 123。proof/hot.json 和 boot.json 核对 4 个 MCP 服务的工具清单。
+2. 发送日晷科普任务，在输入框下点击 Evolve。输入「改写日晷科普展板文本，不超过90字。保留日晷借助日影指示地方太阳时，补充地球自转使影子方向改变，说明日晷读数通常与钟表时间不同，阴天可能看不清。|日晷借助日影指示地方太阳时。」。竖线后是原稿。先在 121 输入失效量表，任何非空文本都打 5 分。批准后模型确实打了八次 5 分，拒绝启动搜索，成果数量为 0。见 proof/flat.json、flat-grade.jsonl、flatFailure.png。
+3. 中间版测试限流导致聊天请求 429，关闭测试转发后未匹配草案的消息返回 403，截图中保留旧消息。发现编辑量表会触发额外聊天，以及 122 的重新验证按钮与校验标识不一致。在 123 点击「重新验证」回到第一步，获得新实验 ID。预算没有继承。转发关闭时主对话仍可编辑「量表：…」及「参考材料：…」。见 retry.png、edit.png、proof/retry.json。评分标准见 proof/puctResult.json 的 job.rubric，参考原文见 proof/reference.txt。
+4. 主对话点击两次「确认，继续」，检查原稿、量表、参考材料、4 次基线与 4 次空泛文本对照、模型和 40 次请求上限。点击「确认并启动」。PUCT 在热升级状态通过 sdresearch.evolve_run 实测 1 次扩展，服务返回 0.9.123。记录 v1，见 puctProbe、puctBudget、puctStart、puctProgress、puctResult 截图和 proof/puctResult.json。
+5. 完全退出并重开 WorkSwarm。进入原会话点「看板」，v1 的 job 与重启前一致。发送「重试实验」「改用 OpenEvolve」，沿用原稿和量表，重新确认后完成 v2。见 afterBoot、openEdit、openProbe、openBudget、openStart、openResult 截图。进入另一历史会话，之前 35 版成果前后整体哈希相同，见 prior.png、proof/previous.json。
+6. 点「成果溯源 → 导出研究包 → 下载 .sdresearch」，见 trace.png、reader.png。附件 summary.sdresearch 含本次两个版本、评分卡和复评数值，未含会话全文。按清单核验 6 项，原版流式和内存导入均成功，见 proof/import.txt、exports.json。该格式不包含全部模型输入输出，也不保证再次调用模型能给出相同答案。
+
+## 真实模型与复核
+
+使用已授权的 deepseek-flash。临时本地转发仅接受限定任务，记录请求哈希、HTTP 状态和评分数字，测试结束即关闭。proof 下的 *-grade.jsonl 和 *-write.jsonl 对应实验请求，普通聊天不计入实验。每次评分为一次独立请求，使用相同模型。两次实验原稿和空泛对照的验证中位数为 0.4 与 0。看板展示决定排名的复评值，调用总数还包含量表验证和探索阶段的评分。
+
+| 实验 | 写作请求 | 评分请求 | 原稿复评 | 优选复评 | 归一化总体标准差 |
+|---|---:|---:|---:|---:|---:|
+| PUCT v1 | 1 | 22 | 0.400 | 1.000 | 两者均为 0 |
+| OpenEvolve v2 | 1 | 21 | 0.400 | 1.000 | 两者均为 0 |
+
+分数只代表符合本次量表的程度。原版 validateScorecard 返回 no_constraints 警告。两稿均将影子方向改变和日晷读数不同于钟表时间直接用因果词连接。若要说明时差，还需考虑经度与时区中央经线的差异、均时差等。量表没有对该错误设置否决条件，满分不能当作科学事实核验。
+
+解压验收包后运行以下命令。Python 只读本地证据，核对调用数、数值范围、量表与参考材料哈希、复评中位数、标准差、成果和导出记录。外部调用未保留带密钥的请求，无法凭哈希重建原始流量。
+
+```sh
+sha256sum -c SHA256SUMS
+python3 proof/check.py
+```
+
+如有已构建的上述原版源码，可再次运行原版评分函数和导入器。将 O 设为该源码目录，第一次运行的输出在 proof/original.jsonl 和 proof/import.txt。
+
+```sh
+node proof/original.mjs "$O/services/api/dist/evolution/scorecard.js"
+O="$O" "$O/node_modules/.bin/tsx" proof/import.mts
+```
+
+## 验收边界
+
+测试通过 295 项，另测插件隔离环境解包及程序回放。初次使用未安装 MCP 的开发解释器执行解包检查失败，使用插件自动准备的独立环境重跑通过。archive.log 中 fixture 仅作回归测试。当前主模型兼任写作与评审，未验独立评审模型、原版完整预检、平台打包版、多轮并行文本实验或全部科研功能。插件审批总预算后在搜索前执行量表验证，原版创建阶段即预检。上游热更新问题仍存在。
+
 # ScienceDiscovery 0.9.120 原版导入与预览
 
 安装包 SHA-256 为 `93924930093c4f252194bf5ae4a6c9281b78138c021500e8167b0226d16c5422`。本次验证从 WorkSwarm 导出实验成果，在原版 Desktop 打开、下载、创建独立副本，并在插件阅读器切换有效包和损坏包。
