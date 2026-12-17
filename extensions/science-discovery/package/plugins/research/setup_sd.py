@@ -490,6 +490,17 @@ async def fresh_call(arguments):
                 )
 
 
+def public_terms(value):
+    if not isinstance(value, str) or not 1 <= len(value.strip()) <= 250:
+        return None
+    if re.search(
+        r"[\x00-\x1f]|sk-[\w-]{18,}|-----BEGIN |(?:api[_-]?key|token|password)\s*[:=]"
+        r"|(?:/Users/|/home/|[A-Za-z]:\\)", value, re.I,
+    ):
+        return None
+    return value.strip()
+
+
 async def search(query, source="all", limit=5):
     query = query.strip()
     if not 1 <= len(query) <= 250 or re.search(r"sk-[\w-]{18,}", query):

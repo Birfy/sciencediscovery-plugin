@@ -351,6 +351,20 @@ def composer_controls(state):
     if mode != "tree":
         picks.append(notebook)
     line = row(*picks, gap="none", wrap=True)
+    if mode == "tree" and lookup_active(state):
+        prompt = state["lookup_prompt"]
+        nonce = prompt["nonce"]
+        limit = ((b.get("research") or {}).get("settings") or
+                 ideas.effective_settings(ideas.config(state)))["maxRounds"]
+        label = f"连续运行最多 {limit} 轮" if prompt["all"] else "启动一轮"
+        return column(
+            line,
+            row(text("公开检索词", strong=True), muted("五库联查 · " + label),
+                action("取消", "it_cancel_" + nonce, type="text"), wrap=True),
+            entry("it_terms_" + nonce, "只发送这里的检索词，回车检索并" + label),
+            *([muted(prompt["error"])] if prompt.get("error") else []),
+            gap="sm",
+        )
     if mode == "tree" and b["name"] != "主问题":
         if not b.get("research") or state.get("idea_live"):
             return column(line, tree_launch(state), gap="sm")
@@ -1598,6 +1612,22 @@ def study_token(s):
     return lab.digest(assist.signature(s, "ideas") + str(s.get("study_nonce", 0)))[:14]
 
 
+def lookup_active(s):
+    pending = s.get("lookup_prompt")
+    return (pending and not s.get("idea_live") and ideas.can_lookup(s)
+            and pending["token"] == study_token(s))
+
+
+def offer_lookup(s, continuous=False):
+    if s.get("idea_live") or not ideas.can_lookup(s):
+        return False
+    s.pop("it_edit", None)
+    s["lookup_prompt"] = dict(
+        nonce=uuid.uuid4().hex[:16], token=study_token(s), all=continuous
+    )
+    return True
+
+
 def end_action(s, key):
     """Bind the two clicks to this exact branch and revision, never a later run."""
     if s.get("idea_live") or not conversation.current(s).get("research") or not ideas.plan(s):
@@ -1640,15 +1670,8 @@ def tree_launch(s):
             action("启动研究", "it_once_" + token, color="blue", variant="solid")
         )
         choices = [("edit", "收起参数" if s.get("it_edit") else "研究参数")]
-        query = b.get("objective", b["name"])
-        if (
-            not b.get("skip_lookup")
-            and not b.get("retrieved")
-            and not conversation.accepted(s)
-            and len(query) <= 250
-            and "\n" not in query
-        ):
-            choices.append(("lookup", "检索并启动 · 向五库发送课题"))
+        if ideas.can_lookup(s):
+            choices.extend([("lookup", "检索并启动"), ("lookupall", "检索并连续运行")])
         choices.append(
             (
                 "all",
@@ -1754,7 +1777,7 @@ def chat_card(s, *, compact=False):
                 cards.append(muted("研究已结束。已保留节点和成果，继续探索请新建课题。"))
         else:
             return tree_launch(s)
-        if not live and ideas.plan(s):
+        if not live and ideas.plan(s) and not lookup_active(s):
             token = study_token(s)
             prompt = s.get("end_prompt") or {}
             if prompt.get("token") == token:
@@ -1768,10 +1791,14 @@ def chat_card(s, *, compact=False):
                     gap="sm",
                 ),))
             links.append(
-                action("继续研究", "it_once_" + token, color="blue", variant="solid")
+                action("继续研究" if r.get("calls") else "启动研究", "it_once_" + token, color="blue", variant="solid")
             )
             if r["settings"]["maxRounds"] - r["round"] + bool(r.get("batch")) > 1:
                 links.append(action("连续运行", "it_all_" + token, type="text"))
+            if ideas.can_lookup(s):
+                links.append(menu("it_more_" + token, "检索选项", [
+                    ("lookup", "检索并启动"), ("lookupall", "检索并连续运行")
+                ], text("检索", size="small")))
             links.append(action("结束研究", "it_finish_" + token, type="text"))
         if r and not live:
             links.append(action("节点实验", "it_experiment", type="text"))
@@ -2999,7 +3026,7 @@ class Research:
     async def chat_refresh(self, ops, state):
         await self.repaint(ops, dict(request=state.get("chat_request")))
 
-    async def run_study(self, ops, s, kind):
+    async def run_study(self, ops, s, kind, query=None):
         sid = self.sid(ops)
         if sid in self.jobs or not ideas.plan(s):
             return
@@ -3023,6 +3050,12 @@ class Research:
                 await self.chat_refresh(ops, unpack(snap))
                 return
             b = conversation.current(s)
+            if kind == "lookup" and query is None:
+                if not offer_lookup(s):
+                    s["chat_note"] = "研究材料已固定或已跳过检索。如需重新检索，请新建课题。"
+                await persist()
+                return
+            s.pop("lookup_prompt", None)
             b.pop("study_error", None)
             s.pop("end_prompt", None)
             live_token = uuid.uuid4().hex[:16]
@@ -3031,7 +3064,7 @@ class Research:
             s["page"] = "tree"
             s.pop("it_edit", None)
             s["idea_live"] = dict(
-                token=live_token, message="正在启动研究…" if kind != "lookup" else "正在连接文献库…"
+                token=live_token, message="正在启动研究…" if query is None else "正在连接文献库…"
             )
             await persist()
             try:
@@ -3044,28 +3077,18 @@ class Research:
                 )
                 await persist()
                 return
-            if kind == "lookup":
-                query = b.get("objective", b["name"])
-                if (
-                    b.get("skip_lookup")
-                    or len(query) > 250
-                    or "\n" in query
-                    or b.get("research")
-                ):
+            if query is not None:
+                if (not ideas.can_lookup(s) or not setup_sd.public_terms(query)
+                        or b.get("research", {}).get("modelId", name) != name):
                     s.pop("idea_live", None)
-                    s["chat_note"] = "无法检索该课题，请使用简短的公开关键词。"
+                    s["chat_note"] = "课题、检索词或会话模型已变化，请重新确认。"
                     await persist()
                     return
                 s["idea_live"] = dict(token=live_token, message="检索公开题录…")
                 await persist()
                 try:
                     papers = await asyncio.wait_for(setup_sd.search(query), timeout=23)
-                    if not papers["rows"]:
-                        raise ValueError()
-                    b.update(
-                        papers=papers, retrieved=papers["rows"],
-                        lookup={k: v for k, v in papers.items() if k != "rows"},
-                    )
+                    ideas.bind_lookup(s, papers, name)
                 except Exception:
                     s.pop("idea_live", None)
                     s["chat_note"] = (
@@ -3131,6 +3154,9 @@ class Research:
                         s["study_nonce"] = s.get("study_nonce", 0) + 1
                         if (
                             b.get("research", {}).get("status") != "paused"
+                            or b["research"]["round"] < number
+                            or b["research"].get("batch")
+                            or b["research"].get("version") == r.get("version")
                             or stop.is_set()
                         ):
                             break
@@ -3186,6 +3212,7 @@ class Research:
                 for k in (
                     "idea_live",
                     "it_edit",
+                    "lookup_prompt",
                     "chat_note",
                     "pending",
                     "chat_target",
@@ -3369,12 +3396,34 @@ class Research:
                 await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                 await self.chat_refresh(ops, state)
                 return receipt
+            if key.startswith(("it_terms_", "it_cancel_")):
+                if (sid in self.jobs or not lookup_active(state)
+                        or key.split("_", 2)[2] != state["lookup_prompt"]["nonce"]):
+                    return receipt
+                prompt = state["lookup_prompt"]
+                if key.startswith("it_cancel_"):
+                    state.pop("lookup_prompt")
+                else:
+                    terms = setup_sd.public_terms(data.get("data", {}).get("value"))
+                    if terms and not running and event.event_input.target.slot_id == BAR:
+                        await self.run_study(ops, state, "all" if prompt["all"] else "once", terms)
+                        return receipt
+                    prompt["error"] = ("请等当前回复结束后再提交。" if running else
+                                       "请填写 1–250 个字符的公开检索词，勿包含密钥和本机路径。")
+                await recovery.put(ops, STATE, state, expected_version=snapshot.version)
+                await self.chat_refresh(ops, state)
+                return receipt
             if key.startswith("it_more_"):
                 choice = data.get("data", {}).get("key")
-                if choice not in ("all", "lookup", "edit") or key[8:] != study_token(
+                if choice not in ("all", "lookup", "lookupall", "edit") or key[8:] != study_token(
                     state
                 ):
                     await self.chat_refresh(ops, state)
+                    return receipt
+                if choice in ("lookup", "lookupall"):
+                    if sid not in self.jobs and offer_lookup(state, choice == "lookupall"):
+                        await recovery.put(ops, STATE, state, expected_version=snapshot.version)
+                        await self.chat_refresh(ops, state)
                     return receipt
                 key = "it_edit" if choice == "edit" else "it_" + choice + "_" + key[8:]
             if key.startswith(("it_finish_", "it_keep_", "it_end_")):
@@ -3390,7 +3439,7 @@ class Research:
                 if sid in self.jobs:
                     await self.chat_refresh(ops, state)
                     return receipt
-                if not ideas.plan(state) or key.split("_", 2)[-1] != study_token(state):
+                if lookup_active(state) or not ideas.plan(state) or key.split("_", 2)[-1] != study_token(state):
                     state["chat_note"] = "研究状态已更新，请按当前课题重新启动。"
                     await recovery.put(ops, STATE, state, expected_version=snapshot.version)
                     await self.chat_refresh(ops, state)
@@ -4168,6 +4217,7 @@ class Research:
                     + state["branches"][data["ix"]]["name"],
                 )
                 state.pop("it_edit", None)
+                state.pop("lookup_prompt", None)
                 if data.get("job_kind") == "local":
                     state["chat_note"] = (
                         "文件已就绪，仅预览。"

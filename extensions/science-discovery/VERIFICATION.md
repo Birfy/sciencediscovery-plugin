@@ -1,3 +1,27 @@
+# ScienceDiscovery 0.9.79 研究树公开检索词与连续运行
+
+WorkSwarm 0.2.11.beta1，Debian 13 x86_64，Electron 43.7.6 个人模式，从 0.9.78 覆盖安装。未修改宿主。[原版研究树文档](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/core/idea-tree.md) 规定启动前整理材料，探索时不再联网补资料，后续轮次保留已有结果。本次复测插件桌面，未在原版 Desktop 同步复跑该模型任务。
+
+安装包 SHA-256 为 `d3d24b8543c9a3999039e8805c823f9acb9b2706848a69b3e1066d02f5df89fc`。
+
+| 入口与实测操作 | 结果 | 验收材料 |
+|---|---|---|
+| 进入「扩展 → 我的扩展 → 创建 → 上传文件创建」，确认安装 | 核对 231 个文件。宿主的 MCP 连接仍回报 78，插件识别旧进程并在本次执行中启用 79。17 项技能没有长短名双装，skill-creator 沿用宿主内置项，citation-reviewer 仍为停用。三个服务共 52 个不同名工具 | upload.png、installed.txt、versions.txt、proof/inventory.json |
+| 新建主会话，发送「研究树：urban heat island 城市树冠覆盖率是否能降低夏季白天地表温度？本轮只登记问题，不调用任何工具，等待我从『选项』填写公开关键词并启动。」回复结束后在「选项 → 研究参数」选快速，点「检索并启动」再取消 | 一轮入口弹出独立检索词输入框，取消后回到启动栏。模型回复仍在刷新时曾有一次菜单关闭，回复结束后重开成功 | form.png |
+| 选择「检索并连续运行」，先输入示例路径再改为 urban heat island，回车确认 | 路径被拒绝，仍可修改，没有创建版本。有效查询只使用输入的英文词组，未把课题和操作要求拼入查询。Crossref、arXiv、PubMed、OpenAlex 各返回 5 条，Europe PMC 未返回可用结果。去重后取 5 条，其中两条带 520 字符的摘要片段，0 条手选引用 | continuous.png、invalid.png、progress.png、proof/materials.txt |
+| 启动后在主会话下方点「看板」，不再手动推进 | 第一轮 17 次请求，7 个节点，候选 3 和 6（界面编号 04、07）得分 6.65、7.05。自动进入第二轮，保留 v1 | evaluate.png、next.png、proof/first.json |
+| 第二轮结束，查看「成果 → 溯源」，点「导出研究包 → 下载 .sdresearch」 | 新增 4 个节点，18 次请求，新增两个候选的得分为 5.2 和 5.7。共 11 个节点、4 个候选，第一轮得分 7.05 的方案仍为最佳。两版各附 5 条命中，CSL 记录未自动计作核验通过的引用 | finish.png、trace.png、final.png、proof/version*.json、report*.md、run.json |
+| 完全退出 WorkSwarm，重启后从任务列表打开同一会话，点「看板 → 成果 → 导出研究包」，再次下载 | 在宿主接口核对 PUCT、OpenEvolve、研究树均回报 0.9.79 就绪。刚启动时上次自检提示仍在，稍后已刷新。17 项技能匹配、9 个专家模板标识和 52 个工具的名称均未变化。两份研究包的导出标识和时间不同，6 个工作区对象 SHA-256 逐一相同 | reopen.png、restart.png、proof/restarted.txt、ready.txt、workspace.json、installed.json、reopened.json、postrestart.json |
+
+解压验收包，执行 `python3 proof/check.py`。脚本用三位评审各自的模型分数乘权重 0.40、0.35、0.25 求和，检查每个候选、累计最佳、每轮调用数、材料、来源和正文摘要，并对比第一轮结束时保存的版本及两次导出。用 `sha256sum -c SHA256SUMS` 检查验收包文件。验收材料只含公开课题的模型产出、记录、截图和调用元数据，不含凭据、私有会话或模型推理过程。
+
+实际使用宿主选择的 deepseek-flash，测试转发器仅统计请求并转发至指定接口。两次主会话相关请求另计。研究树的 35 次请求均返回 HTTP 200、正常结束，合计报告 120,680 token，首末请求相隔约 274 秒。每次模型请求的资料哈希相同。题录只代表检索命中，未取得全文或实际城市观测数据，分数仅用于比较方案，无法据此断言降温效果。
+
+限制与后续验证
+
+- 公开检索词输入框只控制研究树的这两个检索启动入口。课题仍交给会话模型处理，主会话的其他工具有各自的授权与网络行为。路径和疑似凭据过滤无法识别全部敏感内容。
+- 当前测试配置只有上述三个本地 MCP 服务。没有验证其他第三方同名服务。桌面节点序号包含根节点，与导出中的内部 ID 有一位差异。此次完整指令被保留在课题中，导出页标题有截断。
+- 本轮未测 macOS、Windows、标准或深入模式、其他学科模板、全新安装和第三方授权变化。197 项自动化测试及 PUCT、OpenEvolve 的安装包与回放检查通过。包含固定响应的检查仅作回归，本轮未对这两个引擎重新进行桌面实跑。其余差距见 PARITY.md。
 # ScienceDiscovery 0.9.78 文献工具去重与真实调用
 
 WorkSwarm 0.2.11.beta1，Debian 13 x86_64，Electron 43.7.6 个人模式，从 0.9.77 覆盖安装。未修改宿主。参照 [原版文献调研教程](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/domains/literature-research.md)，实测宿主接口和桌面主会话，未复跑原版全篇调研任务。

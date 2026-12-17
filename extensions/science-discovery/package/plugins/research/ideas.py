@@ -74,6 +74,40 @@ def include_searches(plan, searches):
     )
 
 
+def can_lookup(s):
+    """Only before the first engine request. Replays always use frozen evidence."""
+    from .conversation import current, accepted
+
+    b = current(s)
+    if not plan(s) or b.get("skip_lookup") or b.get("retrieved") or accepted(s):
+        return False
+    r = b.get("research")
+    if not r:
+        return True
+    if (r["status"] != "paused" or r["round"] or r.get("calls") or r["batch"]
+            or r.get("activities") or r.get("version")):
+        return False
+    data = json.loads(r["materials"])
+    return not any(data.get(k) for k in ("retrieved", "lookup", "citations", "context"))
+
+
+def bind_lookup(s, papers, model):
+    """Create or enrich a still unstarted study, preserving its ID and evidence."""
+    from .conversation import current
+
+    if not can_lookup(s) or not papers.get("rows"):
+        raise ValueError("Study or papers unavailable")
+    b = current(s)
+    r = b.get("research") or start(plan(s), model)
+    if model != r["modelId"]:
+        raise ValueError("Research model changed")
+    material = json.loads(r["materials"])
+    material.update(retrieved=papers["rows"],
+                    lookup={k: v for k, v in papers.items() if k != "rows"})
+    r.update(materials=json.dumps(material, ensure_ascii=False), updatedAt=now())
+    b.update(papers=papers, research=r, showResearch=True)
+
+
 def end_study(s):
     """Settle a stopped run in place, keeping its batch and completed evidence."""
     b = s["branches"][s["active"]]

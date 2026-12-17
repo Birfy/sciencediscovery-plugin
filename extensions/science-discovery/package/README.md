@@ -1,8 +1,8 @@
-# ScienceDiscovery 0.9.78 · WorkSwarm 科研系统扩展
+# ScienceDiscovery 0.9.79 · WorkSwarm 科研系统扩展
 
 0.9.78 合并了四个重复的文献工具。按名称调用 `arxiv_search`、`arxiv_get_paper`、`pubmed_search` 和 `europe_pmc_search` 时，请使用 WorkSwarm 管理的 `sdsources`。原有 `sdliterature.search` 仍支持五库联查、按库查询、DOI 和 arXiv 编号。若之前手动授权了这四个旧入口之一，请在宿主中核对新工具再重新授权。插件不会转移旧授权。升级后请完全退出并重启 WorkSwarm，让旧连接退出。
 
-研究树启动前，点「选项 → 检索并启动」会将课题发往五个公开文献库。仅使用可以公开的关键词。如果模型在同一轮「研究树：课题」对话先调用检索工具再创建研究，最多随附 10 条按 DOI 或来源编号去重的题录。检索时间、未响应的库、每条题录的来源和可用摘要片段（最多 520 字符）随研究资料固定，后续检索不会替换它们。可在「成果 → 溯源」核对。研究包的 `research/references/` 按版本导出 CSL JSON，`retrieved` 表示检索命中，`selected` 表示手动收录的题录。作者最多保留五位，正式引用前请核对原文。
+研究树启动前，在「选项 → 检索并启动」单独填写公开检索词，按回车提交给五个文献库。选择「检索并连续运行」可在检索一次后连续探索。该入口只发送填写的关键词。主会话助手仍可自行检索公开资料，不希望检索时请在课题中明确写「不联网」。如果模型在同一轮「研究树：课题」对话先调用检索工具再创建研究，最多随附 10 条按 DOI 或来源编号去重的题录。检索时间、未响应的库、每条题录的来源和可用摘要片段（最多 520 字符）随研究资料固定，后续检索不会替换它们。可在「成果 → 溯源」核对。研究包的 `research/references/` 按版本导出 CSL JSON，`retrieved` 表示检索命中，`selected` 表示手动收录的题录。作者最多保留五位，正式引用前请核对原文。
 
 目标是 WorkSwarm v0.2.11.beta1 本机个人部署。扩展 ID 为 science.discovery.native，包含网关外观和科研两个成员。复用原生会话、模型、目录、技能、专家和 MCP。没有修改 WorkSwarm。安装前请信任来源，系统扩展能在宿主进程运行 Python。
 
@@ -28,16 +28,16 @@
 
 ## 安装
 
-0.9.78 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
+0.9.79 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
 
 在扩展页上传整个 ZIP，或在 WorkSwarm 会话发送安装命令。按本机实际位置修改绝对路径。
 
 ```text
-/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.78.zip"
+/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.79.zip"
 /extension query science.discovery.native
 ```
 
-macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.78.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.78.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
+macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.79.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.79.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
 
 ## 后端环境与自检
 

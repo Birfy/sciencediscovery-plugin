@@ -309,17 +309,15 @@ def authorized(q, tree=False):
 async def literature(ops, turn, state, args):
     from .extension import STATE, unpack
 
-    query = args.get("query")
+    if state.get("mode") == "tree" and (
+        conversation.current(state).get("skip_lookup") or turn.get("job_kind") == "lookup"
+    ):
+        return dict(error="课题已跳过检索或正等待用户单独确认公开检索词。")
+    query = setup_sd.public_terms(args.get("query"))
     source = args.get("source", "all")
     limit = args.get("limit", 5)
     if (
-        not isinstance(query, str)
-        or not 1 <= len(query.strip()) <= 250
-        or re.search(
-            r"sk-[\w-]{18,}|[\r\n\x00]|-----BEGIN |(?:api[_-]?key|token|password)\s*[:=]|(?:/Users/|/home/|[A-Za-z]:\\)",
-            query,
-            re.I,
-        )
+        not query
         or source not in SOURCES
         or type(limit) is not int
         or not 1 <= limit <= 10
