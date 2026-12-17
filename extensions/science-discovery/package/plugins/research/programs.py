@@ -9,6 +9,10 @@ class ExperimentError(ValueError):
     pass
 
 
+class SearchDisconnected(ExperimentError):
+    """The host connection ended without returning a final result."""
+
+
 # See SD packages/schema/src/evolve-budget.ts. The larger ceiling is
 # opt-in and does not change reasoning options on the host's provider.
 EXTENDED = {"puct": 96_000, "openevolve": 128_000}

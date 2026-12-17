@@ -222,11 +222,9 @@ async def from_history(ops, state, run_id, index):
                 objective=job["objective"], link=anchor)
     return _fork(state, meta, version, candidate, evaluator, selected=index == job["winner"])
 
-def interrupted(state):
-    """Only evaluated candidates of the last unfinished run on this branch."""
-    d = state.get("design") or {}
-    if (state.get("mode") != "evolve" or d.get("kind") != "program" or d.get("step") != 4
-            or d.get("status") not in {"cancelled", "failed"} or d.get("ix") != state.get("active")
+def _scored(d):
+    if (d.get("kind") != "program" or d.get("step") != 4
+            or d.get("status") not in {"cancelled", "failed"}
             or not d.get("id") or not d.get("probe") or d.get("job")):
         return []
     sources = d.get("checkpointSources", {})
@@ -235,9 +233,42 @@ def interrupted(state):
             and str(n["index"]) in sources]
 
 
+def interrupted(state):
+    d = state.get("design") or {}
+    if state.get("mode") != "evolve" or d.get("ix") != state.get("active"):
+        return []
+    return _scored(d)
+
+
+def keep_interrupted(state, old):
+    """Keep up to three prior sources in this session. Never carry approvals."""
+    if not _scored(old):
+        return
+    keys = ("id", "status", "step", "ix", "link", "input", "kind", "draft", "algorithm",
+            "metric", "direction", "bounds", "objective", "progress", "checkpointSources",
+            "files", "hashes")
+    saved = {k: old[k] for k in keys if k in old}
+    saved["probe"] = {"value": old["probe"].get("value")}
+    prior = [d for d in state.get("interruptedRuns", []) if d["id"] != old["id"]]
+    state["interruptedRuns"] = (prior + [saved])[-3:]
+
+
+def previous_interruptions(state):
+    d = state.get("design") or {}
+    if (state.get("mode") != "evolve" or not d.get("id")
+            or (d.get("step") and d.get("status") not in {"done", "cancelled", "failed"})):
+        return []
+    return [(old, _scored(old)) for old in reversed(state.get("interruptedRuns", []))
+            if old.get("ix") == state.get("active") and _scored(old)]
+
+
 async def from_interrupted(ops, state, run_id, index):
     old = state.get("design") or {}
-    node = next((n for n in interrupted(state) if n["index"] == index), None)
+    candidates = interrupted(state)
+    if old.get("id") != run_id:
+        old, candidates = next(((d, ns) for d, ns in previous_interruptions(state)
+                                if d["id"] == run_id), ({}, []))
+    node = next((n for n in candidates if n["index"] == index), None)
     if not node or type(index) is not int or old["id"] != run_id:
         raise programs.ExperimentError("原实验或分支已变化，请重新选择。")
     code = old["checkpointSources"][str(index)]

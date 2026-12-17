@@ -15,7 +15,7 @@ _locks = WeakKeyDictionary()
 _WORKER = os.urandom(16).hex()
 # Never restore UI actions, file grants, approvals, pending model calls or tool responses.
 FIELDS = ("mode depth budget width template direction branches active seq versions "
-          "experiments export_drafts design algorithm origins sd_history page plain_chat").split()
+          "experiments export_drafts interruptedRuns design algorithm origins sd_history page plain_chat").split()
 
 
 def location(ops, ref):
@@ -62,10 +62,10 @@ def clean(state):
     d = data.get("design")
     if d:
         d = data["design"] = dict(d, auto=False)
-        for key in ("launch", "request", "adjust", "new", "migrated"):
+        for key in ("launch", "request", "adjust", "new", "migrated", "pendingModel", "source_job", "fork_error"):
             d.pop(key, None)
         if d.get("status") == "running":
-            d.update(status="failed", error="上次搜索中断。已保留进展，请重新确认后重试。")
+            d.update(status="failed", interruption=True, error="服务已重启，上次搜索已中断。")
         if d.get("status") == "design" and d.get("step"):
             d.update(step=1, history=[])
             d.pop("probe", None)

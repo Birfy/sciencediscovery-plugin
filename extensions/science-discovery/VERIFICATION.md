@@ -1,3 +1,27 @@
+# ScienceDiscovery 0.9.105 桌面重启与实验恢复
+
+安装包 SHA-256 为 `f577cf3be4fa202ca463c5b9487d406f25cd8bb172fe9127f7e3d2f83c767a4d`。Debian 13 x86_64 容器，Xvfb，Python 3.12.14，Electron 43.7.6，个人模式，未修改宿主。WorkSwarm 使用 [v0.2.11.beta1 的源码](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753)，运行入口 main.cjs 与该标签的 Git blob 一致。标签内 Electron package.json 标为 0.2.5.beta1，顶层 pyproject.toml 标为 0.2.9.beta5。测试为开发构建，未覆盖正式分发包或 macOS。
+
+对照 SD 固定提交的 [PUCT](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/puct_engine.py#L1132) 与 [OpenEvolve](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/openevolve_engine.py#L868)。两处实现都拒绝仅靠序号恢复引擎。插件允许重新选择已评分程序作为基线，生成新实验 ID 并重新确认。每个会话最多额外保留 3 次符合条件的中止记录，仅供原分支选择。尚未重建原搜索树或种群，也未验证原版完整 UI 的恢复路径。
+
+| 桌面操作 | 实测结果 | 验收包内证据 |
+|---|---|---|
+| 0.9.104 在节点 6 确认 PUCT，显示 1/4 时向测试 Electron 主进程发 SIGTERM，重新启动 | 基线和候选 #1 留存，原先只显示检查模型、样本和宿主连接的笼统提示。既有 12 个成果版本未变 | prior104.png、proof/beforequit.json、proof/onexit.json |
+| 上传 0.9.105，打开相同会话，点「重新验证」 | 核验安装文件 235 项。旧记录仍保留原提示。新设计回到第 1 步。宿主 MCP 仍返回 0.9.104，插件改用本版服务。完全退出后再开，宿主三项检测均返回 0.9.105 | install105.png、installed.txt、versions.txt、upgrade.png、retry.png、proof/upgrade.json、proof/retry.json、proof/boot.txt |
+| 确认试跑和四次扩展，PUCT 进度为 1/4 时退出桌面 | 网关关闭前仍完成 4 个候选的实际评估，生成 v13。退出窗口和主动点击停止有不同效果。前 12 版未变，实验列表按 10 条滚动。成果、节点 6 与 MCP 工具记录的运行 ID 一致 | probe.png、budget.png、running.png、finished13.png、proof/stop105.json、proof/onexit105.json、proof/result13.json |
+| 选基线，选择先前中止的 PUCT 候选 #1，再次确认试跑 | 即使已有 v13，仍能选回旧实验。新设计复评通过，进入第 2 步 | history.png、archived.png、chosen.png、validated.png、proof/fork.json |
+| 新建 OpenEvolve，发送「验证节点 6：work/stop105/run.json」，确认四次扩展，1/4 时再次发 SIGTERM | 本次在最终结果返回前断开。重启后显示已中断，只有基线与候选 #1 计分，没有留出测试、优选或 v14，没有自动重跑。重启前后记录相同 | budgetOpen.png、runningOpen.png、reopened.png、proof/openRunning.json、proof/openStopped.json、proof/openRestart.json |
+| 新实验 → 选基线 → 最近中止的 OpenEvolve → #1 → 确认，继续 | 能同时看到两次中止记录。两种引擎的 #1 都是 β = −0.07，复评 MAE 都为 0.045106880289，停在第 2 步等待确认。两次沿用均未复用授权 | both.png、openPick.png、openStart.png、openValidated.png、proof/openFork.json |
+| 对比升级前、热升级及两次重启后的服务、技能和专家清单 | 4 项服务、17 个技能和 9 个专家模板清单一致。未在本轮逐项调用 | proof/resources.json、proof/hot.json、proof/reboot.json、proof/final.json、proof/afterboot105.txt |
+
+## 独立核算
+
+解压后执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。复算只使用标准库，通过语法树读取常量，由三角恒等式独立计算五点差分误差，不加载插件或执行候选。复评分片共 576 点，留出分片共 288 点。基线和四个候选的复评 MAE 依次为 0.045383033473、0.045106880289、0.045286191411、0.045190550064、0.045111312661。PUCT 选择 #1，留出 MAE 从 0.045233081870 降至 0.045187018903，下降约 0.102%。此结论只适用于该组样本。
+
+本轮为项目程序实验，实际使用 sdresearch 和 bwrap，模型调用 0 次。清单位于 proof/run.json。PUCT 使用 measure.py，OpenEvolve 在其单独项目目录中使用 long.py 的内容作为 measure.py。两者分别对部分参数等待 3 秒或 4 秒以留出退出操作时间，计算公式相同。单元测试 251 项通过，archive.log 与 replay.log 是补充检查。未覆盖模型生成中断、强杀整个进程组、停电恢复或所有功能。
+
+Linux 开发容器退出时三次出现宿主服务树未关闭的告警，退出后对应进程组只剩僵尸 esbuild。已整理独立复现报告，未验证实际安装更新是否受阻。热升级后宿主 MCP 仍可能指向旧进程，插件的版本检测和独立处理仅覆盖插件自身的任务。
+
 # ScienceDiscovery 0.9.104 中止程序实验后沿用候选
 
 安装包 SHA-256 为 `0b2b6ff673c6cb168958b63e28c61f680979f19d418695a61d25bd6ad9f06e7e`。测试环境为 Debian 13 x86_64、Electron 43.7.6、WorkSwarm 0.2.11.beta1 开发版个人模式。没有改动宿主。对照原版 [停止原因及是否允许留出测试](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/cancellation.py#L18) 和 [候选源码保存](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/candidates.py#L64)。本轮测用户主动停止，未测预算耗尽后的收尾。

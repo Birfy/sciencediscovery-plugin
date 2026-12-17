@@ -134,6 +134,8 @@ def create(s, q, flags=None):
     # Chat commands, panel actions and model tools all replace the same design.
     old = s.get("design")
     if old and old.get("status") in ("done", "cancelled", "failed"):
+        from . import design
+        design.keep_interrupted(s, old)
         history = {**s.get("sd_history", {}), old["id"]: summary(old)}
         s["sd_history"] = dict(list(history.items())[-64:])
     flags = flags or {}

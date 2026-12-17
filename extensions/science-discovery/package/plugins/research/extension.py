@@ -277,17 +277,29 @@ def composer_controls(state):
         d = state.get("design")
         sources = design.history(state)
         partial = design.interrupted(state)
-        if sources or partial:
+        previous = design.previous_interruptions(state)
+        if sources or partial or previous:
+            archived = next(((old, nodes) for old, nodes in previous
+                             if old["id"] == d.get("source_job")), None)
             origin = next(((v, j) for v, j in sources if j["id"] == d.get("source_job")), None)
             choices = [("winner", "沿用优选")] if design.reusable(state) else []
             for n in partial:
                 choices.append((f"partial-{n['index']}", f"本次 · 候选 #{n['index']} · {n['score']:.6g}"))
+            for i, (old, nodes) in enumerate(previous, 1):
+                source = f"节点 {old['link']['number']}" if old.get("link") else old["metric"]
+                choices.append((old["id"], f"中止 {i} · {experiment.algorithm(old)} · {source} · {len(nodes)} 个候选"))
             for v, j in sources:
                 method = "PUCT" if j["method"] == "puct" else "OpenEvolve"
                 choices.append((j["id"], f"v{v['id']} · {method} · {j['metric']}"))
             caption = f"v{origin[0]['id']}" if origin else "选基线"
+            if archived:
+                caption = f"中止 {previous.index(archived) + 1}"
             picks.append(menu("ed_origin_" + d["id"], "选择历史实验", choices, text(caption, size="small")))
-            if origin:
+            if archived:
+                old, nodes = archived
+                options = [(f"{old['id']}:{n['index']}", f"#{n['index']} · 候选 · {n['score']:.6g}")
+                           for n in nodes]
+            elif origin:
                 job = origin[1]
                 options = []
                 for n in job["nodes"]:
@@ -296,6 +308,7 @@ def composer_controls(state):
                     i = n["index"]
                     kind = "优选" if i == job["winner"] else ("基线" if i == 0 else "候选")
                     options.append((f"{job['id']}:{i}", f"#{i} · {kind} · {n['score']:.6g}"))
+            if origin or archived:
                 picks.append(menu("ed_candidate_" + d["id"], "候选及复评分", options,
                                   text("选择候选", size="small")))
                 line = row(*picks, simple("返回", "ed_back_" + d["id"]), gap="none", wrap=True)
@@ -314,8 +327,8 @@ def composer_controls(state):
                 simple("自动" if d and d.get("auto") else "逐步确认", "ed_pace")
             )
         elif d["status"] != "running":
-            if sources or partial or design.reusable(state):
-                if not sources and not partial:
+            if sources or partial or previous or design.reusable(state):
+                if not sources and not partial and not previous:
                     picks.append(simple("沿用优选", "ed_fork_" + d["id"]))
                 picks.append(simple("", "ed_new", icon="plus", **{"aria-label": "新实验"}))
             else:
@@ -1325,13 +1338,16 @@ def view(slot, state, image_url=None, files=None, preview=None):
             status = d["status"]
             color = {"done": "success", "failed": "error", "cancelled": "default",
                      "unsupported": "warning"}.get(status, "processing")
+            interrupted = status == "failed" and d.get("interruption")
+            if interrupted:
+                color = "warning"
             job = d.get("job") or {}
             nodes = job.get("nodes") or d.get("progress") or []
             count = sum(x["index"] != 0 for x in nodes)
             summary = comparison(d, job)
             blocks = [
                 section("实验进展", row(tag(experiment.algorithm(d), "default"),
-                                    tag(experiment.STATUS[status], color))),
+                                    tag("已中断" if interrupted else experiment.STATUS[status], color))),
                 text(d["objective"] if len(d["objective"]) <= 110 else
                      d["objective"][:110].rstrip() + "…"),
             ]
@@ -1356,6 +1372,13 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 )
             elif status == "done":
                 blocks.append(card(text(experiment.describe(d))))
+            elif interrupted:
+                blocks.append(card(column(
+                    section("搜索中断", muted(f"已计分 {count} / {d['rounds']}")),
+                    text(d["error"]),
+                    muted("未生成成果。重新验证会从第 1 步开始，不会自动继续搜索。"),
+                    gap="sm",
+                )))
             else:
                 heading = experiment.TITLES[d["step"]]
                 if status in ("failed", "cancelled", "unsupported"):
@@ -1372,12 +1395,12 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 )))
             partial = design.interrupted(state)
             if partial:
-                blocks.append(muted(f"保留了 {len(partial)} 个已计分候选。可在主对话点「选基线」重新验证，未生成成果。"))
+                blocks.append(muted(f"保留了 {len(partial)} 个已计分候选。可在主对话点「选基线」重新验证。"))
             if status == "failed" and mode == "evolve" and d["ix"] == ix:
                 short = d["kind"] == "program" and "输出上限" in (d.get("error") or "")
                 blocks.append(row(
                     action("重新验证", f"ed_retry_{d['id']}_{d['step']}", type="primary"),
-                    muted(("重试时请求精简代码。" if short else "") + "确认前不会启动搜索。"),
+                    *([] if interrupted else [muted(("重试时请求精简代码。" if short else "") + "确认前不会启动搜索。")]),
                     wrap=True,
                 ))
             if d["kind"] == "codec" and d.get("probe"):
@@ -3139,7 +3162,7 @@ class Research:
         cancel = threading.Event()
 
         async def work():
-            async def publish(n=None, job=None, error=None):
+            async def publish(n=None, job=None, error=None, *, interruption=False):
                 for _ in range(3):
                     snap = await recovery.get(ops, STATE)
                     state = unpack(snap)
@@ -3153,7 +3176,7 @@ class Research:
                         return
                     if error:
                         live.pop("pendingModel", None)
-                        live.update(status="failed", error=error)
+                        live.update(status="failed", error=error, interruption=interruption)
                     elif job:
                         experiment.save(state, live, job)
                     elif n:
@@ -3197,7 +3220,9 @@ class Research:
                     await publish(
                         error=str(exc)
                         if isinstance(exc, experiment.programs.ExperimentError)
-                        else "本次搜索未完成。检查模型、样本和宿主连接后发送「重试」。"
+                        else "本次搜索未完成。请检查项目文件和科研服务。" if d.get("local")
+                        else "本次搜索未完成。检查模型、样本和宿主连接后发送「重试」。",
+                        interruption=isinstance(exc, experiment.programs.SearchDisconnected),
                     )
             finally:
                 cancel.set()
@@ -3665,7 +3690,8 @@ class Research:
                         or key.split("_", 2)[2] != old["id"] or event.event_input.target.slot_id != BAR):
                     return receipt
                 choice = data.get("data", {}).get("key")
-                sources = {j["id"] for _, j in design.history(state)}
+                previous = {old_run["id"] for old_run, _ in design.previous_interruptions(state)}
+                sources = {j["id"] for _, j in design.history(state)} | previous
                 d = old
                 try:
                     if key.startswith("ed_fork_") or (key.startswith("ed_origin_") and choice == "winner"):
@@ -3686,7 +3712,8 @@ class Research:
                         if (run_id != old.get("source_job") or run_id not in sources
                                 or not re.fullmatch(r"[0-9]{1,6}", number)):
                             return receipt
-                        d = await design.from_history(ops, state, run_id, int(number))
+                        fork = design.from_interrupted if run_id in previous else design.from_history
+                        d = await fork(ops, state, run_id, int(number))
                     else:
                         return receipt
                 except experiment.programs.ExperimentError as exc:

@@ -226,10 +226,21 @@ async def run(kind, payload, model, emit, stop):
         raise
     except TimeoutError:
         raise programs.ExperimentError("等待 sdresearch 响应超时，请在工具与资源中重新自检。") from None
-    except (OSError, ValueError, KeyError, ImportError) as exc:
-        raise programs.ExperimentError(
-            f"sdresearch 通信异常（{type(exc).__name__}），请在工具与资源中重新自检。"
-        ) from None
+    except Exception as exc:
+        # Import lazily so dependency checks and offline archive tools still work.
+        try:
+            from websockets.exceptions import ConnectionClosed
+        except ImportError:
+            ConnectionClosed = ConnectionError
+        if isinstance(exc, (ConnectionClosed, ConnectionError)) and kind == "evolve_run":
+            raise programs.SearchDisconnected(
+                "与科研服务的连接已断开，未收到最终结果。请先核对服务状态。"
+            ) from None
+        if isinstance(exc, (OSError, ValueError, KeyError, ImportError)):
+            raise programs.ExperimentError(
+                f"sdresearch 通信异常（{type(exc).__name__}），请在工具与资源中重新自检。"
+            ) from None
+        raise
 
 
 async def run_job(kind, payload, model, emit, stop):

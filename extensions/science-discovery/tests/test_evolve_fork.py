@@ -183,3 +183,54 @@ class ContinueWinner(unittest.IsolatedAsyncioTestCase):
         experiment.record_progress(d, dict(index=3, score=0.5, sha="456", programSource="invalid"))
         self.assertFalse(design.interrupted(s))
         self.assertNotIn("checkpointSources", d)
+
+    async def test_recent_interrupted_programs_survive_replacement_without_grants(self):
+        from package.plugins.research import recovery
+        s = self.state
+        initial = deepcopy(s["design"])
+        initial.pop("job")
+        initial.pop("version")
+        code = "def f(): return 42"
+        for i in range(4):
+            d = deepcopy(initial)
+            s["design"] = d
+            d.update(id=f"aborted{i}", status="failed", interruption=True,
+                     probe=dict(value=1), pendingModel=dict(number=1), error="disconnected")
+            experiment.record_progress(d, dict(index=2, programSource=code, score=0.75,
+                                               sha=lab.digest(code)))
+            d["worker"] = "previous"
+            experiment.create(s, "")
+        records = s["interruptedRuns"]
+        self.assertEqual([x["id"] for x in records], ["aborted1", "aborted2", "aborted3"])
+        for x in records:
+            self.assertFalse({"worker", "auto", "local", "launch", "model", "extended",
+                              "pendingModel", "request", "source_job"} & x.keys())
+        self.assertEqual(recovery.clean(s)["interruptedRuns"], records)
+        self.assertIn("中止 1 · PUCT", str(ui.composer_controls(s)))
+        s["design"]["source_job"] = "aborted2"
+        self.assertIn("#2 · 候选", str(ui.composer_controls(s)))
+        self.assertNotIn(code, str(ui.composer_controls(s)))
+        for key in ["active", "mode"]:
+            copy = deepcopy(s)
+            copy[key] = "changed"
+            with self.assertRaises(programs.ExperimentError):
+                await design.from_interrupted(None, copy, "aborted2", 2)
+        with self.assertRaises(programs.ExperimentError):
+            await design.from_interrupted(None, s, "aborted0", 2)
+        fork = await design.from_interrupted(None, s, "aborted2", 2)
+        self.assertEqual(fork["draft"]["baseline"], code)
+        self.assertFalse(fork["auto"] or fork.get("extended") or fork["local"])
+        self.assertFalse(design.previous_interruptions(s))
+        with self.assertRaises(programs.ExperimentError):
+            await design.from_interrupted(None, s, "aborted3", 2)
+
+    async def test_interruption_reports_only_safe_connection_details(self):
+        from unittest.mock import patch, AsyncMock
+        from websockets.exceptions import ConnectionClosedError
+        from package.plugins.research import runtime_client
+        for exc in (ConnectionError("private"), ConnectionClosedError(None, None)):
+            with patch.object(runtime_client, "run_job", AsyncMock(side_effect=exc)):
+                with self.assertRaises(programs.SearchDisconnected) as raised:
+                    await runtime_client.run("evolve_run", {}, None, None, None)
+                self.assertIn("连接已断开", str(raised.exception))
+                self.assertNotIn("private", str(raised.exception))
