@@ -276,11 +276,13 @@ def replay(run):
     )
     indices = {n["index"]: i for i, n in enumerate(job["nodes"])}
     items = []
+    repeats = lab.repeated_programs(job)
     for n in job["nodes"]:
         parent = indices.get(n["parent"])
         items.append(
             {
                 **n,
+                **({"repeatOf": repeats[n["index"]]} if n["index"] in repeats else {}),
                 "parent": parent
                 if parent is not None and parent < len(items)
                 else None,
@@ -296,4 +298,8 @@ def replay(run):
         metric=job.get("metric"),
         direction=job.get("direction"),
         objective=job["objective"],
+        displayGoal=lab.experiment_goal(job),
+        sourceNode=(job.get("link") or {}).get("number"),
+        hypothesis=(job.get("link") or {}).get("hypothesis"),
+        version=job.get("version"),
     )

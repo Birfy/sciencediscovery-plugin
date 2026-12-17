@@ -47,6 +47,43 @@ class NativeEntry(unittest.TestCase):
         self.state["design"]["status"] = "done"
         self.assertNotIn("draft-d", str(memory.project(memory.snapshot(self.state))))
 
+    def test_replay_distinguishes_attempts_from_repeated_program_bodies(self):
+        from package.plugins.research import lab, search_service
+        def program(i, code):
+            return dict(index=i, text=code, parent=0 if i else None, score=1.)
+        source = "def f(): return 1"
+        nodes = [program(0, source), program(1, '"intro"\n\n' + source),
+                 program(2, 'def f(): return 2'), program(3, "def f(): return 2"),
+                 program(4, "def f(): return 'x'"), program(5, "def f(): return 'y'")]
+        job = dict(index=0, id="r", winner=0, objective="H · Compute error",
+                   link=dict(number=7, hypothesis="H"), version=3, method="puct",
+                   metric="mae", direction="minimize", nodes=nodes)
+        self.assertEqual(lab.repeated_programs(job), {1:0, 3:2})
+        self.assertEqual(lab.repeated_programs(dict(job, holdout={})), {})
+        run = search_service.replay(dict(method="puct", judged=[job]))
+        self.assertEqual(run["displayGoal"], "Compute error")
+        self.assertEqual(run["sourceNode"], 7)
+        self.assertEqual(run["items"][1]["repeatOf"], 0)
+        self.assertEqual(len(run["items"]), len(nodes))
+        self.assertNotIn("repeatOf", nodes[1])
+        self.assertEqual(nodes[1]["text"], '"intro"\n\n' + source)
+        self.assertIn("v3 · PUCT · 节点 7", str(ui.experiment_history_row(job)))
+
+    def test_experiment_graph_describes_real_test_only(self):
+        job = dict(id="r", method="open", objective="H · Predict", nodes=[], metric="mae",
+                   link=dict(tree="r",node="4",number=5,hypothesis="H"))
+        version = dict(id=1, branch=0, path=["root"], text="Test", time="now", sha="hash",
+                       sources=[], judgment=job)
+        self.state["versions"]=[version]
+        def output():
+            return next(n for n in memory.project(memory.snapshot(self.state))["nodes"] if n["key"]=="v1")
+        self.assertNotIn("measurement", output())
+        job["test"]=[2,1]
+        node=output()
+        self.assertEqual(node["experiment"],"OpenEvolve · 节点 5")
+        self.assertEqual(node["goal"],"Predict")
+        self.assertIn("2 → 1",node["measurement"])
+
     def test_idle_slot_stays_empty_even_for_a_legacy_picker(self):
         for picker in (None, "choose", "phases", "carry"):
             self.state["picker"] = picker

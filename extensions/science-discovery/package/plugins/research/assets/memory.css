@@ -46,3 +46,9 @@ footer {justify-content:center;padding-bottom:8px;min-height:25px}
 #empty h2 {font-size:17px;font-weight:600;margin:12px auto 8px;max-width:28em}
 #empty p {max-width:26em;color:var(--muted);line-height:1.9;margin:0 auto}
 .seed {width:86px;margin:auto;color:var(--accent)}
+
+article .algorithm {display:inline-block;color:var(--muted);font-size:12px;margin-left:10px}
+article p {font-size:13px;margin:8px 0;line-height:1.6}
+article strong {font-size:13px;font-variant-numeric:tabular-nums;font-weight:600}
+article summary {font-size:12px;color:var(--accent);cursor:pointer;margin-top:6px}
+.row .experiment {margin-left:auto;white-space:normal;text-align:right}

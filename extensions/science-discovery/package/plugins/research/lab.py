@@ -399,3 +399,33 @@ def experiment_goal(design):
             if goal.startswith(prefix) and goal[len(prefix):].strip():
                 return goal[len(prefix):].strip()
     return goal
+
+
+def repeated_programs(job):
+    """Compare source bodies for display only. Do not alter evaluator inputs or scores."""
+    if not job.get("metric") or not job.get("direction") or "holdout" in job:
+        return {}
+    import io
+    import tokenize
+
+    seen, repeated = {}, {}
+    for node in job.get("nodes", []):
+        source = (node.get("text") or "").strip("\r\n")
+        if not source:
+            continue
+        # Ignore only a standalone string literal at the head of the module.
+        # Keep function docstrings, comments, line breaks and indentation intact.
+        try:
+            tokens = tokenize.generate_tokens(io.StringIO(source).readline)
+            first = next(tokens)
+            if (first.type == tokenize.STRING and first.string.startswith(("'", '"'))
+                    and next(tokens).type == tokenize.NEWLINE):
+                source = "\n".join(source.split("\n")[first.end[0]:]).lstrip("\n")
+        except (IndentationError, tokenize.TokenError, StopIteration):
+            pass
+        if source:
+            index = node["index"]
+            prior = seen.setdefault(source, index)
+            if prior != index:
+                repeated[index] = prior
+    return repeated

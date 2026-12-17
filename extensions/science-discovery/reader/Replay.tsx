@@ -9,6 +9,8 @@ import {scoreScale} from './scoreScale';
 const pct=(n:number)=>(n*100).toFixed(1).replace(/\.0$/,'')+'%';
 export function Replay({data}){
  const {title,run}=data, count=run.items.length;
+ const goal=run.displayGoal || title;
+ const hasSource=Boolean(run.sourceNode && run.hypothesis);
  const program=Boolean(run.metric && run.direction && !run.codec);
  const scoreText=(n:number)=>program?String(n<1 && +n.toPrecision(9)===1 ? n : +n.toPrecision(9)):pct(n);
  const name=(i:number)=>program?(list[i].index===0?"基线":"候选 #"+list[i].index):"候选 "+(i+1);
@@ -48,9 +50,11 @@ export function Replay({data}){
  ]:
 [["候选",end+" / "+count],["搜索深度",Math.max(...candidates.map(x=>x.depth))],["基线",run.codec?list[0].size+" B":pct(list[0].score)],[run.codec?"优选字节数":run.judge?"优选得分":"最优覆盖率",run.codec?list[best].size+" B":pct(list[best].score)]];
  return <div className="replay">
- <div className="rp-top"><div><small>EVOLVE　/　{run.method==='puct'?'PUCT':'OpenEvolve'}</small><h2>{title.length>100 && !expanded ? title.slice(0,100)+"…" : title}</h2>
- {title.length>100 && <button className="rp-goal" aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?"收起任务":"完整任务"}</button>}</div>
+ <div className="rp-top"><div><small>EVOLVE　/　{run.method==='puct'?'PUCT':'OpenEvolve'}{run.version ? "　·　v"+run.version : ""}{hasSource ? "　·　研究树节点 "+run.sourceNode : ""}</small>
+ <h2>{goal.length>150 && !expanded ? goal.slice(0,150)+"…" : goal}</h2>
+ {(hasSource || goal.length>150) && <button className="rp-goal" aria-expanded={expanded} onClick={()=>expand(!expanded)}>{expanded?"收起任务":hasSource?"查看假设与完整任务":"完整任务"}</button>}</div>
  <button onClick={()=>pick(best)}>定位最优 ↗</button></div>
+ {hasSource&&expanded&&<div className="rp-source"><strong>节点 {run.sourceNode} 的假设</strong><p>{run.hypothesis}</p></div>}
  {program&&<small>项目评估器 · {run.metric} · {run.direction==="minimize"?"越低越好":"越高越好"}　/　留出值仅用于最终验证</small>}
  <div className="rp-metrics">{metrics.map(([k,v])=><div key={k}><small>{k}</small><strong>{v}</strong></div>)}</div>
  <div className="rp-controls"><button className="rp-go" onClick={()=>{if(!playing&&end===count)jump(1);play(!playing)}} disabled={count===1}>{playing?"暂停":"回放"}</button>
@@ -63,9 +67,11 @@ export function Replay({data}){
    <button aria-pressed={!fit} onClick={()=>setFit(false)}>完整 0–1</button>
  </div>}
  <ScoreChart view={view as any} onSelect={pick}/></div>
+ {program&&list.some(x=>x.repeatOf!=null)&&<small>已评估的候选中有 {list.filter(x=>x.repeatOf!=null).length} 次代码正文重复。选中候选可查看来源。</small>}
  <div className="rp-flow"><div className="rp-card"><div className="rp-line"><b>搜索树</b><span>可拖动、缩放和选择</span></div><EvolveTree {...common}/></div>
  <EvolveNodeList {...common}/></div>
  <div className="rp-card rp-detail">
+ {program&&item.repeatOf!=null&&<small>代码正文与{item.repeatOf===0?"基线":"候选 #"+item.repeatOf}相同。比较时忽略文件开头的说明，保留本次计分。</small>}
  <div className="rp-line"><b>{name(selected)}　{scoreText(item.score)}</b><span>{item.parent==null?"基线":"来自"+name(item.parent)}{program&&end===count&&item.test!=null?"　留出 "+run.metric+" "+metricText(item.test):""}{item.validation!==undefined&&end===count?"　留出 "+pct(item.validation):""}</span></div>
  {run.codec?<><p>{item.config.join(" · ")}　{item.size} B</p><pre style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{item.text}</pre></>:program?<pre>{item.text}</pre>:<p>{item.text}</p>}
  <div className="rp-tags">{run.terms.map(term=><span key={term} className={item.matched.includes(term)?"hit":""}>{term}</span>)}</div>

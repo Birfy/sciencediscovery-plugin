@@ -1,3 +1,24 @@
+# ScienceDiscovery 0.9.136 实验历史、回放、图谱与重启
+
+安装包 SHA-256 为 `c2be47a7acc8cc45579af353151e6873d3f560d1e4afdaf27a5a62d6a5fdf070`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 从已有成果找回实验
+
+本轮继续使用 135 版实测的 Auto MPG 会话。两次实验均来自第 9 个研究树节点。原始结果见 135 版记录，未发起新一轮搜索或模型生成。
+
+1. 在「科研笔记 → Evolve → 历史实验」点击 v3 的 PUCT 或 v4 的 OpenEvolve。核对版本、算法、研究节点、任务目标和留出 MAE，均为 2.88228 → 2.88228。点「查看假设与完整任务」可展开原假设。见 historyList、replay3、replay4、source4。
+2. v3 用 2 倍速回放，观察进度从 1/4 到 4/4。v4 用进度条选到候选 #2。两个实验各有 4 个已计分候选，其中各 2 次正文重复。v3 的 #4 和 v4 的 #2 分别与各自实验的 #1 正文相同。见 repeat3、repeat4。比较跳过文件开头单独成行的说明字符串和首尾换行。没有合并模型调用、候选或评分，也不判断不同代码是否等价。
+3. 打开「图谱」，搜索 OpenEvolve，点 v4 查看任务、节点编号、留出结果。点「时间、校验值与正文摘录」核查来源。见 v3Graph、v4Graph、detail。图谱保留 37 个节点、55 条关系。
+4. 从「扩展 → 我的扩展 → 创建 → 上传文件创建」覆盖安装。核对 240 个文件，仅允许宿主设置成员启用状态。检查宿主 MCP 时，热升级后仍直连 130，插件使用匹配的 136 服务。退出并重开桌面端，宿主直连 PUCT、OpenEvolve 和研究树均报告 136 且自检就绪。重开会话再次定位两份成果。4 份成果、2 项实验和研究树的序列化哈希在升级前、升级后、重启后均一致。历史实验仍显示实际运行版本 135。
+
+## 面板收起复查
+
+135、136 和冷启动后的 136 分别在同一会话交替点 v4 和 v3 各 12 次。36 次均能在关系中定位「实测」，无 iframe 卸载。回放时点击、键盘调整进度或截取可见区域也没有触发。另用 Playwright 对超过窗口高度的回放元素连续截图，捕获一次 Electron 视口从 1519 × 959 变为 1 × 1、iframe 卸载、视口恢复的事件序列。见 proof/longshots.json。宿主 [响应式布局](https://github.com/openJiuwen-ai/jiuwenswarm/blob/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753/jiuwenswarm/channels/web/frontend/src/hooks/useResponsive.ts#L81-L110) 在窗口不足以容纳工具面板时会临时收起面板。此次观察符合该行为，无法确认上轮现象也由此引起。没有改动宿主。
+
+## 复核与限制
+
+解压后执行 `sha256sum -c SHA256SUMS` 和 `python proof/check.py`。检查真实快照哈希、关系、版本及窗口事件。318 项回归测试和归档、回放检查通过。未在 macOS 复测、未验证其他屏幕比例或原版桌面同题回放。跨版本热连接仍有差异。
+
 # ScienceDiscovery 0.9.135 研究树节点实验与独立复算
 
 安装包 SHA-256 为 `1f6d736cd69972801ab571bd10d95959da4889ea63d42cc2227f4aad37fc02f9`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

@@ -147,6 +147,15 @@ def project(state):
                     )
         job = v.get("judgment")
         if job:
+            method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+            anchor = (job.get("link") or {}).get("number")
+            n.props["experiment"] = method + (f" · 节点 {anchor}" if anchor else "")
+            if job.get("objective"):
+                n.props["goal"] = experiment_goal(job)[:900]
+            test = job.get("test")
+            if (job.get("metric") and isinstance(test, (list, tuple)) and len(test) == 2
+                    and all(isinstance(x, (float, int)) for x in test)):
+                n.props["measurement"] = f"留出 {job['metric']}  {test[0]:.6g} → {test[1]:.6g}"
             if job.get("link"):
                 key = "h" + job["link"]["tree"] + "-" + job["link"]["node"]
                 link(add(key, "假设", job["link"]["hypothesis"]), n, "实测")

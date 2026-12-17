@@ -497,6 +497,23 @@ def metrics(*pairs):
     )
 
 
+def experiment_history_row(job):
+    goal = lab.experiment_goal(job)
+    method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+    number = (job.get("link") or {}).get("number")
+    caption = f"v{job['version']} · {method}" + (f" · 节点 {number}" if number else "")
+    test = job.get("test")
+    details = []
+    if (job.get("metric") and isinstance(test, (list, tuple)) and len(test) == 2
+            and all(isinstance(x, (float, int)) for x in test)):
+        details.append(muted(f"留出 {job['metric']}  {test[0]:.6g} → {test[1]:.6g}"))
+    return column(
+        row(action(caption, "ed_history_" + job["id"], type="link", openPanel="reader"),
+            *details, wrap=True),
+        muted(goal if len(goal) <= 96 else goal[:96].rstrip() + "…"), gap="sm",
+    )
+
+
 def experiment_heading(d):
     """Separate the task from the hypothesis already included in model context."""
     def clip(value, size):
@@ -1487,6 +1504,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 ))
             if nodes:
                 rows = []
+                repeats = lab.repeated_programs(job) if d["kind"] == "program" else {}
                 for x in nodes:
                     name = (codec.label(x["config"]) if "config" in x
                             else x.get("label") or x.get("text", "")[:48])
@@ -1503,6 +1521,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         tag("基线" if not x["index"] else f"#{x['index']}",
                             "success" if chosen else "default"),
                         column(text(name, strong=chosen),
+                               *([muted(f"正文同 #{repeats[x['index']]}")] if x["index"] in repeats else []),
                                *([muted(" · ".join(f"{v:g}" for v in x["grading"]["values"])
                                        + f"   σ {x['grading']['stddev']:.3f}")] if x.get("grading") else []),
                                flex=1),
@@ -1525,6 +1544,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     attempts = job["attempts"]
                     caption = f"已尝试 {attempts} / {d['rounds']}"
                     extra.append(muted(f"新候选计分 {count} · 未计分 {max(0, attempts - count)}"))
+                    if repeats:
+                        extra.append(muted(f"{len(repeats)} 次正文重复，忽略文件开头的说明。评分保留。"))
                 blocks.append(card(column(
                     section(title, muted(caption)), *extra,
                     *rows, gap="sm",
@@ -1542,19 +1563,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             blocks.append(
                 card(
                     section("历史实验"),
-                    *[
-                        row(
-                            action(
-                                f"v{x['version']} · {x['objective'][:22]}",
-                                "ed_history_" + x["id"],
-                                type="link",
-                                openPanel="reader",
-                            ),
-                            muted("OpenEvolve" if x["method"] in ("open", "openevolve") else x["method"].upper()),
-                            wrap=True,
-                        )
-                        for x in reversed(history)
-                    ],
+                    *[experiment_history_row(x) for x in reversed(history)],
                 )
             )
         if not history and branch.get("run", {}).get("judged"):

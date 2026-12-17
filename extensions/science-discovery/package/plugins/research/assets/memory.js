@@ -21,7 +21,8 @@ function row(parent,relation,n) {
   const b = append(parent,"button","","row");
   append(b,"small",relation);
   append(b,"span",n.title);
-  b.title = n.title;
+  if(n.experiment) append(b,"small",n.experiment,"experiment");
+  b.title = n.goal || n.title;
   b.onclick = () => locate(n);
 }
 function search() {
@@ -30,7 +31,7 @@ function search() {
   list.replaceChildren();
   if (!q && !kind) return;
   const matches = data.nodes.filter(n => (!kind || n.kind === kind)
-      && (n.title+" "+n.detail).toLowerCase().includes(q));
+      && [n.title,n.detail,n.experiment,n.goal,n.measurement].join(" ").toLowerCase().includes(q));
   if (!matches.length) append(list,"small","没有匹配节点");
   matches.slice(0,60).forEach(n => row(list,n.kind,n));
   if (matches.length > 60) append(list,"small","仅显示前 60 项，请缩小检索范围");
@@ -65,7 +66,15 @@ function show(n) {
   article.replaceChildren();
   append(article,"span",n.kind,"tag");
   append(article,"b",n.title);
-  if(n.detail) append(article,"small",n.detail);
+  if(n.experiment) {
+    append(article,"span",n.experiment,"algorithm");
+    if(n.goal) append(article,"p",n.goal);
+    if(n.measurement) append(article,"strong",n.measurement);
+    const details=append(article,"details","");
+    append(details,"summary","时间、校验值与正文摘录");
+    append(details,"small",n.detail);
+  } else if(n.detail) append(article,"small",n.detail);
+  article.scrollTop=0;
   const nearby=new Set();
   for(const [a,b,t] of data.edges) {
     if (a!==n.key && b!==n.key) continue;
