@@ -266,6 +266,12 @@ def composer_controls(state):
         iconPlacement="end",
         **{"aria-label": "退出" + MODES[mode][0] + "，恢复普通会话"},
     )
+    if mode == "tree" and state.get("idea_live"):
+        return row(
+            indicator, pause_study(state),
+            simple("看板", "it_board", icon="chart-column", openPanel="notebook"),
+            gap="none", wrap=True,
+        )
     picks = [indicator]
     if mode == "evolve":
         d = state.get("design")
@@ -375,7 +381,7 @@ def composer_controls(state):
             gap="sm",
         )
     if mode == "tree" and b["name"] != "主问题":
-        if not b.get("research") or state.get("idea_live"):
+        if not b.get("research"):
             return column(line, tree_launch(state), gap="sm")
         if (
             not state.get("chat_request")
@@ -1726,6 +1732,10 @@ def end_action(s, key):
     return False
 
 
+def pause_study(s):
+    return action("暂停研究", "it_stop_" + s["idea_live"].get("token", "expired"), type="text")
+
+
 def tree_launch(s):
     b = conversation.current(s)
     if s.get("idea_live"):
@@ -1735,7 +1745,7 @@ def tree_launch(s):
                 text(s["idea_live"]["message"], size="small"),
                 wrap=True,
             ),
-            action("暂停研究", "it_stop_" + s["idea_live"].get("token", "expired"), type="text"),
+            pause_study(s),
             justify="between",
             wrap=True,
         )
@@ -1820,7 +1830,7 @@ def chat_card(s, *, compact=False):
             cards.append(
                 row(icon("git-branch"), text(live["message"], strong=True), wrap=True)
             )
-            links.append(action("暂停研究", "it_stop_" + s["idea_live"].get("token", "expired"), type="text"))
+            links.append(pause_study(s))
         elif r and compact:
             status = {
                 "paused": "已暂停" if r.get("calls") else "待启动",
@@ -2713,6 +2723,7 @@ class Research:
         self.requests = {}
         self.searches = {}
         self.stops = {}
+        self.study_controls = {}
 
     def register(self, registrar):
         for slot in SLOTS:
@@ -2781,6 +2792,14 @@ class Research:
         req = event.event_input
         if req.target.slot_id not in SLOTS:
             return await next_handler(event)
+        if req.target.slot_id == BAR:
+            # WorkSwarm subscribes each render target to every state it reads.
+            # During a study the persistent snapshot belongs to the notebook.
+            # Keep the pause action independent of progress writes.
+            token = self.study_controls.get(self.sid(ops))
+            if token:
+                controls = composer_controls(dict(mode="tree", idea_live=dict(token=token)))
+                return await next_handler(Event(event.event_type, replace(req, root=controls)))
         state = unpack(await recovery.get(ops, STATE))
         if req.target.slot_id == BAR and state.get("picker") == "carry":
             msg = await continuity.perform(ops, state, "list")
@@ -3038,13 +3057,16 @@ class Research:
         targets = [(BAR, "mode"), (PANEL, "notebook")]
         if d.get("request"):
             targets.append((AFTER, d["request"]))
+        await self.render_targets(ops, targets)
+
+    async def render_targets(self, ops, targets):
         for slot, key in targets:
             try:
                 await ops.ui.render(
                     UiRenderInput(RenderTarget(self.sid(ops)[1], slot, PKG, key))
                 )
             except Exception:
-                logging.getLogger(__name__).debug("Evolve frame unavailable")
+                logging.getLogger(__name__).debug("Research frame unavailable: %s", slot)
 
     async def launch(self, ops, d):
         if not d:
@@ -3134,16 +3156,29 @@ class Research:
             return
         self.jobs.add(sid)
         stop = self.stops[sid] = asyncio.Event()
+        published_token = None
 
         async def persist():
+            nonlocal published_token
             snap = await recovery.get(ops, STATE)
             if snap.version != stamp[0]:
                 if stop.is_set():
                     return
                 raise ValueError("state changed")
+            token = s.get("idea_live", {}).get("token")
+            if token:
+                self.study_controls[sid] = token
+            else:
+                self.study_controls.pop(sid, None)
             await recovery.put(ops, STATE, s, expected_version=snap.version)
             stamp[0] = (await recovery.get(ops, STATE)).version
-            await self.chat_refresh(ops, s)
+            # WorkSwarm validates clicks against the current slot revision.
+            # Only the notebook changes between the start and end of a run.
+            if token and token == published_token:
+                await self.render_targets(ops, [(PANEL, "notebook")])
+            else:
+                await self.chat_refresh(ops, s)
+                published_token = token
 
         try:
             snap = await recovery.get(ops, STATE)
@@ -3179,7 +3214,7 @@ class Research:
                 )
                 await persist()
                 return
-            if query is not None:
+            if query is not None and not stop.is_set():
                 if (not ideas.can_lookup(s) or not setup_sd.public_terms(query)
                         or b.get("research", {}).get("modelId", name) != name):
                     s.pop("idea_live", None)
@@ -3189,8 +3224,9 @@ class Research:
                 s["idea_live"] = dict(token=live_token, message="检索公开题录…")
                 await persist()
                 try:
-                    papers = await asyncio.wait_for(setup_sd.search(query), timeout=23)
-                    ideas.bind_lookup(s, papers, name)
+                    if not stop.is_set():
+                        papers = await asyncio.wait_for(setup_sd.search(query), timeout=23)
+                        ideas.bind_lookup(s, papers, name)
                 except Exception:
                     s.pop("idea_live", None)
                     s["chat_note"] = (
@@ -3210,6 +3246,8 @@ class Research:
                             token=live_token, message=f"第 {number} 轮 · 准备研究资料"
                         )
                         await persist()
+                        if stop.is_set():
+                            break
                         queue = asyncio.Queue()
 
                         def signal(record, calls):
@@ -3288,6 +3326,9 @@ class Research:
         finally:
             self.jobs.discard(sid)
             self.stops.pop(sid, None)
+            if self.study_controls.pop(sid, None):
+                # Restore state-bound controls even on a failed checkpoint.
+                await self.render_targets(ops, [(BAR, "mode")])
 
     async def handle(self, event, ops, next_handler):
         receipt = await next_handler(event)
@@ -3298,6 +3339,7 @@ class Research:
         sid = self.sid(ops)
         running = self.inflight.get(sid)
         if key == "pick_off":
+            self.study_controls.pop(sid, None)
             if sid in self.stops:
                 self.stops[sid].set()
             for _ in range(3):
