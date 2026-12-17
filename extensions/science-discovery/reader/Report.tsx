@@ -9,7 +9,7 @@ export type Reference = {
   paper?:{title:string; authors?:string[]; year?:string; identifier:string; source:string; url?:string; doi?:string};
 };
 export type Snapshot = {references:Reference[]; version:number; inline:boolean;
-  limited?:boolean; linked?:Record<number,Snapshot>};
+  focus?:string; limited?:boolean; linked?:Record<number,Snapshot>};
 type Layer = {item:Reference; version:number};
 type Open = (ref:Reference, version:number)=>void;
 
@@ -24,7 +24,7 @@ function Body({slot,snapshot,open}:{slot:any;snapshot:Snapshot;open:Open}) {
     <section className="sd-refs">
       <strong>引用与输入</strong><small>　v{snapshot.version} 保存时的记录</small>
       {snapshot.limited && <p>部分上游引用超出预览容量，可从成果列表单独打开。</p>}
-      {refs.map(ref=><button type="button" key={ref.label} onClick={()=>choose(ref)}>
+      {refs.map(ref=><button type="button" key={ref.label} data-ref-id={ref.id} onClick={()=>choose(ref)}>
         <span>{ref.kind==="evidence"?"证据 "+ref.label.slice(8):ref.kind==="sourcefile"?"文件 v"+ref.version:"输入 v"+ref.version}</span>
         <span>{ref.paper?.title || ref.filename || ref.error || ref.text}</span>
         <span aria-hidden>›</span>
@@ -47,13 +47,16 @@ function Details({item,version,close,nested,open}:Layer & {close:()=>void;nested
   const file=item.kind==="sourcefile";
   useLayoutEffect(()=>{
     const dialog=box.current!;
-    const trigger=document.activeElement;
+    const active=document.activeElement;
+    const trigger=active instanceof HTMLButtonElement ? active :
+      Array.from(document.querySelectorAll<HTMLButtonElement>(".sd-refs button"))
+        .find(el=>el.dataset.refId===item.id);
     dialog.showModal();
     return ()=>{
       // Close before React detaches the dialog, while the parent is still mounted.
       dialog.close();
       if(trigger instanceof HTMLButtonElement && trigger.isConnected) {
-        trigger.focus({preventScroll:true});
+        trigger.focus({preventScroll:trigger===active});
       }
     };
   },[]);
@@ -108,7 +111,10 @@ function Details({item,version,close,nested,open}:Layer & {close:()=>void;nested
 }
 
 export function Report({slot,snapshot}:{slot:any;snapshot:Snapshot}) {
-  const [stack,setStack]=useState<Layer[]>([]);
+  const [stack,setStack]=useState<Layer[]>(()=>{
+    const target=snapshot.references.find(ref=>ref.id===snapshot.focus && !ref.error);
+    return target ? [{item:target,version:snapshot.version}] : [];
+  });
   const open=useCallback((item:Reference,version:number)=>{
     setStack(previous=>[...previous,{item,version}]);
   },[]);

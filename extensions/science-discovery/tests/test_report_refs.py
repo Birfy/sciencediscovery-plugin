@@ -13,6 +13,32 @@ class ReportRefs(unittest.TestCase):
         self.report = self.state["versions"][-1]
         self.report.update(frozen)
 
+    def test_shortcuts_preserve_citation_order_and_ignore_code(self):
+        r = self.report
+        r["text"] = (r"`[evidence1]` ![evidence1](a) \[evidence1] [evidence1](a) "
+                     r"[artifact1] [unknown] [evidence2] [artifact1]")
+        r["sha"] = lab.digest(r["text"])
+        links = report_refs.shortcuts(self.state, r)
+        self.assertEqual([x["label"] for x in links], ["artifact1", "evidence2"])
+        self.assertEqual(links[1]["title"], "A paper")
+        self.assertFalse(report_refs.shortcuts(dict(self.state, mode="off"), r))
+        self.assertFalse(report_refs.shortcuts(self.state, dict(r, branch=2)))
+        self.assertFalse(report_refs.shortcuts(self.state, dict(r, sha="bad")))
+        self.state["versions"][0]["text"] = "changed"
+        self.assertEqual(report_refs.shortcuts(self.state, r), [links[1]])
+
+    def test_repeat_shortcut_uses_new_ticket_and_stale_actions_fail(self):
+        from package.plugins.research import extension as ui
+        s = self.state
+        key = report_refs.shortcuts(s, self.report)[0]["key"]
+        self.assertTrue(ui.update(s, key, None))
+        old = s["reader"]
+        self.assertTrue(ui.update(s, key, None))
+        self.assertEqual(old["focus"], s["reader"]["focus"])
+        self.assertNotEqual(old["ticket"], s["reader"]["ticket"])
+        lab.save(s,"another","Different report")
+        self.assertFalse(ui.update(s,key,None))
+
     def refs(self):
         return report_refs.reader(self.state, self.report)["references"]
 

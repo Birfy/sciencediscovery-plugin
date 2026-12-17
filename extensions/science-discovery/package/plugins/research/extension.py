@@ -2088,6 +2088,29 @@ def report_link(v):
             and bool(v.get("sources") or v.get("inputs")))
 
 
+def chat_sources(state, version):
+    from . import report_refs
+    links = report_refs.shortcuts(state, version)
+    if not links:
+        return []
+    buttons = []
+    for item in links[:2]:
+        title = item["title"]
+        short = title[:17] + "…" if len(title) > 18 else title
+        if sum(i["title"] == title for i in links) > 1:
+            short = item["label"] + " · " + short
+        buttons.append(action(
+            short, item["key"], type="link", icon="file-text", openPanel="reader",
+            **{"aria-label": "查看引用 " + item["label"] + " " + title[:60]},
+        ))
+    if len(links) > len(buttons):
+        buttons.append(action(
+            f"全部 {len(links)} 处来源", f"report_refs_{version['id']}_{version['sha']}",
+            type="text", openPanel="reader",
+        ))
+    return buttons
+
+
 def chat_card(s, *, compact=False):
     b = conversation.current(s)
     r = b.get("research")
@@ -2239,16 +2262,19 @@ def chat_card(s, *, compact=False):
             links.append(
                 action("专用预览", "read_file", openPanel="reader", icon="eye")
             )
+        sources = []
         summary = f"{len(b['notes'])} 条证据"
         if mode == "report":
             latest = next((v for v in reversed(s.get("versions", []))
                            if v["branch"] == s["active"]), None)
             if latest and latest.get("stage") == "report":
                 summary = source_summary(latest)
+                if not job and not live:
+                    sources = chat_sources(s, latest)
         cards.append(
             row(
                 text(conversation.PHASE[mode], strong=True),
-                muted(f"{summary}　·　当前分支 {s['active'] + 1:02}"),
+                *(sources or [muted(f"{summary}　·　当前分支 {s['active'] + 1:02}")]),
                 wrap=True,
             )
         )
@@ -2766,6 +2792,19 @@ def update(state, key, value):
             return False
         state["study_nonce"] = state.get("study_nonce", 0) + 1
         key = key[3:]
+    if key.startswith("cite_"):
+        from . import report_refs
+        v = next((v for v in reversed(state.get("versions", []))
+                  if v["branch"] == state["active"]), None)
+        if v and not state.get("pending") and not state.get("idea_live"):
+            for item in report_refs.shortcuts(state, v):
+                if key == item["key"]:
+                    state.pop("picker", None)
+                    state.update(page="versions", version=v["id"], detail="read",
+                                 reader=dict(report=v["id"], focus=item["id"],
+                                             ticket=uuid.uuid4().hex))
+                    return True
+        return False
     if key.startswith("report_refs_"):
         for v in state.get("versions", []):
             if (v["branch"] == state["active"] and report_link(v)
@@ -3499,14 +3538,18 @@ class Research:
                             ensure_ascii=False,
                         ),
                     }
-            elif isinstance(ref, int):
-                v = next((x for x in state.get("versions", []) if x["id"] == ref), None)
+            elif isinstance(ref, int) or (isinstance(ref, dict) and ref.get("report")):
+                number = ref if isinstance(ref, int) else ref["report"]
+                v = next((x for x in state.get("versions", []) if x["id"] == number), None)
                 if v:
                     from . import report_refs
 
+                    packet = report_refs.packet(state, v)
+                    if packet and isinstance(ref, dict):
+                        packet.update(focus=ref["focus"], ticket=ref["ticket"])
                     file = {
-                        "report": report_refs.packet(state, v),
-                        "name": v.get("file") or f"成果-v{ref}.md",
+                        "report": packet,
+                        "name": v.get("file") or f"成果-v{number}.md",
                         "content": v["text"],
                     }
             if ref and (

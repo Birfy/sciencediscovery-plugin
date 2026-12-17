@@ -152,6 +152,54 @@ def packet(state, report):
     return first
 
 
+def shortcuts(state, report):
+    """Two compact links in citation order. Full references remain in the reader."""
+    import re
+    if (state.get("mode") != "report" or report.get("branch") != state["active"]
+            or report.get("reference_schema") != 1 or report.get("cut")
+            or digest(report.get("text", "")) != report.get("sha")):
+        return []
+    snapshot = reader(state, report)
+    if not snapshot:
+        return []
+    by_label = {item["label"]: item for item in snapshot["references"]}
+    # Skip code, escaped brackets, Markdown links and images. Only frozen
+    # aliases may open a record. Never interpret paths in the generated text.
+    matches = re.finditer(
+        r"(`+|~{3,})|"
+        r"(?<![!\\])\[((?:sourcefile|evidence|artifact)[1-9]\d?)\](?![\[(])",
+        report["text"], re.S,
+    )
+    rows = []
+    delimiter = None
+    for match in matches:
+        if match[1]:
+            if delimiter is None:
+                delimiter = match[1]
+            elif match[1] == delimiter:
+                delimiter = None
+            continue
+        if delimiter:
+            continue
+        item = by_label.pop(match[2], None)
+        if not item or item.get("error"):
+            continue
+        kind = item["kind"]
+        if kind == "evidence":
+            title = (item.get("paper") or {}).get("title") or item["text"]
+        elif kind == "sourcefile":
+            title = item["filename"].rsplit("/", 1)[-1]
+        else:
+            title = "输入 v" + str(item["version"])
+        title = " ".join(title.split())
+        # Bind the action to the actual report turn and the specific input.
+        token = digest(str((report.get("turn"), report["id"], report["sha"], state["active"],
+                            item["label"], item["id"])))[:32]
+        rows.append(dict(key="cite_" + token, title=title, kind=kind,
+                         label=item["label"], id=item["id"]))
+    return rows
+
+
 def selected(state, version):
     """Match the displayed record to this branch and this particular revision."""
     index = state.get("source_index", 0)

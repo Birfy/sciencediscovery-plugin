@@ -1,3 +1,22 @@
+# ScienceDiscovery 0.9.171 从报告消息查看来源
+
+安装包 SHA-256 为 `a3a1e928e535dbb466e1f038f278afc83e4735d10ebef484d093ce0e946ec1d4`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 与原版对照
+
+[原版 Desktop 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop/src/App.tsx#L935-L949) 可直接点对话中的来源标记。沿用 168 批次连接原版 API 的 Chromium 操作截图 afterSD.png 和 fileSourceSD.png。原版点击后能看附件信息。题录来自真实 Crossref 查询，仅核对元数据，没有读取论文全文。
+
+[WorkSwarm 消息组件](https://github.com/openJiuwen-ai/jiuwenswarm/blob/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753/jiuwenswarm/channels/web/frontend/src/components/ChatPanel/MessageItem.tsx#L1238-L1247) 提供回复下方的扩展位置。插件在当前报告消息下最多显示两个不同的来源入口。点击打开右侧阅读器的已保存记录。其余来源在「报告与引用」查看。宿主聊天正文仍为文字，阅读器正文可以逐处点击。
+
+## 桌面操作
+
+1. 在 170 新任务发送「查看研究进度」「恢复研究 1」。恢复文件 v1 和报告 v2。见 list170.png 和 restore170.png。升级时在扩展管理上传 ZIP，见 upload171.png 和 installed171.png。241 个文件逐一匹配。versions.txt 记录自检。宿主直连 sdresearch 仍为 143，插件验证了 171 独立连接。
+2. 在原会话用 deepseek-flash 要求核对 record14539.txt 和上一版的作者、标题、年份和 DOI。v3 调用 get_report_sources，两处均引用 sourcefile1。模型提到 v2 但未标注对应引用。消息下只显示一个文件入口。见 reply171.png。点击打开 v1，Esc 后再点仍可打开，见 clicked.png、again.png。
+3. 再请模型分两行分别标注文件与报告 v2。v4 也调用 get_report_sources，正文分别标注 sourcefile1 和 artifact1。消息下出现文件名和「输入 v2」，见 next171.png。点击后者打开 v2，点击其中的来源打开 v1，见 artifact.png、nested.png。连续两次 Esc 回到 v4 的输入项。切换源文与预览，窗口未重弹，见 noPopup.png。
+4. 从 v4 消息直接点文件名可打开 v1。关闭后点「报告与引用 v4」显示完整报告，没有重复弹窗。退出研究报告，消息和原有文本保留，来源操作和模式条消失。见 v4file.png、full.png 和 closed.png。
+
+运行 `python proof/check.py` 对照 168 的 v1、v2，复核四个版本的摘要、输入、引用、工具名和六次模型 HTTP 响应记录。两轮报告各有三次请求，含宿主辅助请求。367 项自动测试通过。未在本轮重测全新安装、论文全文、实验引擎或 macOS。未实现宿主聊天正文替换。
+
 # ScienceDiscovery 0.9.170 来源文件引用与跨端导入
 
 安装包 SHA-256 为 `0772943ced71af1ff5ab96e1f988818f3d1d550dcc4e096b90fe92f8aa187ca5`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
