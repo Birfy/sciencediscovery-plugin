@@ -1024,6 +1024,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                             + v["judgment"]["method"]
                         ),
                         text(v["judgment"]["objective"]),
+                        *([muted("写作 " + v["judgment"]["model"] + " · 评审 " + v["judgment"]["judgeModel"])]
+                          if v["judgment"].get("judgeModel") else []),
                         text(v["judgment"]["rubric"]),
                         text(v["judgment"]["scorecard"]),
                         *(
@@ -1477,7 +1479,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     title = "盲评 · 归一化中位数"
                     roles = job["callRoles"]
                     caption = f"生成 {roles['write']} 次 · 评分 {roles['grade']} 次"
-                    extra.append(muted("下方为每次评分及总体标准差 σ。"))
+                    extra.append(muted(f"写作 {job['model']} · 评审 {job.get('judgeModel', job['model'])}"))
+                    extra.append(muted("候选复评值及总体标准差 σ"))
                 if job.get("workers", 1) > 1:
                     extra.append(muted(f"同步并行 · {job['workers']} 个工作器"))
                 if d["kind"] == "program" and "attempts" in job:
@@ -2171,7 +2174,7 @@ def checkpoint_token(d):
     if d.get("kind") == "text" and d.get("status") == "design":
         # Old cards cannot authorize an edited rubric, reference, model or budget.
         settings = [d.get(k) for k in ("seed", "objective", "rubric", "sourceMaterial",
-                                        "scaleMax", "model", "rounds", "algorithm")]
+                                        "scaleMax", "model", "rounds", "algorithm", "judgeRoute", "judgeBlocked")]
         token += "_" + lab.digest(json.dumps(settings))[:12]
     if d["step"] == 1 and d.get("probeEpoch"):
         token += "_" + d["probeEpoch"]
@@ -4453,7 +4456,9 @@ class Research:
                     if d.get("error"):
                         reply = d["error"]
                     elif d["status"] == "design" and d["step"] == 1:
-                        reply = ("已保存评分量表。" if q.startswith(("量表：", "标准：")) else
+                        reply = ("评审模型已设为" + (d.get("judgeRoute") or {}).get("name", "跟随会话") + "。"
+                                 if q.startswith(("评审模型：", "评审模型:")) else
+                                 "已保存评分量表。" if q.startswith(("量表：", "标准：")) else
                                  "已保存评审参考材料。" if q.startswith("参考材料：") else
                                  "已保存盲评设置。") + " 请核对原稿，确认预算后才会调用评审模型。"
                     else:

@@ -7,13 +7,32 @@ ROLES = {"sd-evidence-extractor": "证据提取", "sd-result-evaluator": "结果
 
 
 async def session_model(ops):
+    selection = None
     try:
         selected = await ops.session.model()
         if isinstance(selected, dict):
+            selection = selected.get("selection")
             selected = selected.get("model_name")
-    except (AttributeError, RuntimeError, PermissionError, ValueError, TypeError):
+    except (AttributeError, RuntimeError):
         selected = None
-    return connection(selected if isinstance(selected, str) else None)[0]
+    if isinstance(selected, str) and selected:
+        return connection(selected)[0]
+    # The beta returns no name when only a stable selection is stored.
+    # Restrict the read to the session bound by the host. Never write metadata.
+    sid = getattr(getattr(ops, "session_context", None), "session_id", None)
+    if selection is None and sid:
+        from jiuwenswarm.common.model_selection_store import get_session_model_selection
+        saved = await asyncio.to_thread(get_session_model_selection, sid)
+        if saved is not None:
+            selection = saved.model_dump()
+    if selection is not None:
+        if not isinstance(selection, dict) or selection.get("type") != "model" or not selection.get("id"):
+            raise ValueError("A single session model is required")
+        route = judge_route(selection["id"])
+        if route["id"] != selection["id"] or judge_route(route["name"]) != route:
+            raise ValueError("Session model is missing or ambiguous")
+        return route["name"]
+    return connection()[0]
 
 
 def connection(selected=None):
@@ -50,7 +69,44 @@ def connection(selected=None):
     return name, client
 
 
-def configured_model(name, *, program=False, tree=False, limits=None):
+def judge_profile(selected):
+    """Look up one WorkSwarm profile. Never use a default to resolve ambiguity."""
+    from jiuwenswarm.common.config import get_default_models
+    if not isinstance(selected, str) or not selected.strip():
+        raise ValueError("Missing judge selection")
+    entries = [m for m in get_default_models() if m.get("model_client_config")]
+    matches = [m for m in entries if selected == m.get("model_id")]
+    if not matches:
+        matches = [m for m in entries if selected in
+                   (m.get("alias"), m["model_client_config"].get("model_name"))]
+    if len(matches) != 1:
+        raise ValueError("Missing or ambiguous judge")
+    profile = matches[0]
+    client = dict(profile["model_client_config"])
+    name = client.pop("model_name", None)
+    model_id = profile.get("model_id") or name
+    for value in (name, model_id):
+        if (not isinstance(value, str) or not re.fullmatch(r"[a-zA-Z0-9._:/-]{1,112}", value)
+                or value.lower().startswith(("sk-", "ghp_"))):
+            raise ValueError("Missing public model identity")
+    # Bind approval to the destination, without storing the URL or any key.
+    destination = [client.get(k) for k in ("client_provider", "api_base", "endpoint_profile")]
+    route = dict(id=model_id, name=name, destination=lab.digest(json.dumps(destination, sort_keys=True)))
+    return route, client
+
+
+def judge_route(selected):
+    return judge_profile(selected)[0]
+
+
+def verify_judge(route):
+    resolved, client = judge_profile(route["id"])
+    if resolved != route:
+        raise ValueError("Judge profile changed")
+    return client
+
+
+def configured_model(name, *, program=False, tree=False, limits=None, judge=None):
     # Use the same JiuwenSwarm model factory pattern as the installed duplex extension.
     from jiuwenswarm.common.reasoning_injector import (
         build_reasoning_model_request_kwargs,
@@ -61,9 +117,14 @@ def configured_model(name, *, program=False, tree=False, limits=None):
         ModelRequestConfig,
     )
 
-    actual, client = connection(name)
-    if actual != name:
-        raise ValueError("Model changed")
+    if judge is not None:
+        client = verify_judge(judge)
+        if name != judge["name"]:
+            raise ValueError("Judge changed")
+    else:
+        actual, client = connection(name)
+        if actual != name:
+            raise ValueError("Model changed")
     client.update(
         client_id="sd-text-review", max_retries=0, use_shared_llm_http_client=True
     )

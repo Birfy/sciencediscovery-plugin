@@ -114,6 +114,10 @@ def summary(d):
         result["usageIncomplete"] = d["stoppedRequest"]["phase"] == "model" or result.get("modelTokens") is None
     if d["status"] == "running" and d.get("pendingModel"):
         result["pendingModel"] = d["pendingModel"]
+    if d.get("kind") == "text":
+        result["judgeModel"] = (d.get("judgeRoute") or {}).get("name") or d.get("model")
+        if d.get("judgeBlocked"):
+            result["judgeModel"] = None
     if job.get("gradingProbe"):
         result.update(gradingProbe=job["gradingProbe"], callRoles=job["callRoles"],
                       candidateGrades=[dict(index=x["index"], **x["grading"]) for x in job["nodes"]])
@@ -280,7 +284,34 @@ async def samples(ops, d):
     return codec.corpus(data)
 
 
+JUDGE_MISSING = ("未找到唯一匹配的评审模型，或配置已变化。请在设置中核对，"
+                 "再发送「评审模型：展示名称」或「评审模型：会话模型」。未发起评审。")
+
+
+def select_judge(d, selected):
+    d.update(step=1, history=[], auto=False)
+    d.pop("judgeRoute", None)
+    d.pop("judgeBlocked", None)
+    d.pop("error", None)
+    if selected == "会话模型":
+        return
+    try:
+        d["judgeRoute"] = assist.judge_route(selected)
+    except (ValueError, KeyError, TypeError, RuntimeError, PermissionError):
+        d.update(judgeBlocked=True, error=JUDGE_MISSING)
+
+
 async def forward(d, ops):
+    if d.get("kind") == "text":
+        if d.get("judgeBlocked"):
+            d["error"] = JUDGE_MISSING
+            return
+        if d.get("judgeRoute"):
+            try:
+                assist.verify_judge(d["judgeRoute"])
+            except (ValueError, KeyError, TypeError, RuntimeError, PermissionError):
+                d.update(step=1, history=[], auto=False, judgeBlocked=True, error=JUDGE_MISSING)
+                return
     if d.get("invalid_budget"):
         d["error"] = "支持 1–12 次扩展，请重新指定预算。"
         return
@@ -344,7 +375,7 @@ async def forward(d, ops):
             try:
                 d["model"] = await assist.session_model(ops)
             except Exception:
-                d["error"] = "请配置唯一的默认文本模型。" + (
+                d["error"] = "未能确定写作模型，请在主对话选择已配置的单个文本模型。" + (
                     "也可回复「本地搜索」。" if d["kind"] == "codec" else ""
                 )
                 return
@@ -368,7 +399,7 @@ def design_edit(q, kind):
     budget = r"(?:改为|改成|调整为|扩展|预算|最多|运行|跑)?\s*\d{1,3}\s*(?:次(?:扩展)?|轮|个候选)"
     if kind == "program":
         return q in ("提高预算", "恢复标准预算") or bool(WORKER_EDIT.fullmatch(q) or TOKEN_BUDGET.fullmatch(q) or re.fullmatch(budget, q))
-    if kind == "text" and q.startswith(("参考材料：", "评分上限：")):
+    if kind == "text" and q.startswith(("参考材料：", "评分上限：", "评审模型：", "评审模型:")):
         return True
     if q.startswith(("任务：", "目标：", "新实验：", "基线：", "标准：", "量表：", "样本：", "样本:")):
         return True
@@ -535,7 +566,7 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
                 "base",
                 "input",
                 "seed",
-                "rubric", "sourceMaterial", "scaleMax",
+                "rubric", "sourceMaterial", "scaleMax", "judgeRoute", "judgeBlocked",
                 "link",
             ):
                 if field in previous:
@@ -603,6 +634,10 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
                 d["algorithm"] = "puct" if "puct" in q.lower() else "openevolve"
             else:
                 d["error"] = "自定义实验需要逐步确认。修改文件后请重新发送实验清单。"
+            return True
+        if d["kind"] == "text" and q.startswith(("评审模型：", "评审模型:")):
+            select_judge(d, q[5:].strip())
+            d.pop("adjust", None)
             return True
         if d["kind"] == "text" and q.startswith(("基线：", "标准：", "量表：", "参考材料：", "评分上限：")):
             key, value = q.split("：", 1)
@@ -693,6 +728,8 @@ def describe(d):
     k = d["kind"]
     if not d["step"]:
         return "请在主对话说明优化目标和指标，或发送「实验清单：项目相对路径」。"
+    if k == "text" and d.get("judgeBlocked") and d["status"] == "design":
+        return JUDGE_MISSING
     if d["status"] == "checking":
         if d["probeStage"] == "baseline":
             if d.get("testGate"):
@@ -734,7 +771,8 @@ def describe(d):
         return (
             "按文本任务约束比较候选。基线为「"
             + d.get("seed", "等待提供原稿")[:180]
-            + "」。"
+            + "」。评审模型 · " + (d.get("judgeRoute") or {}).get("name", "跟随会话")
+            + "。可发送「评审模型：展示名称」切换。"
         )
     if d["step"] == 2:
         if k == "codec":
@@ -751,8 +789,10 @@ def describe(d):
             else f"{d['model']} 最多 {d['rounds'] if k == 'codec' else 40} 次额外模型请求，按宿主费率计费。"
         )
         if k == "text":
-            return (f"{algorithm(d)} · {d['rounds']} 次扩展。{suffix}"
-                    "含量表验证 8 次。若无法区分对照或提升空间不足，停止搜索。")
+            reviewer = (d.get("judgeRoute") or {}).get("name", d["model"])
+            return (f"{algorithm(d)} · {d['rounds']} 次扩展。写作 {d['model']}，评审 {reviewer}。"
+                    "原稿、候选、量表及参考材料会发送给评审模型。两者合计最多 40 次模型请求，"
+                    "含量表验证 8 次，按各自费率计费。确认后开始验证。")
         return (
             f"{algorithm(d)} · {d['rounds']} 次扩展。"
             + suffix
@@ -996,10 +1036,12 @@ async def execute(d, blocks, notify, cancel, model=None):
             method="open" if d["algorithm"] == "openevolve" else "puct",
             rounds=d["rounds"],
             rubric=d["rubric"], model=d["model"],
+            judgeModelId=(d.get("judgeRoute") or {}).get("id", d["model"]),
             scaleMax=d.get("scaleMax", 10), sourceMaterial=d.get("sourceMaterial", ""),
         ),
         text_call,
         cancel,
     )
-    job.update(model=d["model"], origin=0)
+    job.update(model=d["model"], origin=0,
+               judgeModel=(d.get("judgeRoute") or {}).get("name", d["model"]))
     return job

@@ -69,7 +69,7 @@ def search(data, complete, cancel):
     measure = dict(
         kind="llm_judge",
         blind=True,
-        judgeModelId=data.get("model") or "workswarm",
+        judgeModelId=data.get("judgeModelId") or data.get("model") or "workswarm",
         scale=dict(min=0, max=maximum),
         samplesPerCandidate=1,
         split=split,
