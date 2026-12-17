@@ -64,3 +64,19 @@ class EndStudy(unittest.IsolatedAsyncioTestCase):
         self.assertIn("结束研究", compact)
         self.assertTrue(ui.end_action(s, self.finish))
         self.assertIn("确认结束", str(ui.composer_controls(s)))
+
+    async def test_local_tree_actions_stay_on_composer(self):
+        from types import SimpleNamespace
+        s = self.state
+        s.update(chat_request="old", chat_mode="tree", chat_ix=s["active"],
+                 chat_note="已添加为当前分支的证据 1，内容待核实。")
+        restored = ui.unpack(SimpleNamespace(exists=True, value=s))
+        self.assertIsNone(restored["chat_request"])
+        self.assertIn("继续研究", str(ui.composer_controls(restored)))
+        self.assertIn("结束研究", str(ui.composer_controls(restored)))
+        self.assertNotIn("chat_note", restored)
+        self.assertEqual(s["chat_request"], "old")
+        data = dict(mode="tree", request_id="new", local_reply="已切换到研究节点 2。")
+        self.assertIsNone(ui.message_anchor(data))
+        self.assertEqual(ui.message_anchor(dict(data, local_reply=None)), "new")
+        self.assertEqual(ui.message_anchor(dict(data, mode="literature")), "new")

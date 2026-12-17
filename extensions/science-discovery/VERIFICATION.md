@@ -1,3 +1,45 @@
+# ScienceDiscovery 0.9.163 研究树参数、升级续跑与图谱
+
+安装包 SHA-256 为 `7446c3325f0b0f91e248eea91ef09a55067808c4515394b553787da389ca4ffc`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+## 从主对话开始
+
+1. 发送「研究树」，点「研究设置」，或者直接发送「研究参数：快速 最小化 深度 4 节点 120」。设置不会启动搜索。原版默认最大化。本次选最小化是为了检查配置传递，研究评审分与数值积分误差是两个不同量。
+2. 发送「只登记课题。固定 17 个等距采样点，在区间 [0,1] 比较复合梯形法与辛普森法对 exp(x) 的积分绝对误差。要求给出能独立复算的假设，无需检索。」点击「启动研究」。这一步才调用模型展开一轮。选「看板」查看当前节点、进度与模型请求次数。
+3. 在「科研笔记 → 图谱」查看当前会话图谱。发送「添加证据：」加上核对过的数据，记录在当前分支。已有研究的输入保持冻结。添加记录不应改写先前成果。
+
+## 原版实测
+
+在 Linux Chromium 运行[原版 Desktop 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop)，连接本地原版服务。打开会话设置，选择研究思路树，填写模板、强度、评分方向、深度和节点上限，点确认。原版把 /idea-tree-team 放入输入框，等待填写任务。见 originalTree.png、original120.png、originalPrefilled.png。
+
+默认 Hyperbot 缺少连接信息，消息失败，见 originalBlocked.png。改用原版支持的 SCIENCE_AGENT_EXECUTOR=native，在新会话按相同设置提交相同的积分课题。会话模型 deepseek-flash 在工作区申请执行两条计算命令，分别确认单次执行。模型准备材料后通过 create_idea_research 启动。两个候选均已完成评审，在回传阶段点暂停，见 nativeOverride.png、nativeSend.png、nativeProgress.png、nativeTree.png、nativePaused.png 和 proof/native.json。没有完成原版全部轮次。原版模型调用日志还包含命名等辅助请求和暂停时中断的流，不能直接与插件引擎请求数比较。
+
+## 复现与修复
+
+- 161 在模型代理离线时提交上述参数，报 APIConnectionError，界面仍为默认值，见 oldResult.png。旧版将节点上限限制在 100。
+- 162 从桌面扩展管理上传安装，离线重发相同参数，即时生效。尝试同时设为深入、最大化、深度 6 和 10001 个节点，提示超出范围，原有四项均保留。菜单点选 200 后改回 120。见 retry.png、reject.png、still120.png、menu200.png 和 board.png。节点上限仅控制研究树规模，单次运行仍受轮次、候选数和请求额度约束。没有生成过一万节点。
+- 162 重新连接真实模型后启动一轮，13 次请求，两个候选和一个根节点。科研记忆图谱保持打开，从单个课题自动变为 13 个节点、14 条关系。添加独立复算结果后变为 14 个节点、15 条关系，见 before.png、live.png 和 afterEvidence.png。
+- 162 添加证据后，研究仍在，继续与结束按钮却消失了，见 finished.png。本地回复未挂载宿主扩展卡片。163 改为在输入区保留研究操作，并修复旧版添加证据后的记录。热更新后未重建会话，三个按钮均恢复。重复添加不新增证据。新增第二条后图谱为 15 个节点、16 条关系。点「如何验证节点」展示实际节点编号。点「结束研究」后选「保留研究」，再点「继续研究」。见 restored163.png、duplicate163.png、newEvidence163.png、verify163.png、endAsk163.png 与 resume163.png。
+- 163 读取的第一轮实验数据及成果与升级前完全相同，见 proof/study.json 和 proof/preserved.json。两版都核对了安装后的 240 个文件，宿主直连 MCP 仍为 143，实际使用插件匹配版本的独立连接。163 的校验、启动和 355 项回归检查记录在 fix/ 目录。根目录对应 162。
+
+## 第二轮和失败恢复
+
+163 从原会话继续同一研究。第二轮扩展到 7 个节点，含 4 个候选。临时模型代理的 28 次转发上限在回传阶段触发了一次本地 HTTP 429。右侧显示本轮未完成，研究保留原 ID 与 v1，没有把部分评审发布为 v2。调整本次验收代理的上限后点击「继续研究」，再发出 2 次真实请求，完成 v2。累计计数为 31，含 30 次上游成功响应和 1 次测试代理本地拒绝。见 stopped163.png、recover163.png、completed163.png 和 proof/tree-chat.jsonl。
+
+对照 proof/held.json 与 proof/completed.json，四个候选已保存的设计、三项评审与汇总逐项相同。升级前后第一轮数据相同，第二轮新增两项候选的模型评分分别为 7.425 和 8.220。原版校验器对四项候选均通过。打开阅读器核对最终图谱，显示 26 个节点、32 条关系和两版成果。恢复过程中一次点击图谱仍停留在看板，改点已有「SD 阅读器」后看到最终图谱，完成后再点「图谱」正常。第二轮未连续观察最后一次自动刷新。
+
+## 独立核对
+
+两边实际保存的 settings 完全一致。原版第一轮的两个候选加权评分为 8.000 和 8.825，插件为 8.650 和 8.650。模型各自生成了不同文本。复核时使用原版研究树校验器检查设计、三项评审和综合评估，另按 40%、35%、25% 计算加权分数。
+
+在 60 位十进制精度下，用 17 个等距采样点直接计算求积和并减去 e−1，梯形法误差约为 +5.59300121×10⁻⁴，辛普森法约为 +1.45592847×10⁻⁷，误差比约为 3841.5357。这个数值来自独立复算脚本。已把结果作为分支证据添加到主会话，未作为模型评审分计入研究树。
+
+解压后运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。独立复算只需 Python 标准库。另可在安装原版依赖后运行 `python3 proof/compare_original.py /path/to/ScienceDiscovery native.json study.json completed.json`，使用上述原版提交。
+
+## 仍有差距
+
+WorkSwarm 输入框内未复刻原版参数弹窗、斜杠预填和覆盖全局设置。插件提供按会话设置及显式逐轮启动。此次没有验证等效的自动材料准备、全量专家协作、原版 Hyperbot、全新冷安装和 macOS。此题不需文献检索。图谱更新范围限科研记录，普通聊天没有自动抽取。升级后的宿主 MCP 版本滞留仍存在。
+
 # ScienceDiscovery 0.9.161 实验算法选择与独立复算
 
 安装包 SHA-256 为 `164501e7b3b65cf170cad2048dab874cd09428b02d6f55b0690e68995d457d14`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

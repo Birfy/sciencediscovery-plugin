@@ -451,7 +451,7 @@ def composer_controls(state):
                 )
             )
         elif b["name"] == "主问题":
-            picks.append(simple("参数", "it_edit", icon="sliders-horizontal"))
+            picks.append(simple("收起设置" if state.get("it_edit") else "研究设置", "it_edit", icon="sliders-horizontal"))
         if len(state["branches"]) > 1:
             picks.append(
                 menu(
@@ -502,7 +502,8 @@ def composer_controls(state):
             return column(line, chat_card(state, compact=True), gap="sm")
         return line
     if (
-        state.get("chat_request")
+        not (mode == "tree" and state.get("it_edit"))
+        and state.get("chat_request")
         and state.get("chat_mode") == mode
         and state.get("chat_ix") == state["active"]
     ):
@@ -1795,7 +1796,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
         counts = f"{len(notes)} 条笔记，其中 {len(refs)} 条文献" if notes else "尚无分支证据"
         head.append(card(column(
             section("准备研究", tag("待启动")),
-            text(f"{cfg['template']} · {conversation.LEVEL.get(cfg['width'], '手动')}"),
+            text(f"{cfg['template']} · {conversation.LEVEL.get(cfg['width'], '手动')} · "
+                 + ("最小化" if cfg["direction"] == "minimize" else "最大化")),
             muted(f"深度 {cfg['depth']} · 最多 {cfg['budget']} 个节点 · {counts}"),
             muted("在输入框下方点击「启动研究」运行一轮。展开强度菜单可修改参数或连续运行。"),
             gap="sm",
@@ -1846,12 +1848,13 @@ def tree_settings(s):
                 "节点",
                 {
                     x: f"上限 {x} 节点"
-                    for x in sorted({5, 10, 20, 50, 100, c["budget"]})
+                    for x in sorted({2, 5, 10, 20, 50, 100, 200, 500, 1000, c["budget"]})
                 },
             ),
             wrap=True,
         ),
-        muted("也可回复「研究参数：快速 深度 3 节点 20」。"),
+        muted("强度越高，探索的方向越多，用时和模型消耗也越多。"),
+        muted("自定义深度（1–20）和节点数（2–10000），可发送「研究参数：深度 4 节点 120」。"),
         gap="sm",
     )
 
@@ -1946,6 +1949,15 @@ def paper_action(state, paper, index):
         type="link",
         disabled=taken or len(branch["notes"]) >= 12,
     )
+
+
+def message_anchor(data):
+    """Local tree replies have no assistant extension slot in beta1."""
+    if isinstance(data.get("control"), conversation.Registration):
+        return None
+    if data.get("mode") == "tree" and data.get("local_reply") is not None:
+        return None
+    return data.get("request_id")
 
 
 def study_token(s):
@@ -2705,13 +2717,11 @@ def update(state, key, value):
     if key == "it_edit":
         state["it_edit"] = not state.get("it_edit")
         return True
-    if key in (
-        "it_depth",
-        "it_budget",
-        "it_template",
-        "it_width",
-        "it_direction",
-    ) and not current.get("research"):
+    if key in ("it_depth", "it_budget", "it_template", "it_width", "it_direction"):
+        if state.get("mode") != "tree" or current.get("research") or state.get("idea_live"):
+            return False
+        if key == "it_width" and value == "0":
+            return False
         state["study_nonce"] = state.get("study_nonce", 0) + 1
         key = key[3:]
     if key.startswith(("cv_trace_", "cv_read_", "cv_diff_")):
@@ -2858,7 +2868,7 @@ def update(state, key, value):
         key in ("budget", "depth")
         and isinstance(value, str)
         and value.isdecimal()
-        and len(value) <= 3
+        and len(value) <= 5
     ):
         if key == "depth":
             if (
@@ -2873,7 +2883,7 @@ def update(state, key, value):
                 <= 20
             ):
                 return False
-        elif not max(2, len(branches)) <= int(value) <= 100:
+        elif not 2 <= int(value) <= conversation.MAX_NODES:
             return False
         state[key] = int(value)
     elif key == "template" and value in ("通用科学假设", "水处理材料"):
@@ -3080,6 +3090,13 @@ def unpack(snapshot):
     if snapshot.exists:
         state = json.loads(json.dumps(snapshot.value, ensure_ascii=False))
         experiment.migrate(state)
+        # Before 163 local evidence edits recorded an assistant message ID
+        # even though beta1 emits no extension slot for this kind of reply.
+        if (state.get("chat_mode") == "tree" and state.get("chat_request")
+                and re.fullmatch(r"已添加为当前分支的证据 [0-9]+，内容待核实。|该记录已在当前分支中，未重复添加。",
+                                 state.get("chat_note") or "")):
+            state["chat_request"] = None
+            state.pop("chat_note")
         paths = state.pop("preview_paths", {})
         if isinstance(paths, dict) and paths and not state.get("outputs"):
             state["outputs"] = {
@@ -5082,10 +5099,7 @@ class Research:
                     log[old] = state.get("chat_label", "科研记录")
                     state["chat_history"] = dict(list(log.items())[-24:])
                 state.update(
-                    # beta1 does not mount a card on register-only local replies.
-                    # Keep resume/end on the composer after a pause or a round.
-                    chat_request=None if isinstance(data.get("control"), conversation.Registration)
-                    else data.get("request_id"),
+                    chat_request=message_anchor(data),
                     chat_ix=data["ix"],
                     chat_mode=data["mode"],
                     chat_label=MODES[data["mode"]][0]
@@ -5094,9 +5108,9 @@ class Research:
                 )
                 state.pop("it_edit", None)
                 state.pop("lookup_prompt", None)
-                if data.get("job_kind") == "local" and not isinstance(
+                if (data.get("job_kind") == "local" and not isinstance(
                     data.get("control"), conversation.Registration
-                ):
+                ) and not (data.get("mode") == "tree" and data.get("local_reply") is not None)):
                     state["chat_note"] = (
                         "文件已就绪，仅预览。"
                         if state.get("file_context")

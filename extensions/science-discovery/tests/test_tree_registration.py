@@ -68,3 +68,40 @@ class Registration(unittest.TestCase):
         self.assertEqual(self.state["active"], 1)
         self.send("研究树：" + short + "\n只登记课题")
         self.assertEqual(ideas.plan(self.state)["objective"], short)
+
+
+class TreeSettings(unittest.TestCase):
+    def setUp(self):
+        self.state = dict(mode="tree", active=0, width=2, budget=100, depth=5,
+                          branches=[dict(name="主问题", notes=[])])
+
+    def test_desktop_limits_and_no_model(self):
+        for count in (2, 120, 10000):
+            msg, kind = conversation.prepare(
+                self.state, f"研究参数：快速 最小化 最大深度 4 最大节点数 {count}", [])
+            self.assertEqual(kind, "local")
+            self.assertIn(f"最多 {count} 个节点", msg)
+            self.assertIsNone(ideas.plan(self.state))
+            settings = ideas.effective_settings(ideas.config(self.state))
+            self.assertEqual((settings["maxDepth"], settings["maxNodes"], settings["scoreDirection"],
+                              settings["explorationIntensity"]), (4, count, "minimize", "quick"))
+
+    def test_atomic_and_questions(self):
+        original = deepcopy(self.state)
+        for q in ("标准 深度 4 节点 10001", "深入 深度 3.5", "节点 1", "最大化 最小化", "快速 节点 -1"):
+            self.assertIn("未修改", conversation.prepare(self.state, "研究参数：" + q, [])[0])
+        for q in ("参数估计能快速收敛吗？", "探索强度越高越好吗？", "深度 2 的误差如何评估？"):
+            self.assertIsNone(conversation.params(self.state, q))
+        self.state["idea_live"] = {"message":"启动中"}
+        self.assertIn("冻结", conversation.prepare(self.state, "研究参数：快速", [])[0])
+        self.state.pop("idea_live")
+        self.assertEqual(self.state, original)
+
+    def test_menu_and_manual_branch_limit(self):
+        from package.plugins.research import extension, lab
+        self.assertTrue(extension.update(self.state, "it_budget", "10000"))
+        self.assertFalse(extension.update(self.state, "it_budget", "10001"))
+        self.state["branches"].extend(dict(name=str(i), notes=[], parent=0) for i in range(99))
+        lab.fork(self.state, "other")
+        self.assertEqual(len(self.state["branches"]), 100)
+        self.assertEqual(self.state["budget"], 10000)

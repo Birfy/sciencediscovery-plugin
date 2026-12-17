@@ -63,7 +63,7 @@ def allowance(state):
         state["active"]
     ].get("study"):
         return 0
-    return min(state.get("width", 3), state.get("budget", 12) - len(state["branches"]))
+    return min(state.get("width", 3), min(100, state.get("budget", 12)) - len(state["branches"]))
 
 
 def fork(state, name, auto=False):
@@ -73,7 +73,7 @@ def fork(state, name, auto=False):
         pruned_at(state, state["active"]) is not None
         or not name
         or len(name) > 60
-        or len(items) >= state.get("budget", 12)
+        or len(items) >= min(100, state.get("budget", 12))
         or len(route(state)) > state.get("depth", 11)
         or items[state["active"]].get("study")
     ):
