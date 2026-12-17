@@ -286,6 +286,9 @@ def study(s, requested=None):
                   for item in n.get("experiments", [])][-12:],
         scoreSource="模型评审，须另行实验验证",
         modelCalls=r.get("calls"),
+        modelTokens=r.get("tokens") if r.get("usageKnown") and not live else None,
+        canResume=bool(not live and r["status"] in ("paused", "interrupted")
+                       and (r.get("batch") or r["round"] < r["settings"]["maxRounds"])),
         version=r.get("version"),
         reason=s["branches"][ix].get("study_error") or r.get("reason"),
     )

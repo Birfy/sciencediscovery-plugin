@@ -1,4 +1,4 @@
-# ScienceDiscovery 0.9.72 · WorkSwarm 科研系统扩展
+# ScienceDiscovery 0.9.74 · WorkSwarm 科研系统扩展
 
 目标是 WorkSwarm v0.2.11.beta1 本机个人部署。扩展 ID 为 science.discovery.native，包含网关外观和科研两个成员。复用原生会话、模型、目录、技能、专家和 MCP。没有修改 WorkSwarm。安装前请信任来源，系统扩展能在宿主进程运行 Python。
 
@@ -16,22 +16,24 @@
 
 在主会话发送「自动设计实验：计算目标与评估指标」或「自动验证节点 2」。后者只针对当前研究树的第 2 个节点。插件会调用一次会话模型准备自包含的 Python 基线和评估器。数据不足时应停止。点击「核对基线和评估器」审阅源码，检查样本构造、分片独立性、真值和评分方法。此步骤不执行代码。三步确认后才能搜索。可发送「2次扩展」调整模型生成预算。草案保留在会话中，原有清单模式仍支持自备数据与评估方法。自动生成的实验可能存在评价偏差，仅可据实际验证范围解释结果。
 
+在研究树运行时从主对话点「暂停研究」，等待当前状态保存。此时可以「继续研究」，也可点「结束研究」后选择「保留研究」或「确认结束」。结束会保留已记录的节点、评审和成果，但不能再继续这棵树。暂停前已发出的模型请求可能计费，用量不完整时看板不显示估算值。
+
 在「研究树 → 看板 → 交互画布」缩放、折叠、按编号或标题查找节点。画布只显示打开时的快照。发起实验时以当前主会话中的分支和节点编号为准。在「接续 → 项目图谱」查看同一记忆范围内明确保存的研究，按相同文献标识和相同证据文本连接。关闭宿主记忆后无法读取项目快照。
 
 从 0.9.49 起，写入时会在本机用户目录 `~/.local/share/science.discovery.native/recovery-v1/` 保存研究副本，包含资料、成果和实验代码，未加密。原会话和已保存项目分别隔离，宿主记录优先。此目录独立于扩展安装位置，卸载可能保留副本。设环境变量 `SD_DISABLE_RECOVERY=1` 可关闭读写。彻底退出宿主后可删除该目录清除全部副本。它不恢复操作授权或正在运行的进程。未在新版写入过的旧会话没有此副本，升级前仍需离线备份。
 
 ## 安装
 
-0.9.72 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
+0.9.74 仅在 WorkSwarm 界面中运行。若已装过 0.9.6，请先停用独立工作台 science.discovery。原生版使用不同的扩展 ID，独立工作台的数据不会自动迁移。0.9.5 用户可按同一 ID 升级。
 
 在扩展页上传整个 ZIP，或在 WorkSwarm 会话发送安装命令。按本机实际位置修改绝对路径。
 
 ```text
-/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.72.zip"
+/extension install "C:/Users/你的用户名/Downloads/ScienceDiscovery-0.9.74.zip"
 /extension query science.discovery.native
 ```
 
-macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.72.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.72.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
+macOS 路径示例为 /Users/你的用户名/Downloads/ScienceDiscovery-0.9.74.zip，Linux 示例为 /home/你的用户名/Downloads/ScienceDiscovery-0.9.74.zip。安装后刷新一次，确认两个成员都为 active。如同 ID 旧版安装失败，先查看 query 结果再决定是否移除旧版。不要删除工作目录。
 
 ## 后端环境与自检
 

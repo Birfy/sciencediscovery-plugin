@@ -359,7 +359,9 @@ def composer_controls(state):
             or state.get("chat_mode") != "tree"
             or state.get("chat_ix") != state["active"]
         ):
-            return column(line, chat_card(state), gap="sm")
+            # On restoration there may be no associated message. Keep the
+            # detailed node report on the board instead of resizing the input.
+            return column(line, chat_card(state, compact=True), gap="sm")
         return line
     if (
         state.get("chat_request")
@@ -1329,7 +1331,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
         focus = branch.get("focus", 0)
         n = r["nodes"][focus]
         status = {
-            "paused": "等待确认",
+            "paused": "已暂停" if r.get("calls") else "等待确认",
+            "ended": "已结束",
             "completed": "已完成",
             "interrupted": "已中断",
             "budget_exhausted": "预算已用完",
@@ -1357,6 +1360,10 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     row(action("交互画布", "tree_canvas", openPanel="reader", icon="git-branch"),
                         toggle, wrap=True), wrap=True, justify="between"),
             ]
+            if r.get("calls"):
+                usage = (f"服务报告 {r['tokens']:,} token" if r.get("usageKnown") and "tokens" in r
+                         else "用量不完整，已发出的模型请求仍可能计费")
+                result.append(muted(usage))
             if r.get("runtimeVersion"):
                 result.append(muted("上轮运行服务 · sdresearch " + r["runtimeVersion"]))
             if failure:
@@ -1556,6 +1563,26 @@ def study_token(s):
     return lab.digest(assist.signature(s, "ideas") + str(s.get("study_nonce", 0)))[:14]
 
 
+def end_action(s, key):
+    """Bind the two clicks to this exact branch and revision, never a later run."""
+    if s.get("idea_live") or not conversation.current(s).get("research") or not ideas.plan(s):
+        return False
+    token = study_token(s)
+    if key == "it_finish_" + token:
+        s["end_prompt"] = dict(token=token, nonce=uuid.uuid4().hex[:16])
+        return True
+    prompt = s.get("end_prompt")
+    if not prompt or prompt["token"] != token:
+        return False
+    if key == "it_keep_" + prompt["nonce"]:
+        s.pop("end_prompt")
+        return True
+    if key == "it_end_" + prompt["nonce"]:
+        s.pop("end_prompt")
+        return ideas.end_study(s)
+    return False
+
+
 def tree_launch(s):
     b = conversation.current(s)
     if s.get("idea_live"):
@@ -1565,7 +1592,7 @@ def tree_launch(s):
                 text(s["idea_live"]["message"], size="small"),
                 wrap=True,
             ),
-            action("暂停研究", "it_stop", type="text"),
+            action("暂停研究", "it_stop_" + s["idea_live"].get("token", "expired"), type="text"),
             justify="between",
             wrap=True,
         )
@@ -1632,7 +1659,7 @@ def tree_launch(s):
     return column(*lines, gap="sm")
 
 
-def chat_card(s):
+def chat_card(s, *, compact=False):
     b = conversation.current(s)
     r = b.get("research")
     mode = s["mode"]
@@ -1648,7 +1675,16 @@ def chat_card(s):
             cards.append(
                 row(icon("git-branch"), text(live["message"], strong=True), wrap=True)
             )
-            links.append(action("暂停研究", "it_stop", type="text"))
+            links.append(action("暂停研究", "it_stop_" + s["idea_live"].get("token", "expired"), type="text"))
+        elif r and compact:
+            status = {
+                "paused": "已暂停" if r.get("calls") else "待启动",
+                "completed": "已完成", "ended": "已结束",
+                "budget_exhausted": "预算已用完", "interrupted": "已中断",
+            }.get(r["status"], r["status"])
+            if b.get("study_error"):
+                status = "已中断"
+            links.append(muted(f"{status} · {r['round']}/{r['settings']['maxRounds']} 轮"))
         elif r:
             n = r["nodes"][b.get("focus", 0)]
             cards.append(
@@ -1679,15 +1715,29 @@ def chat_card(s):
                 cards.append(text(n["insight"][:340]))
             if r.get("status") == "completed":
                 cards.append(muted("研究已完成，模型评分仍需实测验证。"))
+            elif r.get("status") == "ended":
+                cards.append(muted("研究已结束。已保留节点和成果，继续探索请新建课题。"))
         else:
             return tree_launch(s)
         if not live and ideas.plan(s):
             token = study_token(s)
+            prompt = s.get("end_prompt") or {}
+            if prompt.get("token") == token:
+                return Node("Card", {"size": "small"}, (column(
+                    text("结束这项研究？", strong=True),
+                    text(r["objective"][:100]),
+                    muted("保留现有节点、评审和成果。结束后不能继续此树。"),
+                    row(action("保留研究", "it_keep_" + prompt["nonce"]),
+                        action("确认结束", "it_end_" + prompt["nonce"], color="red", variant="outlined"),
+                        wrap=True),
+                    gap="sm",
+                ),))
             links.append(
                 action("继续研究", "it_once_" + token, color="blue", variant="solid")
             )
-            if r["settings"]["maxRounds"] - r["round"] > 1:
+            if r["settings"]["maxRounds"] - r["round"] + bool(r.get("batch")) > 1:
                 links.append(action("连续运行", "it_all_" + token, type="text"))
+            links.append(action("结束研究", "it_finish_" + token, type="text"))
         if r and not live:
             links.append(action("节点实验", "it_experiment", type="text"))
             if s.get("experiment_help"):
@@ -1696,7 +1746,24 @@ def chat_card(s):
                         f"主对话发送「自动验证节点 {b.get('focus', 0) + 1}」生成可复核的计算实验，或「验证节点 {b.get('focus', 0) + 1}：experiment.json」使用项目清单。"
                     )
                 )
-            for run in n.get("experiments", [])[-1:]:
+            if compact and not job and not s.get("chat_target"):
+                if r.get("version") and any(v["id"] == r["version"] for v in s.get("versions", [])):
+                    links.append(action(
+                        f"研究成果 v{r['version']}", "cv_trace_" + str(r["version"]),
+                        type="link", openPanel="notebook",
+                    ))
+                links.append(action("专家复核", "prepare_review", type="text"))
+                lines = [row(*links, gap="none", wrap=True)]
+                if b.get("study_error"):
+                    lines.append(muted(b["study_error"]))
+                elif r["status"] == "interrupted" and r.get("reason"):
+                    lines.append(muted(r["reason"][:150]))
+                elif r["status"] == "paused" and s.get("chat_note") and not str(s["chat_note"]).startswith(("已暂停研究", "第 ")):
+                    lines.append(muted(s["chat_note"][:150]))
+                if s.get("experiment_help"):
+                    lines.append(cards[-1])
+                return column(*lines, gap="sm")
+            for run in r["nodes"][b.get("focus", 0)].get("experiments", [])[-1:]:
                 cards.append(
                     text("实测 v" + str(run["version"]) + " · " + run["summary"])
                 )
@@ -1783,7 +1850,8 @@ def chat_card(s):
         ) and assist.inputs(s, "review"):
             links.append(action("专家复核", "prepare_review", type="text"))
         v = next(
-            (x for x in reversed(s.get("versions", [])) if x["branch"] == s["active"]),
+            (x for x in reversed(s.get("versions", [])) if x["branch"] == s["active"]
+             and (mode != "tree" or not r or x["id"] == r.get("version"))),
             None,
         )
         if v:
@@ -2921,12 +2989,14 @@ class Research:
                 return
             b = conversation.current(s)
             b.pop("study_error", None)
+            s.pop("end_prompt", None)
+            live_token = uuid.uuid4().hex[:16]
             s.pop("chat_note", None)
             s.pop("chat_target", None)
             s["page"] = "tree"
             s.pop("it_edit", None)
             s["idea_live"] = dict(
-                message="正在启动研究…" if kind != "lookup" else "正在连接文献库…"
+                token=live_token, message="正在启动研究…" if kind != "lookup" else "正在连接文献库…"
             )
             await persist()
             try:
@@ -2951,7 +3021,7 @@ class Research:
                     s["chat_note"] = "无法检索该课题，请使用简短的公开关键词。"
                     await persist()
                     return
-                s["idea_live"] = dict(message="检索公开题录…")
+                s["idea_live"] = dict(token=live_token, message="检索公开题录…")
                 await persist()
                 try:
                     papers = await asyncio.wait_for(setup_sd.search(query), timeout=23)
@@ -2976,7 +3046,7 @@ class Research:
                         r = b.get("research", {})
                         number = r.get("round", 0) + (0 if r.get("batch") else 1)
                         live = s["idea_live"] = dict(
-                            message=f"第 {number} 轮 · 准备研究资料"
+                            token=live_token, message=f"第 {number} 轮 · 准备研究资料"
                         )
                         await persist()
                         queue = asyncio.Queue()
@@ -3049,7 +3119,7 @@ class Research:
             if stop.is_set() and unpack(await recovery.get(ops, STATE))["mode"] == "off":
                 return
             if stop.is_set() and ideas.plan(s):
-                s["chat_note"] = "已暂停研究，可以继续。"
+                s["chat_note"] = "已暂停研究，可以继续。已发出的请求仍可能计费。"
             await persist()
         finally:
             self.jobs.discard(sid)
@@ -3271,9 +3341,14 @@ class Research:
                     await self.chat_refresh(ops, state)
                     return receipt
                 key = "it_edit" if choice == "edit" else "it_" + choice + "_" + key[8:]
-            if key == "it_stop":
-                if self.sid(ops) in self.stops:
-                    self.stops[self.sid(ops)].set()
+            if key.startswith(("it_finish_", "it_keep_", "it_end_")):
+                if sid not in self.jobs and end_action(state, key):
+                    await recovery.put(ops, STATE, state, expected_version=snapshot.version)
+                await self.chat_refresh(ops, state)
+                return receipt
+            if key.startswith("it_stop_"):
+                if sid in self.stops and (state.get("idea_live") or {}).get("token") == key[8:]:
+                    self.stops[sid].set()
                 return receipt
             if key.startswith(("it_once_", "it_all_", "it_lookup_")):
                 if sid in self.jobs:

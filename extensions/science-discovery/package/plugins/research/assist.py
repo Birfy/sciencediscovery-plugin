@@ -144,6 +144,8 @@ def inputs(state, kind):
                 v
                 for v in reversed(state.get("versions", []))
                 if v["branch"] == state["active"] and not v.get("reviewers")
+                and (state["mode"] != "tree" or not b.get("research")
+                     or v["id"] == b["research"].get("version"))
             ),
             None,
         )

@@ -49,6 +49,20 @@ def plan(s):
     )
 
 
+def end_study(s):
+    """Settle a stopped run in place, keeping its batch and completed evidence."""
+    b = s["branches"][s["active"]]
+    record = b.get("research")
+    if s.get("idea_live") or not record or not plan(s):
+        return False
+    record.update(status="ended", reason="Ended by user", updatedAt=now())
+    record.pop("pendingStop", None)
+    b.pop("study_error", None)
+    s.pop("chat_note", None)
+    s["study_nonce"] = s.get("study_nonce", 0) + 1
+    return True
+
+
 def effective_settings(c):
     from .sciencediscovery_evolve.vendor.idea_tree.settings import Settings
 
@@ -138,6 +152,9 @@ def partial(record, calls):
     result = deepcopy(record)
     result.update(status="interrupted", calls=result.get("calls", 0) + calls,
                   reason="上次研究未结束，已保留节点和评审进度。")
+    # A persisted checkpoint can outlive a provider request. Never represent
+    # the partial total as the final bill after a crash.
+    result["usageKnown"] = False
     for item in result.get("activities", []):
         if item.get("error"):
             item["error"] = "模型调用或结构校验失败"
@@ -205,6 +222,8 @@ async def run(s, model, notify=None, stop=None):
         await engine.run()
     finally:
         engine.stop_action = "pause"
+    if stop and stop.is_set() and calls:
+        s["usageKnown"] = False
     recent = s.get("activities", [])[activity_start:]
     for event in recent:
         if event.get("error"):
