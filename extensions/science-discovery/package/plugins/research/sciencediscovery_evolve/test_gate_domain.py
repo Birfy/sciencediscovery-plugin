@@ -245,13 +245,16 @@ def _run_suite(
                 raise TestGateError(f"the setup command failed before any test ran: {why}")
         _ran, why = _run(test_cmd, scratch, capability, timeout, env_extra, should_stop)
 
-        if not junit.exists():
-            # No report at all means the runner never got as far as writing one,
-            # and its own output is the only thing that says why.
-            raise TestGateError(
-                f"the test suite produced no JUnit report. The command "
-                f"{' '.join(test_cmd)} said: {why or '(no output)'}"
-            )
+        # Plugin policy: do not trust outputs left by a failed process.
+        # The runner must encode assertion failures in XML and exit normally.
+        if not _ran or scratch.is_symlink() or not junit.exists():
+            raise TestGateError("the runner did not complete successfully")
+        for name in frozen:
+            file = scratch / name
+            original = (workspace / name).read_bytes()
+            if (file.is_symlink() or not file.is_file() or file.stat().st_size != len(original)
+                    or file.read_bytes() != original):
+                raise TestGateError("a frozen file changed during the test run")
         return _read_junit(junit)
 
 
@@ -330,23 +333,31 @@ def _run(
 
 
 def _read_junit(path: Path) -> Dict[str, bool]:
-    """`{test id: passed}` from a JUnit XML report.
-
-    JUnit rather than a runner's own format because every runner emits it and
-    none of them emits the same thing otherwise. A test is passed unless it
-    carries a `failure` or an `error`; skipped counts as passed, because a
-    skipped test says nothing about the candidate.
-    """
+    """Require one bounded, complete, unambiguous UTF-8 test report."""
+    if (path.is_symlink() or not path.is_file() or path.stat().st_nlink != 1
+            or path.stat().st_size > 2 * 1024**2):
+        raise TestGateError("invalid test report path or size")
     try:
-        tree = ElementTree.parse(path)
+        raw = path.read_bytes().decode("utf-8-sig")
+        if "<!DOCTYPE" in raw or "\x00" in raw:
+            raise TestGateError("unsupported report format")
+        tree = ElementTree.fromstring(raw)
+        if tree.tag not in ("testsuite", "testsuites"):
+            raise TestGateError("missing testsuite")
+    except UnicodeError as error:
+        raise TestGateError("invalid report encoding") from error
     except ElementTree.ParseError as error:
         raise TestGateError(f"the test result is not parsable JUnit XML: {error}") from error
 
     outcomes: Dict[str, bool] = {}
     for case in tree.iter("testcase"):
         name = f"{case.get('classname', '')}::{case.get('name', '')}"
+        if not case.get("name", "").strip() or name in outcomes or case.find("skipped") is not None:
+            raise TestGateError("missing, duplicate or skipped case")
         broken = case.find("failure") is not None or case.find("error") is not None
         outcomes[name] = not broken
+    if not outcomes:
+        raise TestGateError("empty report")
     return outcomes
 
 

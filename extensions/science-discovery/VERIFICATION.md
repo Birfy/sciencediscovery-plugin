@@ -1,3 +1,28 @@
+# ScienceDiscovery 0.9.117 冻结测试套件搜索
+
+安装包 SHA-256 为 `176d63ff5f54ebfe74ee8fddb6c096c2c98d02127ba36a96ff6f043b1b22f3c1`。使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版、Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14、bubblewrap。未修改宿主。实验由主对话确认，经 sdresearch 的 evolve_probe 和 evolve_run 进入 SD 引擎。
+
+## 操作和结果
+
+1. 在 WorkSwarm “扩展 → 我的扩展 → 创建 → 上传文件创建”安装。测试账户从 0.9.115 经未交付的 0.9.116 升至本版。核对 ZIP 内 239 个文件，两个子插件清单在安装时由宿主增加启用标记。见 install.png 和 installed.txt。
+2. 将 proof/gate 目录复制为当前任务的 work/gate116，在 Evolve 主对话发送「实验清单：work/gate116/run.json」「改用 PUCT」。目标为求两个有符号整数的最大公约数，测试覆盖 x 从 −10 到 10、y 从 −8 到 8 共 357 对输入。首次确认前修改 cases.py 触发文件变化拦截，恢复原文件后完成预检。0.9.116 在引擎启动时发现基础环境缺少 NumPy、pandas、SciPy、scikit-learn，未生成成果。证据见 changed.png、proof/changed.json、probe116.json 和 failed116.json。
+3. 安装 0.9.117 后未重启，在看板点「重新验证」，新设计 ID 沿用原清单和文件摘要。依次点击两次「确认，继续」和「确认并启动」。此版在预检和运行前检查并按需准备计算环境。本次复用已存在的独立环境，未重测无缓存安装。热升级时宿主 MCP 仍指向 0.9.115，插件核对宿主启用状态后以当前版本启动独立 stdio 服务。见 versions.txt、retry.png、puctProbe.png、budget.png 和 puctResult.png。
+4. 新实验发送「实验清单：work/gate116/model.json」「改用 OpenEvolve」，按相同步骤确认。使用会话模型 deepseek-flash，一次真实推理请求，服务报告 2,534 token。临时本地转发仅允许本任务的生成请求，模型输入不含测试源代码。HTTP 200，流读取结束后记录连接关闭，任务成功完成。证据见 openProbe、openBudget、openStart、openResult 截图和 proof/model.jsonl。
+5. 完全关闭本次测试的 WorkSwarm 并重开原会话，点「看板」。v33 的任务、代码、评分和版本记录保持一致。原生 MCP 自检中三种算法直接返回当前版本，4 组服务、9 个专家模板和 17 个已安装技能可枚举。见 reopened.png、proof/reopened.json、boot.txt 和 boot.json。
+
+| 搜索 | 用例分配 | 基线和候选复评通过数 | 留出通过数 |
+|---|---|---|---|
+| PUCT v32，3 个项目候选，0 次模型调用 | 150 探索、139 复评、68 留出 | 57 → 84、71、139 | 27 → 68 |
+| OpenEvolve v33，1 个模型候选 | 180 探索、177 复评 | 77 → 177 | 未设置，看板标明无留出 |
+
+模型使用了标准库 math.gcd，测试器也调用该函数作为参考。为避免循环验证，独立复核脚本另用穷举公因数的方法核对期望值。本例只验证搜索、评分和恢复链路，不说明算法有创新或在未测试输入上泛化。基线和每个计分候选均在隔离目录重跑，核对 ID 摘要及未舍入的原始复评分。复评事件只保留六位小数。
+
+## 与原版比对及复核
+
+- [原版测试域](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/test_gate_domain.py) 和 [预检](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/evolve/src/sciencediscovery_evolve/probe.py) 按用例 ID 哈希分组，置空函数体后检查分数变化。本次直接运行固定版本的原版 Python 预检，两组基线分别为 57/139 和 77/177，置空后均为零，与插件一致。见 proof/original.py、original.json。尚未逐步核验原版 Desktop 的该模式。
+- 在验收包解压目录执行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。脚本读取 proof/firstResult.json 和 secondResult.json，校验代码结构、文件及版本摘要、用例分组、每项结果摘要、运行标识和恢复记录，不执行模型代码。原版后端对照另需将固定版本的 services/evolve/src 加入 PYTHONPATH，准备其依赖及隔离执行环境后执行 `python3 proof/original.py`。插件回归 285 项，另通过归档与双引擎回放检查。
+- 此版支持同目录显式冻结的 Python 文件、单脚本命令及 UTF-8 JUnit，要求写出完整报告后正常退出。为避免误判，拒绝跳过、重名、空组、超限报告及测试期间冻结文件被改写。尚未覆盖通配符、setupCmd、任意测试框架、跨目录项目、带套件导出和从该模式历史候选继续搜索。留出按 ID 划分，同一次运行执行全套测试。候选可能与测试器共享进程，无法抵抗恶意伪造。原版 llm_judge、npu_job 等仍见 PARITY.md。
+
 # ScienceDiscovery 0.9.115 大文件与历史候选
 
 安装包 SHA-256 为 `e3ff177d32a931032c52c0a9d18e898b9f374d1651197b8a09f357c6b60ff180`。使用 [WorkSwarm v0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 个人模式开发版、Debian 13 x86_64、Xvfb、Electron 43.7.6、Python 3.12.14。在上轮测试会话中通过「扩展 → 我的扩展 → 创建 → 上传文件创建」依次从 0.9.113 升级到中间构建 0.9.114 和交付版 0.9.115。均核对 238 个文件，两个子插件清单计入宿主启用标记。没有改动宿主。prev- 开头的截图来自中间构建。会话主标题沿用早先的数值微分任务，本轮实验未绑定研究树节点。

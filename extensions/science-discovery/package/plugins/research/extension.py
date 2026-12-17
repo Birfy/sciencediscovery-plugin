@@ -483,7 +483,12 @@ def comparison(d, job):
     """Report only the measured holdout pair, never the search rewards."""
     if d["status"] != "done":
         return None
-    if d["kind"] == "program" and len(job.get("test") or []) == 2:
+    if job.get("testGate"):
+        a, b = job["test"] or job["gateCheck"]
+        smaller = False
+        label = "留出测试 · 通过率" if job["test"] else "复评复算 · 无留出"
+        values = (f"{a:.2%}", f"{b:.2%}")
+    elif d["kind"] == "program" and len(job.get("test") or []) == 2:
         a, b = job["test"]
         smaller = d["direction"] == "minimize"
         label = "独立测试 · " + d["metric"]
@@ -1021,7 +1026,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         text(v["judgment"]["scorecard"]),
                         *(
                             [
-                                text("测试分片 · " + str(v["judgment"]["test"])),
+                                text("测试分片 · " + str(v["judgment"]["test"]) if v["judgment"]["test"]
+                                     else "复评复算（无留出） · " + str(v["judgment"]["gateCheck"])),
                                 *[
                                     muted(f + " · " + h)
                                     for f, h in v["judgment"]["files"].items()
@@ -1366,7 +1372,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
             ]
             if job.get("stop") == "budget_exhausted":
                 blocks.append(row(tag("预算不足", "warning"),
-                                  muted(f"模型请求 {job['calls']} / {d['rounds']} · 已完成独立测试"),
+                                  muted(f"模型请求 {job['calls']} / {d['rounds']} · 已完成复算"),
                                   wrap=True))
             if d.get("baselineSource"):
                 src = d["baselineSource"]
@@ -2215,7 +2221,7 @@ def checkpoint(d):
         actions.extend(
             [
                 action(
-                    "重新验证" if step == 1 and d.get("dataset") and d.get("error")
+                    "重新验证" if step == 1 and (d.get("dataset") or d.get("testGate")) and d.get("error")
                     else "确认，继续" if step != 3 else "确认并启动",
                     "ed_yes_" + token,
                     color="blue",
@@ -3863,7 +3869,7 @@ class Research:
                     d["extended"] = not d.get("extended")
                 elif key.startswith("ed_edit_"):
                     d["adjust"] = True
-                elif d["step"] == 1 and d.get("dataset"):
+                elif d["step"] == 1 and (d.get("dataset") or d.get("testGate")):
                     await self.validate_dataset(ops, state, snapshot)
                     return receipt
                 else:

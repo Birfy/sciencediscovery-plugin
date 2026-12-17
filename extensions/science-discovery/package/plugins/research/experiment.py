@@ -71,7 +71,7 @@ def summary(d):
             and (not d.get("input") or d.get("sample_error"))
             and d.get("status") == "design"
         ),
-        evidence={"codec": "字节测量", "program": "数据集留出测试" if d.get("dataset") else "项目评估器", "text": "模型盲评"}.get(
+        evidence={"codec": "字节测量", "program": "冻结测试套件" if d.get("testGate") else "数据集留出测试" if d.get("dataset") else "项目评估器", "text": "模型盲评"}.get(
             d.get("kind")
         )
         if d.get("status") == "done"
@@ -114,6 +114,8 @@ def summary(d):
         result["usageIncomplete"] = d["stoppedRequest"]["phase"] == "model" or result.get("modelTokens") is None
     if d["status"] == "running" and d.get("pendingModel"):
         result["pendingModel"] = d["pendingModel"]
+    if job.get("testGate") and d["status"] == "done":
+        result.update(testGate=job["testGate"], gateCheck=job["gateCheck"], files=job["files"])
     if d.get("kind") == "program" and d["status"] == "done" and job.get("test"):
         result["holdout"] = dict(
             metric=job["metric"],
@@ -546,7 +548,7 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
         if confirm:
             if confirm[1] and int(confirm[1]) != d["step"]:
                 d["error"] = "该检查点已过期，请查看当前步骤。"
-            elif defer_dataset and d["step"] == 1 and d.get("dataset"):
+            elif defer_dataset and d["step"] == 1 and (d.get("dataset") or d.get("testGate")):
                 d["validateDataset"] = True
             else:
                 await forward(d, ops)
@@ -661,6 +663,8 @@ def describe(d):
         return "请在主对话说明优化目标和指标，或发送「实验清单：项目相对路径」。"
     if d["status"] == "checking":
         if d["probeStage"] == "baseline":
+            if d.get("testGate"):
+                return "正在隔离运行冻结测试，检查基线稳定性和置空函数后的分数。"
             return "计算环境已就绪。正在隔离复评两次基线，并检查无效候选。"
         return "正在核对文件和计算环境。首次使用会安装依赖，可能需要几分钟。"
     if d["status"] == "unsupported":
@@ -781,8 +785,16 @@ def save(s, d, job):
     else:
         result = f"模型盲评完成，优选得分 {winner['score']:.3f}。"
         if d["kind"] == "program":
-            a, z = job["test"]
-            result = f"测试分片 · {d['metric']} 基线 {a:.6g} → 优选 {z:.6g}（{'越低越好' if d['direction'] == 'minimize' else '越高越好'}）。复评分最高为 #{job['winner']}。"
+            a, z = job["test"] or job["gateCheck"]
+            label = "测试分片" if job["test"] else "复评复算（无留出）"
+            result = f"{label} · {d['metric']} 基线 {a:.6g} → 优选 {z:.6g}（{'越低越好' if d['direction'] == 'minimize' else '越高越好'}）。复评分最高为 #{job['winner']}。"
+            if job.get("testGate"):
+                role = "test" if job["test"] else "gate"
+                old = job["nodes"][0]["cases"][role]
+                new = winner["cases"][role]
+                label = "留出测试" if job["test"] else "复评复算（无留出）"
+                result = (f"{label} · 基线通过 {old['passed']}/{old['count']}，复评优选 #{job['winner']} "
+                          f"通过 {new['passed']}/{new['count']}。已复算每个计分候选。")
             if d.get("link"):
                 result += f" 发送「节点 {d['link']['number']}」查看关联。"
 
@@ -795,7 +807,8 @@ def save(s, d, job):
     if d["kind"] == "program" and job.get("attempts", 0) > len(job["nodes"]) - 1:
         result += f" 另有 {job['attempts'] - len(job['nodes']) + 1} 次尝试未计分。"
     if job.get("stop") == "budget_exhausted":
-        result += " 剩余预算不足下一批生成，已对有效候选完成独立测试。"
+        result += (" 剩余预算不足下一批生成，已完成复算。" if job.get("testGate")
+                   else " 剩余预算不足下一批生成，已对有效候选完成独立测试。")
     if job.get("modelTokens") is not None:
         result += f" 服务报告用量 {job['modelTokens']:,} token。"
     previous = s["active"], s["mode"]

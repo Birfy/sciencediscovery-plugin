@@ -104,7 +104,7 @@ def reusable(state):
     d = state.get("design") or {}
     return (state.get("mode") == "evolve" and d.get("kind") == "program"
             and d.get("status") == "done" and d.get("ix") == state.get("active")
-            and d.get("version") is not None and bool(d.get("job")))
+            and not d.get("testGate") and d.get("version") is not None and bool(d.get("job")))
 
 
 async def from_winner(ops, state):
@@ -199,7 +199,7 @@ def history(state):
         v = versions.get(job.get("version"))
         record = (v or {}).get("judgment") or {}
         if (job.get("id") and job.get("method") in ("puct", "open")
-                and job.get("files") and job.get("test") and job.get("nodes")
+                and not job.get("testGate") and job.get("files") and job.get("test") and job.get("nodes")
                 and record.get("id") == job["id"] and record.get("sample")
                 and job.get("objective") and job.get("metric") and job.get("scorecard")
                 and any(n.get("text") and n.get("score") is not None for n in job["nodes"])):

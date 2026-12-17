@@ -1,4 +1,4 @@
-"""WorkSwarm project adapter for the SD custom_script and dataset_metric domains."""
+"""WorkSwarm project adapter for the SD custom_script, test_gate and dataset_metric domains."""
 
 import asyncio, json, math, re, tempfile, threading, uuid
 from pathlib import Path, PurePosixPath
@@ -186,12 +186,17 @@ def parse_manifest(src):
             raise ValueError
         dataset = m.get("mode") == "dataset_metric"
         fields = "objective baseline candidates metric direction expansions workers mode "
-        fields += "datasetPath targetColumn split normalize" if dataset else "evaluator range"
-        if set(m) - set(fields.split()) or m.get("mode", "custom_script") not in ("custom_script", "dataset_metric"):
+        gated = m.get("mode") == "test_gate"
+        fields += "entrypointPath frozenGlobs testCmd caseSplit" if gated else "datasetPath targetColumn split normalize" if dataset else "evaluator range"
+        if set(m) - set(fields.split()) or m.get("mode", "custom_script") not in ("custom_script", "dataset_metric", "test_gate"):
             raise ValueError
         if dataset:
             from . import datasets
             datasets.settings(m)
+        if gated:
+            from . import gates
+            suite = gates.settings(m)
+            m.update(metric="tests", baseline=suite["entrypointPath"])
         metric = m.get("metric", "quality")
         direction = m.get("direction", "maximize")
         choices = m.get("candidates", [])
@@ -213,9 +218,10 @@ def parse_manifest(src):
             or lo >= hi
         ):
             raise ValueError
-        aux = path(m["datasetPath"], ".csv") if dataset else path(m["evaluator"], ".py")
-        names = [path(m["baseline"], ".py"), aux, *(path(n, ".py") for n in choices)]
-        if len(set(names)) != len(names):
+        aux = suite["frozenGlobs"] if gated else [
+            path(m["datasetPath"], ".csv") if dataset else path(m["evaluator"], ".py")]
+        names = [path(m["baseline"], ".py"), *aux, *(path(n, ".py") for n in choices)]
+        if len({n.casefold() for n in names}) != len(names):
             raise ValueError
     except ExperimentError:
         raise
@@ -252,6 +258,11 @@ async def load(ops, name):
         info = datasets.settings(m)
         _, rows, _, _ = datasets.table(data[1], info)
         meta["dataset"] = dict(info, rows=len(rows))
+    if m.get("mode") == "test_gate":
+        from . import gates
+        meta["testGate"] = gates.settings(m)
+        end = 1 + len(m["frozenGlobs"])
+        data[1:end] = [json.dumps(dict(zip(names[1:end], data[1:end])), ensure_ascii=False)]
     return meta, data
 
 
@@ -270,7 +281,8 @@ async def frozen(ops, d):
         from . import design
         return design.frozen(d)
     meta, data = await load(ops, d["input"])
-    if d["hashes"] != meta["hashes"] or d.get("dataset") != meta.get("dataset"):
+    if (d["hashes"] != meta["hashes"] or d.get("dataset") != meta.get("dataset")
+            or d.get("testGate") != meta.get("testGate")):
         raise ExperimentError("实验文件已变化，请重新发送实验清单并确认。")
     if d.get("datasetSeed") is not None or (d.get("dataset") and d.get("baselineSource")):
         code = seed_code(d)
@@ -321,6 +333,9 @@ def card(d, script):
         from . import datasets
         c["criteria"][0].update(measure=datasets.criterion(d, script),
                                 normalize=dict(kind=d["dataset"]["normalize"]))
+    if d.get("testGate"):
+        from . import gates
+        c["criteria"][0].update(measure=gates.criterion(d, script), normalize=dict(kind="identity"))
     c["hash"] = "sha256:" + lab.digest(json.dumps(c, sort_keys=True))
     return c
 
@@ -372,6 +387,9 @@ def measure(d, code, script, slots, stop=None):
 
 
 def probe(d, data):
+    if d.get("testGate"):
+        from . import gates
+        return gates.probe(d, data)
     baseline, script = data[:2]
     gate = range(4, 8)
     if d.get("dataset"):
@@ -395,6 +413,17 @@ def describe(d):
     metric = d["metric"] + (
         " 越低越好" if d["direction"] == "minimize" else " 越高越好"
     )
+    if d.get("testGate"):
+        g = d["testGate"]
+        if d["step"] == 1:
+            return (f"按测试通过率择优 · 改进 {g['entrypointPath']}。冻结 " + "、".join(g["frozenGlobs"])
+                    + f"。首次确认会自动准备计算依赖，随后隔离执行 {g['testCmd'][0]}，检查基线和置空函数的结果。")
+        if d["step"] == 2:
+            probe = d["probe"]
+            cases = probe["cases"]
+            return (f"{probe['backend']} · {cases['count']} 项测试。探索 {cases['rollout']['count']} 项，"
+                    f"复评 {cases['gate']['count']} 项，留出 {cases.get('test', {}).get('count', 0)} 项。"
+                    f"基线复评通过率 {probe['value']:.2%}，置空函数体后 {probe['damaged']:.2%}。")
     info = d.get("dataset")
     if info:
         metric = f"{info['rows']} 行 · 预测 {info['targetColumn']} · {metric}"
@@ -494,7 +523,7 @@ def run(d, data, generate, publish, cancel):
         options={"mode": mode, "probed_script": True, "rotate_rollouts": workers > 4},
         workers=workers,
         sandbox=capability(),
-        script="" if d.get("dataset") else script,
+        script="" if d.get("dataset") or d.get("testGate") else script,
         candidate_timeout_seconds=8,
     )
     from .sciencediscovery_evolve.cancellation import StopGate, BUDGET
@@ -562,6 +591,12 @@ def run(d, data, generate, publish, cancel):
     with tempfile.TemporaryDirectory(prefix="sd-run-") as tmp:
         store = CandidateStore(Path(tmp))
         test_slots = [8, 9]
+        if d.get("testGate"):
+            from dataclasses import replace
+            from . import gates
+            root = Path(tmp) / "suite"
+            gates.stage(root, d, baseline, script)
+            spec = replace(spec, workspace_dir=str(root))
         if d.get("dataset"):
             from dataclasses import replace
             from . import datasets
@@ -626,7 +661,11 @@ def run(d, data, generate, publish, cancel):
         or len({n["text"].strip() for n in nodes.values()}) < 2
     ):
         raise ExperimentError("没有可用的搜索结果，请检查候选接口、依赖和评估器。")
-    for n in dict.fromkeys([0, chosen]):
+    extra = {}
+    if d.get("testGate"):
+        pair = gates.verify(d, baseline, script, nodes, chosen, cancel.is_set)
+        extra.update(testGate=d["testGate"], gateCheck=pair)
+    for n in ([] if extra else dict.fromkeys([0, chosen])):
         try:
             nodes[n]["test"] = measure(d, nodes[n]["text"], script, test_slots, cancel.is_set)
         except ExperimentError as exc:
@@ -647,7 +686,8 @@ def run(d, data, generate, publish, cancel):
         origin=0,
         metric=d["metric"],
         direction=d["direction"],
-        test=[nodes[0]["test"], nodes[chosen]["test"]],
+        test=[nodes[0]["test"], nodes[chosen]["test"]] if "test" in nodes[0] else None,
+        **extra,
         files=dict(zip([d["input"], *d["files"]], d["hashes"])),
         link=d.get("link"),
         rubric=describe_metric(d),
@@ -656,6 +696,8 @@ def run(d, data, generate, publish, cancel):
 
 
 def describe_metric(d):
+    if d.get("testGate"):
+        return f"测试通过率 · {d['testGate']['testCmd'][0]} · {d['probe']['cases']['count']} 项"
     if d.get("dataset"):
         info = d["dataset"]
         return (f"{d['metric']} · {d['direction']} · 预测 {info['targetColumn']} · "
