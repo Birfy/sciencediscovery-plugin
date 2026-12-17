@@ -211,6 +211,26 @@ class NativeEntry(unittest.TestCase):
         self.state["design"] = {"status": "design", "step": 2}
         self.assertIsNone(composer.flattened_entry("evolve-design改写摘要", self.state))
 
+    def test_saved_papers_visible_in_restored_branch_without_fresh_search(self):
+        from package.plugins.research import conversation
+        s=self.state
+        s.update(mode="literature",page="papers")
+        paper=dict(title="Original title",year="2020",identifier="10.1234/a",
+                   authors=["A","B","C","D"],source="crossref",url="https://doi.org/10.1234/a")
+        branch=s["branches"][0]
+        branch["papers"]=dict(query=paper["identifier"],source="doi",rows=[paper])
+        conversation.save_paper(s,0)
+        self.assertFalse(ui.saved_references(s,[paper]))
+        branch.pop("papers")
+        view=ui.view(ui.PANEL,s)
+        self.assertTrue(validate_root(view).ok)
+        for word in ("已保存文献","Original title","C 等","打开来源"):
+            self.assertIn(word,str(view))
+        self.assertNotIn("当前没有检索记录",str(view))
+        self.assertNotIn("记为证据",str(view))
+        branch["notes"].clear()
+        self.assertNotIn("Original title",str(ui.view(ui.PANEL,s)))
+
     def test_reader_start_supports_old_checkpoints_and_disabled_graph(self):
         self.state["branches"][0]["notes"] = ["private evidence"]
         for disabled in (True,False):

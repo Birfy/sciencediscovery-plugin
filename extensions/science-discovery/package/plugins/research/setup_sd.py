@@ -641,13 +641,19 @@ def public_terms(value):
 
 
 async def search(query, source="all", limit=5):
-    from .literature.identifiers import exact_doi
+    from .literature.identifiers import arxiv_id, exact_doi
 
-    query = query.strip()
+    query = public_terms(query)
+    if not query:
+        raise LiteratureUnavailable("请只提供公开检索词或论文编号。")
+    if source == "arxivid":
+        query = arxiv_id(query)
+        if not query:
+            raise LiteratureUnavailable("请提供完整的 arXiv 编号，例如 1706.03762。")
+    if source == "doi" and not exact_doi(query):
+        raise LiteratureUnavailable("请提供完整的 DOI，例如 10.1038/nature14539。")
     if source in ("doi", "crossref") and exact_doi(query):
         query = exact_doi(query)
-    if not 1 <= len(query) <= 250 or re.search(r"sk-[\w-]{18,}", query):
-        raise ValueError("Only public search terms are allowed")
     async with local_gateway() as rpc:
         try:
             status = await ensure_literature(rpc, provision=False)
@@ -742,10 +748,11 @@ def paper_records(reply, query, source, limit):
     if reply.get("isError") or not isinstance(data.get("records"), list):
         raise ValueError("No verifiable response")
     rows = []
-    from .literature.identifiers import doi_matches
+    from .literature.identifiers import arxiv_matches, doi_matches
 
     # During a hot upgrade WorkSwarm may still serve a previous MCP worker.
-    for r in doi_matches(data["records"], query)[:limit]:
+    filter_records = arxiv_matches if source == "arxivid" else doi_matches
+    for r in filter_records(data["records"], query)[:limit]:
         url = str(r.get("url") or "")
         if not url.startswith(("https://", "http://")):
             continue
@@ -757,7 +764,9 @@ def paper_records(reply, query, source, limit):
                 year=str(r.get("year") or "")[:6],
                 source=str(r.get("source") or source)[:30],
                 doi=str(r.get("doi") or "")[:180],
-                authors=[str(n)[:90] for n in (r.get("authors") or [])[:5]],
+                # Keep the server's eight-name metadata window for CSL and
+                # provenance. Truncate the preview only at display time.
+                authors=[str(n)[:200] for n in (r.get("authors") or [])[:8]],
                 scope="abstract" if r.get("abstract") else "metadata",
                 abstract=str(r.get("abstract") or "")[:520],
             )

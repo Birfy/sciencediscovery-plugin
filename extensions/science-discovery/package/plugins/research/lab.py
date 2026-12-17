@@ -429,3 +429,12 @@ def repeated_programs(job):
             if prior != index:
                 repeated[index] = prior
     return repeated
+
+
+def receipt_title(version):
+    """A single exact record is a better label than the generic session root."""
+    search = version.get("literature") or {}
+    rows = search.get("rows") or []
+    if (version.get("stage") == "literature" and not version.get("model")
+            and len(rows) == 1 and any(t.get("id") == "lookup" for t in version.get("tools", []))):
+        return rows[0].get("title")

@@ -308,3 +308,39 @@ def bibliography(q):
     )
     if m:
         return (m[1] or "all").lower(), m[2].strip()
+
+
+def identifier_reply(source, query, papers):
+    """Render a direct identifier lookup without asking a model to restate it."""
+    from .literature.identifiers import exact_doi
+    from urllib.parse import quote
+
+    arxiv = source == "arxivid" or (source == "host" and papers.get("source") == "arxivid")
+    if not (arxiv or source == "doi" or
+            (source in ("all", "crossref") and exact_doi(query))):
+        return None
+    if papers.get("error"):
+        return papers["error"]
+    if not papers["rows"]:
+        return ("未取得与编号和版本一致的 arXiv 题录，请核对编号或稍后重试。" if arxiv else
+                "未取得与 DOI 一致的题录，请核对编号或稍后重试。")
+
+    def literal(value):
+        # Metadata is external content. Never interpret titles as Markdown.
+        return "`" + " ".join(value.replace("`", "ʼ").split()) + "`"
+
+    lines = []
+    for i, record in enumerate(papers["rows"], 1):
+        name = record.get("title") or record["identifier"]
+        names = record.get("authors") or []
+        authors = "、".join(names[:3]) + (" 等" if len(names) > 3 else "")
+        label = "arXiv 预印本" if arxiv else record["source"]
+        identifier = record["identifier"] if arxiv else exact_doi(query)
+        base = "https://arxiv.org/abs/" if arxiv else "https://doi.org/"
+        link = base + quote(identifier, safe="/")
+        heading = (f"{i}. " if len(papers["rows"]) > 1 else "") + literal(name)
+        metadata = " · ".join(literal(s) for s in (authors, record.get("year"), label) if s)
+        lines.append(heading + "\n\n" + metadata + "\n\n" +
+                     ("arXiv " if arxiv else "DOI ") + literal(identifier) + f" · [打开原始记录]({link})")
+    lines.append("仅核对题录，未核查全文。可在「科研笔记 → 文献」中点「记为证据」。")
+    return "\n\n".join(lines)

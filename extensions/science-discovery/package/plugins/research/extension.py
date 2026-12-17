@@ -747,6 +747,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
 
     if page == "papers":
         data = branch.get("papers", {})
+        saved = saved_references(state, data.get("rows", []))
         cards = []
         for i, paper in enumerate(data.get("rows", [])):
             cards.append(
@@ -760,7 +761,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         + paper["identifier"]
                     ),
                     *(
-                        [muted(" · ".join(paper["authors"][:3]))]
+                        [muted(author_preview(paper))]
                         if paper.get("authors")
                         else []
                     ),
@@ -775,8 +776,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
             )
         return panel(
             section("文献调研", tag("本节点")),
+            *(saved if not data else []),
             card(
-                text(data.get("query", "在会话输入框发送检索词"), strong=True),
+                text(data.get("query", "在主对话查找文献"), strong=True),
                 *(
                     [muted("未响应 · " + ", ".join(data["failed"]))]
                     if data.get("failed")
@@ -788,18 +790,14 @@ def view(slot, state, image_url=None, files=None, preview=None):
                   if state.get("mcp") and state["mcp"] in setup_sd.paper_providers(setup_sd.report()) else []),
                 *([muted("查文献：urban heat island　·　五库联合检索"),
                    muted("查文献 doi：10.1038/nature14539　·　精确匹配"),
+                   muted("查文献 arxivid：1706.03762　·　预印本"),
                    muted("只输入可公开的检索词或编号。")] if not cards else []),
             ),
             *(
-                cards
-                or [
-                    msg(
-                        data.get("error", "当前没有检索记录。")
-                        if not data or data.get("error")
-                        else "未找到记录，请更换检索词。"
-                    )
-                ]
+                cards or ([msg(data.get("error") or "未找到记录，请更换检索词。")]
+                          if data else [])
             ),
+            *(saved if data else []),
             *([muted("本节点证据已满。")] if len(notes) >= 12 else []),
         )
     if page == "tools":
@@ -1087,9 +1085,11 @@ def view(slot, state, image_url=None, files=None, preview=None):
             export = row(export, action(
                 f"复算包 v{v['id']}", "export_reproduction", openPanel="reader"
             ), wrap=True)
-        title = lambda x: (
-            f"v{x['id']}　{x.get('file') or MODES[x['stage']][0]}　{x['time'][5:16].replace('T', ' ')} UTC"
-        )
+        def title(x):
+            name = x.get("file") or lab.receipt_title(x) or MODES[x["stage"]][0]
+            if len(name) > 52:
+                name = name[:51].rstrip() + "…"
+            return f"v{x['id']}　{name}　{x['time'][5:16].replace('T', ' ')} UTC"
         picker = menu(
             "version",
             "选择版本",
@@ -1845,6 +1845,31 @@ def tree_settings(s):
     )
 
 
+def author_preview(paper):
+    names = paper.get("authors") or []
+    return " · ".join(names[:3]) + (" 等" if len(names) > 3 else "")
+
+
+def saved_references(state, current_rows):
+    """Show explicitly retained records, without relaunching a search on restore."""
+    live = {(p.get("identifier"), p.get("url")) for p in current_rows}
+    saved = [p for p in conversation.accepted(state) if p.get("url") and p.get("title")
+             and (p.get("identifier"), p["url"]) not in live]
+    if not saved:
+        return []
+    label = "其他已保存文献" if live else "已保存文献"
+    items = [section(label, muted(f"{len(saved)} 篇")),
+             muted("来自本分支的证据记录，尚未核查全文。")]
+    for paper in saved:
+        meta = " · ".join(filter(None, (paper.get("source"), paper.get("year"), author_preview(paper))))
+        items.append(card(column(
+            text(paper["title"], strong=True),
+            *([muted(meta)] if meta else []),
+            paper_link(paper), gap="sm",
+        )))
+    return items
+
+
 def paper_link(item):
     """Use the host link control. Never feed untrusted prose to auto-linking."""
     url = item["url"]
@@ -1888,6 +1913,8 @@ def literature_trace(snapshot):
             item.get("source"), item.get("year"), item["identifier"],
             "含摘要片段" if item.get("abstract") else "题录",
         ])))
+        if item.get("authors"):
+            yield muted("题录作者 · " + "、".join(item["authors"]))
         yield paper_link(item)
 
 
@@ -4468,7 +4495,10 @@ class Research:
                 local_reply = msg
                 loaded = checkpoint.startswith("load:") and msg.startswith("已接续「")
                 if loaded:
-                    local_reply = "已接续研究，保留原进度。未启动新一轮。"
+                    total = len(conversation.accepted(st))
+                    local_reply = f"已恢复 {len(st.get('versions', []))} 版成果，未启动新一轮。"
+                    if total:
+                        local_reply += f"当前分支已保存 {total} 篇文献，可在「科研笔记 → 文献」查看。"
                 elif checkpoint == "list" and items:
                     if not continuity.occupied(st):
                         local_reply = "已保存的研究（按保存时间从新到旧）"
@@ -4494,7 +4524,7 @@ class Research:
                             chat_request=req,
                             chat_mode=st["mode"],
                             chat_ix=st["active"],
-                            chat_label="已接续研究",
+                            chat_label="已恢复研究",
                         )
                 self.inflight[sid] = dict(
                     passive=True,
@@ -4615,6 +4645,7 @@ class Research:
                     if isinstance(control, composer.LocalEdit):
                         job_kind = "local"
             lookup = composer.lookup_command(q, stage, body)
+            lookup_reply = None
             if not ed and st["mode"] != "off" and (q or skills):
                 st.pop("chat_note", None)
                 if st.get("idea_live") and sid not in self.jobs:
@@ -4642,6 +4673,11 @@ class Research:
                     control = "文献检索未完成。说明失败并建议检查连接或更换来源，禁止补写引用。"
                 if source == "host" and st.get("mcp"):
                     papers["provider"] = st["mcp"]
+                lookup_reply = composer.identifier_reply(source, query, papers)
+                if lookup_reply is not None and not papers["rows"]:
+                    # A failed or empty lookup is a status, never an artifact.
+                    control = composer.Notice(lookup_reply)
+                    job_kind = "local"
                 st["branches"][st["active"]]["papers"] = papers
             if (
                 st.get("mode") == "tree"
@@ -4720,7 +4756,7 @@ class Research:
                     # Never send approved code to a second agent for narration.
                     reply = experiment.draft_reply(d)
                 self.inflight[sid] = dict(
-                    local_reply=reply,
+                    local_reply=lookup_reply if lookup_reply is not None else reply,
                     request_id=req if time.monotonic() - when < 180 else None,
                     design=st["design"]["id"] if ed else None,
                     user_query=q,
@@ -5020,7 +5056,7 @@ class Research:
                 event.event_input.turn_id,
                 event.event_input.answer,
                 lookups=lookups,
-                model=model,
+                model=None if data.get("direct_lookup") and data.get("local_reply") else model,
                 trace=data["trace"] if data else None,
                 collect=not (data and isinstance(data.get("control"), composer.Notice)),
             )

@@ -324,6 +324,30 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer.blocks[0], original.blocks[0])
         self.assertIn("普通聊天", answer.blocks[-1].text)
 
+    async def test_direct_paper_receipt_does_not_require_or_credit_a_model(self):
+        self.ops.session = NS(model=AsyncMock(return_value="unavailable-model"))
+        async def submit(turn, result):
+            msg = dict(type="user input", origin_kind="external_user_authored", source="webui",
+                       content="查文献 doi：10.1038/nature14539")
+            req = NS(event_input=NS(turn_id=turn, index=1, text="你收到一条消息：\n"+json.dumps(msg)))
+            record = dict(query="10.1038/nature14539", source="doi", rows=result)
+            with patch.object(extension.setup_sd, "search", AsyncMock(return_value=record)) as call:
+                await self.host.start(req, self.ops, AsyncMock())
+                call.assert_awaited_once_with("10.1038/nature14539","doi")
+            step = await self.host.step(req, self.ops, AsyncMock(side_effect=AssertionError()))
+            done = NS(event_input=NS(turn_id=turn, reason="completed", answer=step.answer))
+            await self.host.complete(done, self.ops, AsyncMock())
+            return step.answer
+
+        row=dict(title="Deep learning", source="crossref", year="2015",
+                 identifier="10.1038/nature14539", url="https://doi.org/10.1038/nature14539")
+        self.assertIn(row["title"],await submit("one",[row]))
+        published = self.snap.value["versions"][0]
+        self.assertIsNone(published["model"])
+        self.assertEqual(published["literature"]["rows"], [row])
+        self.assertIn("未取得",await submit("two",[]))
+        self.assertEqual(len(self.snap.value["versions"]),1)
+
     async def test_evolve_note_ack_does_not_publish_a_candidate(self):
         state = extension.unpack(self.snap)
         state.update(mode="evolve", reader="@memory")

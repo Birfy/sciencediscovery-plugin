@@ -445,9 +445,9 @@ def archive(state, token, *, reproduce=None):
         createdAt=created,
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.154",
+            version="0.9.157",
             plugin="science.discovery.native",
-            pluginVersion="0.9.154",
+            pluginVersion="0.9.157",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

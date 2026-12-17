@@ -1,3 +1,28 @@
+# ScienceDiscovery 0.9.157 精确题录、跨会话恢复和引用导出
+
+安装包 SHA-256 为 `a40eda31262b5a3b139334a37192141383c36815ec3ab08362f6c6e6eac7d414`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+对照 [原版 SD 的 arxiv_get_paper](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/services/gateway/src/sciencediscovery_gateway/public_biomed_mcp.py#L363-L377) 和[科学记忆](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/developer-docs/science-memory.md)。本轮测试真实网络题录和桌面操作，模型代理保持离线。宿主已配置模型；空白账号的首次会话检查仍可能要求先配置模型。
+
+## 复现与修复
+
+1. 在 154 新任务中发送「查文献 doi：10.1038/nature14539」。MCP 已查到 Crossref 的 Deep learning，随后模型转述出现 APIConnectionError，主对话未给出题录，成果数为零。见 old.png、proof/old.json。
+2. 桌面上传 155 后重试，直接返回题名、作者、时间和来源。点「科研笔记 → 文献 → 记为证据」，再点「图谱」。保持图谱打开，发送「查文献 arxivid：1706.03762」。返回 Attention Is All You Need v7，图谱由 5 节点 6 关系变为 7 节点 12 关系。再记为证据，出现 8 节点 14 关系。各版固化当时的检索与分支记录，手选题录不代表已核查正文或结论。
+3. 发送「保存研究进度」，在新任务发送「继续上次研究」。成果和两条证据已恢复，但文献页为空（missingPapers.png）。恢复时刻意不带回原始检索响应或摘要，旧页面只读当次检索。156 从用户保存的当前分支题录单独展示清单，不重新联网。旧会话与再次恢复的会话均能看到这两条记录。图谱增加来源会话，成果按论文标题命名。
+4. 在 156 输入不完整 DOI，得到格式提示，未生成成果。在同一会话更正后成功；精确请求 1706.03762v7 返回 v7。编号和链接需一致，指定版本须匹配。冲突版本拒绝在自动化用例中验证。此前卡片和引用只保留前 5 位作者，原版服务返回 8 位。
+
+## 157 全流程
+
+- 通过扩展管理覆盖安装，核对 240 个文件。模型代理仍离线，宿主直连 sdresearch 仍是 143，插件另行验证匹配的 157 连接。文献使用宿主管理的 sdliterature MCP。
+- 启动固定版本原版 Python MCP 进程。首次启动缺少 certifi，切到原版虚拟环境后未继承网络证书配置。给子进程传入既有代理和证书环境后，实际调用 arxiv_get_paper 成功。页面检索与原版查询均返回 1706.03762v7。题名、标识、年份、链接、来源和 8 位作者顺序一致。见 proof/original.json 和 proof/final.json。对照的是原版 MCP，未进行原版完整桌面端同题对跑。
+- 在新任务发「查文献 arxivid：1706.03762v7」，点「记为证据」。打开「成果 → 溯源」，验证题录作者顺序。再发「查文献 doi：10.1038/nature14539」。点「成果 → 导出研究包」，点击下载，桌面发出 ScienceDiscovery.sdresearch 下载事件。验收包保存同一下载链接的原始字节，未验证用户机器上的下载路径。
+- 对照归档中的三个 CSL JSON。v1 检索结果与 v2 选中引用的作者顺序都与原版相同，v2 检索结果是 Crossref 的 DOI。导出后再把第二篇记为证据，保存并在新会话恢复。两版成果、两条题录、证据与作者顺序一致，未新增实验。见 fullAuthors、twoRecords、export、complete157 与 saved157RestoredPanel。
+- 对话和文献卡片只展示前三位作者，超过时标明「等」。溯源、使用新版本查询的记录和 CSL 保留当前 MCP 返回的至多八位。历史快照不补写，超出来源上限的作者仍需到原始出版页核对。
+
+## 复核与范围
+
+验收包解压后执行 `sha256sum -c SHA256SUMS` 与 `python3 proof/check.py`。可选在线复核可安装原版网关依赖后，把 O 指向固定版本原版仓库，运行 `python3 proof/upstream.py`，会替换本地 original.json。345 项回归测试、归档和回放校验通过。此次未使用模型生成综述，未验证全文获取、所有检索库、原版桌面同题全流程及 macOS。关键词检索后的分析仍需要会话模型。
+
 # ScienceDiscovery 0.9.154 升级后恢复会话图谱与成果溯源
 
 安装包 SHA-256 为 `696a6fd71d9ceeef8abb01348a44861d2d928aad45c3010e6b0105f0fb040b7d`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

@@ -4,7 +4,7 @@ import json
 import re
 from pathlib import Path
 from .sciencediscovery_memory_graph.local_graph import Graph
-from .lab import digest, experiment_goal
+from .lab import digest, experiment_goal, receipt_title
 
 
 def snapshot(state):
@@ -93,7 +93,7 @@ def project(state):
         n = add(
             "v" + str(v["id"]),
             "成果",
-            f"v{v['id']} · " + v.get("file", v["path"][-1]),
+            f"v{v['id']} · " + (v.get("file") or receipt_title(v) or v["path"][-1]),
             v["time"] + " · " + v["sha"] + "\n" + v["text"][:360],
         )
         link(nodes["b" + str(v["branch"])], n, "形成")
