@@ -4990,6 +4990,12 @@ class Research:
                             ops, unpack(await recovery.get(ops, STATE)), data["job_kind"]
                         )
                     return result
+            # A local edit has already been persisted in start(). Evolve is
+            # outside PHASE, so its confirmation used to fall through to
+            # lab.save and become both a result version and a candidate.
+            if isinstance(data.get("control"), composer.LocalEdit):
+                await self.repaint(ops, state.get("design") or {})
+                return result
             current = state["active"], state["mode"]
             if data:
                 state["active"], state["mode"] = data["ix"], data["mode"]

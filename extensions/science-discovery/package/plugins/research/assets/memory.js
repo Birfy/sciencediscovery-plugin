@@ -50,7 +50,7 @@ function dot(n,x,y,root=false) {
     if (event.key === "Enter" || event.key === " ") {event.preventDefault();locate(n)}
   };
   draw(g,"title",{},n.title);
-  const tone = {文献:"#087967",证据:"#087967",成果:"#6552b7",演化:"#99530b",工具:"#566276"};
+  const tone = {文献:"#087967",证据:"#087967",成果:"#6552b7",演化:"#99530b",工具:"#566276",运行:"#12637d",输入文件:"#4f6e49"};
   draw(g,"circle",{cx:x,cy:y,r:root?29:19,fill:root?"#215fce":tone[n.kind]||"#46688f"});
   draw(g,"text",{x,y:y+4,"text-anchor":"middle",fill:"white","font-size":n.kind.length>2?10:13},n.kind);
   const title = Array.from(n.title);
@@ -85,7 +85,11 @@ function show(n) {
   }
   by("#count").textContent=box.childElementCount+" 条";
   if(!nearby.size) append(box,"small","该节点暂时没有关联记录");
-  const visible=Array.from(nearby).slice(-8);
+  // Keep the result and baseline reachable even with many input files.
+  const ordered=Array.from(nearby);
+  const visible=n.kind==="运行"
+    ? ordered.sort((a,b)=>Number(a.kind==="输入文件")-Number(b.kind==="输入文件")).slice(0,8)
+    : ordered.slice(-8);
   const points=visible.map((v,i) => {
     const angle=i*2*Math.PI/visible.length-Math.PI/2;
     const x=230+158*Math.cos(angle),y=153+119*Math.sin(angle);
@@ -94,7 +98,7 @@ function show(n) {
   });
   points.forEach(point => dot(...point));
   dot(n,230,153,true);
-  by("footer").textContent=nearby.size>8?"图中显示后 8 个相邻节点，全部关系见列表":"";
+  by("footer").textContent=nearby.size>8?"图中显示 8 个相邻节点，全部关系见列表":"";
 }
 const empty = graph.size === 1 && data.edges.length === 0;
 by("#stats").textContent = empty ? "当前会话" : graph.size+" 个节点 · "+data.edges.length+" 条关系";

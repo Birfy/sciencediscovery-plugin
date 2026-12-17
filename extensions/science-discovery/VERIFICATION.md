@@ -1,3 +1,23 @@
+# ScienceDiscovery 0.9.152 实验溯源与图谱自动更新
+
+安装包 SHA-256 为 `1721692e832f527114bf5eb3b2236bc7f3310a319abe63c78f81af7d2ac01b9f`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。
+
+[原版科学记忆](https://github.com/openJiuwen-ai/sciencediscovery/blob/44ce40808d3b6f1c2fe0cfec55db646154b2e407/docs/zh/developer-docs/science-memory.md) 包含输入文件、工具调用、产物及引用链。本轮对照其中的实验输入、调用与产物。覆盖安装 151 和 152 后各核对 240 个安装文件。宿主 MCP 直连仍为 143，插件自检并独立连接当前版本的 sdresearch。图中实验执行版本保留为实际运行时的 150。
+
+## 可复核操作
+
+1. 打开 150 桌面实测的 PUCT 会话，从「科研笔记 → 图谱」点 v1。原先 11 个节点、10 条关系。工具只有名称，「项目候选」错误标为模型。见 before.png。
+2. 覆盖安装 151，从同一成果进入「运行」，再点 cars.csv。19 个节点、19 条关系。运行详情提供工具名、实验编号、模型调用次数、引擎版本与评分规则摘要。九个登记输入各保留文件名和实验时的摘要。名称来自清单，不能据此认定某个候选实际读取了全部文件。见 puctVersion、puctRun、puctCSV。
+3. 保持图谱打开，发「添加证据：」加上已复算的复评结果。图谱自动更新到 21 节点、23 关系，发现多出的 v2 正文仅为操作回执。原因是 Evolve 在普通科研阶段之外，本地编辑完成后又进入了成果保存。见 updated 与 proof/updated.json。152 阻止新回执发布，不清理旧数据。
+4. 覆盖安装 152，打开原来的 OpenEvolve 会话。由 v1 进入运行详情，核对实验编号和输入文件。保持阅读器打开，从主对话添加同一复评结果并标注该实验编号。约 2.85 秒观察到 19 节点、19 关系变为 20 节点、20 关系，只有一个 v1。见 openInitial、openUpdated。
+5. 在两个会话往返，比较图谱数据。首次点击热升级前遗留的阅读器页签显示选择文件提示（readerAfterUpgrade.png），需在「科研笔记 → 图谱」重新选择视图。PUCT 的两版、OpenEvolve 的一版以及各自的证据均与切换前一致，见 puctBack、openBack、puctAgain。再向 PUCT 添加分片说明，约 3.4 秒变为 22 节点、24 关系，旧版误存的 v2 仍保留，未生成 v3。见 puctFinal。耗时包含界面轮询。
+
+## 复算与范围
+
+解压验收包后运行 `sha256sum -c SHA256SUMS` 和 `python3 proof/check.py`。使用实际图谱页面导出的节点和边，核对前后两个会话、两次运行、每次九个文件的 SHA-256、优选节点、证据增量及旧成果。数据为 R. Quinlan 的 [UCI Auto MPG](https://doi.org/10.24432/C5859H)，CC BY 4.0，转换说明见 proof/source.md。源程序、输入及运行记录复用 150 的真实实验，未重跑搜索或调用模型，本轮的桌面实测为溯源和图谱更新。336 项自动化测试及归档、回放校验通过。
+
+本轮未验证普通聊天自动抽取、所有宿主工具的执行图谱、原版同题逐项端到端、macOS 与跨账号并发。热升级不会自动恢复旧阅读器所在的视图，图谱重绘可能回到起点。当前只关联能匹配运行编号和评分规则的实验记录，普通聊天不会自动写入图谱。
+
 # ScienceDiscovery 0.9.150 长实验看板与科研入口
 
 安装包 SHA-256 为 `3e1777ce210f09e8381b56b958978fdff86a66b8e03fdc11c6b53513e0bcb40b`。实测使用 [WorkSwarm 0.2.11.beta1](https://github.com/openJiuwen-ai/jiuwenswarm/tree/6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753) 标签源码，个人模式，Linux Debian 13、Xvfb、Electron 43.7.6、Python 3.12.14。未修改宿主，未增加独立前端。

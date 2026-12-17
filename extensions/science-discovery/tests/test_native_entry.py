@@ -126,6 +126,40 @@ class NativeEntry(unittest.TestCase):
         self.assertEqual(node["goal"],"Predict")
         self.assertIn("2 → 1",node["measurement"])
 
+    def test_graph_run_is_bound_to_frozen_files_and_matching_receipt(self):
+        def result(i, provider):
+            job = dict(id=str(i), method="puct", provider=provider, scorecard="hash",
+                       files={"cars.csv": str(i)*64, "unknown": None}, winner=0, metric="mae",
+                       nodes=[dict(index=0, sha="a"*64, score=0.5, gateValue=1.0)])
+            tool = dict(name="mcp_sdresearch_evolve_run", id=str(i), sha="hash")
+            return dict(id=i, branch=0, path=["root"], text="x", time="now", sha="hash",
+                        sources=[], tools=[tool], judgment=job, model="项目候选" if i==1 else "model-A")
+        versions = [result(1,"project"),result(2,"model")]
+        self.state["versions"]=versions
+        g=memory.project(memory.snapshot(self.state))
+        self.assertEqual([n["title"] for n in g["nodes"] if n["kind"]=="模型"], ["model-A"])
+        self.assertIn(["run-2","mmodel-A","模型"],g["edges"])
+        inputs=[n for n in g["nodes"] if n["kind"]=="输入文件"]
+        self.assertEqual(len(inputs),2)
+        for i,node in enumerate(inputs,1):
+            self.assertIn(str(i)*64,node["detail"])
+            self.assertIn([node["key"],"run-"+str(i),"登记输入"],g["edges"])
+            self.assertIn(["run-"+str(i),"v"+str(i),"生成"],g["edges"])
+        self.assertIn("基线 · mae 1",str(g["nodes"]))
+        versions[0]["tools"][0]["sha"]="different"
+        versions[1]["tools"][0]["id"]="wrong-run"
+        self.assertNotIn("登记输入",str(memory.project(self.state)))
+
+    def test_graph_local_codec_uses_sample_digest_without_model(self):
+        job=dict(id="c",method="open",provider="local",sample="text.txt",holdout={},
+                 probe=dict(sha="a"*64),nodes=[],scorecard="hash",calls=0)
+        self.state["versions"]=[dict(id=1,branch=0,path=["root"],text="x",time="now",
+            sha="hash",sources=[],judgment=job,model="本地参数搜索",
+            tools=[dict(name="mcp_sdresearch_evolve_run",id="c",sha="hash")])]
+        g=memory.project(self.state)
+        self.assertFalse(any(n["kind"]=="模型" for n in g["nodes"]))
+        self.assertTrue(any(n["title"]=="text.txt" and "a"*64 in n["detail"] for n in g["nodes"]))
+
     def test_idle_slot_stays_empty_even_for_a_legacy_picker(self):
         for picker in (None, "choose", "phases", "carry"):
             self.state["picker"] = picker

@@ -324,6 +324,23 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer.blocks[0], original.blocks[0])
         self.assertIn("普通聊天", answer.blocks[-1].text)
 
+    async def test_evolve_note_ack_does_not_publish_a_candidate(self):
+        state = extension.unpack(self.snap)
+        state.update(mode="evolve", reader="@memory")
+        self.snap.value, self.snap.exists = state, True
+        msg = {"type":"user input", "origin_kind":"external_user_authored",
+               "source":"webui", "content":"添加证据：复评集共 80 行"}
+        event = NS(event_input=NS(turn_id="note",index=1,text="你收到一条消息：\n"+json.dumps(msg)))
+        await self.host.start(event, self.ops, AsyncMock())
+        step = await self.host.step(event, self.ops, AsyncMock(side_effect=AssertionError()))
+        self.assertIn("已添加", step.answer)
+        finished = NS(event_input=NS(turn_id="note", reason="completed", answer=step.answer))
+        await self.host.complete(finished, self.ops, AsyncMock())
+        saved = extension.unpack(self.snap)
+        self.assertEqual(saved["branches"][0]["notes"], ["复评集共 80 行"])
+        self.assertFalse(saved.get("versions"))
+        self.assertEqual(saved["reader"], "@memory")
+
     async def test_local_codec_design_skips_host_model(self):
         async def downstream(event):
             self.fail("unexpected model call")
