@@ -1,9 +1,11 @@
 """Rebuild SD's local property graph from the session's immutable snapshots."""
 
 import json
+import re
 from pathlib import Path
 from .sciencediscovery_memory_graph.local_graph import Graph
-from .lab import digest
+from .lab import digest, experiment_goal, receipt_title
+from .report_refs import cited
 
 
 def snapshot(state):
@@ -13,6 +15,9 @@ def snapshot(state):
     if d.get("step") and d.get("objective") and d.get("status") != "done":
         data["design"] = {k: d[k] for k in ("id", "ix", "status", "algorithm", "objective")
                           if k in d}
+        anchor = d.get("link") or {}
+        if anchor.get("tree") and anchor.get("node"):
+            data["design"].update(objective=experiment_goal(d), tree=anchor["tree"], node=anchor["node"])
     return data
 
 
@@ -45,6 +50,33 @@ def project(state):
     def note(s):
         return add("e" + digest(s), "证据", s)
 
+    def execution(version, result, job, tool):
+        """Mirror a recorded invocation, never infer execution from the tool name."""
+        source = {"local": "本地参数搜索", "project": "项目候选", "model": "模型生成"}
+        method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+        title = f"v{version['id']} · {method} · " + source.get(job.get("provider"), "实验运行")
+        details = [tool["name"], "实验编号 " + job["id"]]
+        if isinstance(job.get("calls"), int):
+            details.append(f"模型调用 {job['calls']} 次")
+        if job.get("runtimeVersion"):
+            details.append("sdresearch " + job["runtimeVersion"])
+        if tool.get("sha"):
+            details.append("评分规则 " + tool["sha"])
+        call = add("run-" + job["id"], "运行", title, "\n".join(details))
+        link(call, result, "生成")
+        # File digests are frozen at evaluation. Do not read mutable workspace
+        # files or attribute one candidate's measurement to all submitted files.
+        files = job.get("files") or {}
+        if not files and "holdout" in job and job.get("sample"):
+            files = {job["sample"]: (job.get("probe") or {}).get("sha")}
+        for name, sha in files.items():
+            if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{64}", sha):
+                continue
+            key = "input-" + digest(json.dumps([name, sha]))
+            node = add(key, "输入文件", name, "实验时的 SHA-256\n" + sha)
+            link(node, call, "登记输入")
+        return call
+
     for i, b in enumerate(state["branches"]):
         n = add(
             "b" + str(i),
@@ -59,12 +91,24 @@ def project(state):
     previous = None
     linked_sources = set()
     for v in state.get("versions", []):
+        report = v.get("stage") == "report" and not v.get("file")
+        references = list(cited(state, v)) if report else []
+        cited_versions = {r["version"] for r in references if "version" in r}
+        cited_notes = {r["label"] for r in references if r["kind"] == "evidence"}
+        source_file = v.get("file") and v.get("source_mime")
+        title = v["file"].rsplit("/", 1)[-1] if source_file else (
+            "研究报告" if report else v.get("file") or receipt_title(v) or v["path"][-1]
+        )
         n = add(
             "v" + str(v["id"]),
-            "成果",
-            f"v{v['id']} · " + v.get("file", v["path"][-1]),
+            "来源文件" if source_file else "成果",
+            f"v{v['id']} · " + title,
             v["time"] + " · " + v["sha"] + "\n" + v["text"][:360],
         )
+        if source_file:
+            n.props["detail"] = v["file"] + "\n" + n.props["detail"]
+        if report and v.get("reference_schema") == 1 and not v.get("cut") and digest(v["text"]) == v["sha"]:
+            n.props["referenceCount"] = len(references)
         link(nodes["b" + str(v["branch"])], n, "形成")
         if v.get("origin"):
             origin = v["origin"]
@@ -83,8 +127,8 @@ def project(state):
         previous = n
         if v.get("restored_from") and "v" + str(v["restored_from"]) in nodes:
             link(n, nodes["v" + str(v["restored_from"])], "恢复自")
-        for s in v["sources"]:
-            link(n, note(s), "证据快照")
+        for i, s in enumerate(v["sources"], 1):
+            link(n, note(s), "引用证据" if f"evidence{i}" in cited_notes else "证据快照")
         for i, claim in enumerate(v.get("claims", []), 1):
             evidence = v["sources"][claim["source"] - 1]
             if digest(evidence) != claim["sha"]:
@@ -105,7 +149,10 @@ def project(state):
         ):
             prior = nodes.get("v" + str(vref["id"]))
             if prior:
-                link(n, prior, "输入版本")
+                if vref["id"] in cited_versions:
+                    link(n, prior, "引用文件" if vref.get("sourcefile") else "引用成果")
+                else:
+                    link(n, prior, "输入文件" if vref.get("sourcefile") else "输入版本")
         for x in v.get("citations", []):
             src = (x["identifier"] + " · " + x["title"])[:280]
             if src in v["sources"]:
@@ -116,10 +163,16 @@ def project(state):
             link(n, publication(x), "收录证据")
         for x in v.get("literature", {}).get("rows", []):
             link(n, publication(x), "检索到")
+        job = v.get("judgment") or {}
+        call = None
         for t in v.get("tools", []):
-            link(n, add("t" + t["name"], "工具", t["name"]), "调用记录")
-        if v.get("model"):
-            link(n, add("m" + v["model"], "模型", v["model"]), "模型")
+            if (t["name"] == "mcp_sdresearch_evolve_run" and job.get("id")
+                    and t.get("id") == job["id"] and t.get("sha") == job.get("scorecard")):
+                call = execution(v, n, job, t)
+            else:
+                link(n, add("t" + t["name"], "工具", t["name"]), "调用记录")
+        if v.get("model") and job.get("provider") not in ("local", "project"):
+            link(call or n, add("m" + v["model"], "模型", v["model"]), "模型")
         research = v.get("idea")
         if research:
             for x in research.get("results", []):
@@ -142,19 +195,33 @@ def project(state):
                         ),
                         "权重 " + str(round(spec["weight"] * 100)) + "%",
                     )
-        job = v.get("judgment")
         if job:
+            method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+            anchor = (job.get("link") or {}).get("number")
+            n.props["experiment"] = method + (f" · 节点 {anchor}" if anchor else "")
+            if job.get("objective"):
+                n.props["goal"] = experiment_goal(job)[:900]
+            test = job.get("test")
+            if (job.get("metric") and isinstance(test, (list, tuple)) and len(test) == 2
+                    and all(isinstance(x, (float, int)) for x in test)):
+                n.props["measurement"] = f"留出 {job['metric']}  {test[0]:.6g} → {test[1]:.6g}"
             if job.get("link"):
                 key = "h" + job["link"]["tree"] + "-" + job["link"]["node"]
                 link(add(key, "假设", job["link"]["hypothesis"]), n, "实测")
             prefix = "j" + job["id"]
             for x in job["nodes"]:
+                label = "基线" if x["index"] == 0 else f"候选 #{x['index']}"
+                measured = x.get("gateValue", x.get("probeValue"))
+                if isinstance(measured, (float, int)) and job.get("metric"):
+                    label += f" · {job['metric']} {measured:.6g}"
+                elif isinstance(x.get("score"), (float, int)):
+                    label += f" · 得分 {x['score']:.6g}"
                 c = add(
-                    prefix + str(x["index"]),
-                    "演化",
-                    job["method"] + " #" + str(x["index"]) + " · " + str(x["score"]),
-                    x["sha"],
+                    prefix + str(x["index"]), "演化", label,
+                    f"{method} · 得分 {x['score']}\nSHA-256 {x['sha']}",
                 )
+                if call and x["index"] == 0:
+                    link(call, c, "起始方案")
                 if x["index"] == job["winner"]:
                     link(n, c, "优选")
                 if x.get("parent") is not None and prefix + str(x["parent"]) in nodes:
@@ -204,8 +271,13 @@ def project(state):
     owner = nodes.get("b" + str(d.get("ix", 0)))
     if owner and d.get("objective") and d.get("id") and d.get("status") in labels:
         method = "OpenEvolve" if d.get("algorithm") == "openevolve" else "PUCT"
-        link(owner, add("draft-" + d["id"], "实验", d["objective"][:240],
-                        method + " · " + labels[d["status"]]), "实验设计")
+        draft = add("draft-" + d["id"], "实验", d["objective"][:240],
+                    method + " · " + labels[d["status"]])
+        link(owner, draft, "实验设计")
+        if d.get("tree") and d.get("node"):
+            source = nodes.get(f"h{d['tree']}-{d['node']}")
+            if source:
+                link(source, draft, "关联实验")
     return dict(
         nodes=[n.props for n in nodes.values()],
         edges=[
@@ -217,9 +289,11 @@ def project(state):
 
 
 def html(state, graph=None):
-    data = json.dumps(
-        graph if graph is not None else project(state), ensure_ascii=False
-    ).replace("<", r"\u003c")
+    graph = graph if graph is not None else project(state)
+    # This is a presentation hint for this session, never a graph record.
+    if state.get("reader") == "@memory" and state.get("idea_live"):
+        graph = dict(graph, studying=True)
+    data = json.dumps(graph, ensure_ascii=False).replace("<", r"\u003c")
     assets = Path(__file__).with_name("assets")
     return (
         """<!doctype html><html lang="zh"><meta charset="utf-8">

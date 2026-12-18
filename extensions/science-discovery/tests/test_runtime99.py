@@ -19,7 +19,7 @@ from package.plugins.research import (
 
 class Cases(unittest.IsolatedAsyncioTestCase):
     async def test_integrity(self):
-        with zipfile.ZipFile(base / "ScienceDiscovery-0.9.134.zip") as z:
+        with zipfile.ZipFile(base / "ScienceDiscovery-0.9.172.zip") as z:
             self.assertIsNone(z.testzip())
             assets = [i for i in z.infolist() if i.filename.startswith("plugins/research/assets/")]
             self.assertTrue(any("molstar-" in i.filename for i in assets))
@@ -49,6 +49,49 @@ class Cases(unittest.IsolatedAsyncioTestCase):
                 "plugins/research/engine_lib/agentdescent/domains/router.py",
                 z.namelist(),
             )
+
+    async def test_manifest_uses_composer_choice_or_explicit_override(self):
+        from package.plugins.research import extension as ui
+
+        async def read_file(path):
+            return dict(file=dict(content=(base / "examples/project" / path).read_text()))
+
+        ops = SimpleNamespace(session=SimpleNamespace(read_file=read_file))
+        for msg, expected in [
+            ("实验清单：experiment.json", "openevolve"),
+            ("experiment.json", "openevolve"),
+            ("Evolve：--algorithm puct experiment.json", "puct"),
+        ]:
+            state = ui.unpack(SimpleNamespace(exists=False))
+            ui.update(state, "pick_evolve", None)
+            self.assertTrue(ui.update(state, "ed_algorithm", "openevolve"))
+            self.assertTrue(ui.update(state, "ed_confirm", "auto"))
+            self.assertNotIn("design", state)
+            self.assertTrue(await experiment.message(state, msg, [], ops))
+            self.assertEqual(state["design"]["algorithm"], expected)
+            self.assertFalse(state["design"]["auto"])
+            self.assertNotIn("next_auto", state)
+            self.assertFalse(ui.update(state, "ed_confirm", "auto"))
+            self.assertFalse(ui.update(state, "ed_algorithm", "puct"))
+
+    async def test_confirmation_is_a_choice_not_an_empty_experiment(self):
+        from package.plugins.research import extension as ui
+
+        for leave in (False, True):
+            state = ui.unpack(SimpleNamespace(exists=False))
+            self.assertFalse(ui.update(state, "ed_confirm", "auto"))
+            ui.update(state, "pick_evolve", None)
+            self.assertFalse(ui.update(state, "ed_confirm", "unknown"))
+            self.assertTrue(ui.update(state, "ed_confirm", "auto"))
+            self.assertNotIn("design", state)
+            self.assertIn("消耗模型额度", str(ui.composer_controls(state)))
+            if leave:
+                ui.update(state, "pick_off", None)
+                ui.update(state, "pick_evolve", None)
+                self.assertNotIn("消耗模型额度", str(ui.composer_controls(state)))
+            await experiment.message(state, "改写摘要|原文", [], None)
+            self.assertEqual(state["design"]["auto"], not leave)
+            self.assertNotIn("next_auto", state)
 
     async def test_frozen(self):
         async def read_file(path):

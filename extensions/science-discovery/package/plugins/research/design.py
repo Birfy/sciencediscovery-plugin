@@ -47,8 +47,11 @@ def digest(obj):
     return lab.digest(json.dumps(obj, ensure_ascii=False, sort_keys=True, allow_nan=False))
 
 
-async def generate(ops, s, goal, *, number=None, rounds=3, algorithm="puct"):
+async def generate(ops, s, goal, *, number=None, rounds=3, algorithm=None):
     from . import assist, runtime_client, experiment
+
+    if algorithm is None:
+        algorithm = experiment.preferred_algorithm(s)
 
     if s.get("design", {}).get("status") in ("running", "checking") or s.get("idea_live"):
         raise programs.ExperimentError("已有任务运行中，请在结束后设计实验。")

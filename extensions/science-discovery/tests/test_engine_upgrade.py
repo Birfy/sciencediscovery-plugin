@@ -36,7 +36,7 @@ class Upgrade(unittest.IsolatedAsyncioTestCase):
         await experiment.message(state, "任务：优化压缩算法 7 次扩展", [], None)
         self.assertEqual(state["design"]["rounds"], 7)
         await experiment.message(state, "任务：优化压缩算法 13 次扩展", [], None)
-        await experiment.message(state, "确认", [], None)
+        await experiment.message(state, "确认，继续", [], None)
         self.assertEqual(state["design"]["step"], 1)
         await experiment.message(state, "改成 6 次扩展", [], None)
         await experiment.message(state, "样本：notes.md", [], None)
@@ -47,7 +47,9 @@ class Upgrade(unittest.IsolatedAsyncioTestCase):
                 )
             )
         )
-        await experiment.message(state, "确认", [], ops)
+        self.assertFalse(await experiment.message(state, "确认", [], ops))
+        self.assertEqual(state["design"]["step"], 1)
+        await experiment.message(state, "确认，继续", [], ops)
         self.assertEqual(state["design"]["step"], 2)
         self.assertEqual(state["design"]["rounds"], 6)
 
@@ -186,6 +188,53 @@ class Upgrade(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(programs.ExperimentError):
                 async with client.verified_channel(old, "memory_graph", {}):
                     self.fail("service disabled during startup")
+
+    async def test_reject_mixed_final_before_publishing_or_retry(self):
+        import threading
+        @asynccontextmanager
+        async def channel(*args):
+            yield object()
+
+        for kind, final in (
+            ("evolve_run", dict(runtimeVersion="old")),
+            ("idea_tree_run", dict(record=dict(runtimeVersion="old"))),
+            ("idea_tree_run", dict(record={})),
+        ):
+            response = dict(status="done", progress=[dict(score=1)], result=final)
+            emit, submit = AsyncMock(), AsyncMock(return_value=dict(job="one"))
+            with (
+                patch.object(client, "transport", channel),
+                patch.object(client, "submit", submit),
+                patch.object(client, "call", AsyncMock(return_value=response)) as poll,
+            ):
+                with self.assertRaisesRegex(programs.ExperimentError, "版本"):
+                    await client.run_job(kind, {}, None, emit, threading.Event())
+                emit.assert_not_awaited()
+                submit.assert_awaited_once()
+                poll.assert_awaited_once()
+
+    def test_channel_is_not_a_server_claim(self):
+        for channel in ("host", "current", "numerical"):
+            rpc = NS(sd_channel=channel if channel != "host" else None)
+            result = dict(runtimeVersion=engines.VERSION, runtimeChannel="unknown")
+            client.stamp_result(rpc, result)
+            self.assertEqual(result["runtimeChannel"], channel)
+            self.assertIn(engines.VERSION, client.runtime_label(result))
+        self.assertEqual(client.runtime_label(dict(runtimeVersion="old")), "sdresearch old")
+
+    async def test_missing_tool_in_current_version_is_not_a_stale_connection(self):
+        host = AsyncMock(side_effect=[
+            dict(tools=[dict(name="engine_status")]),
+            dict(structuredContent=dict(version=engines.VERSION, ready=True, algorithm="puct")),
+        ])
+        with (
+            patch.object(client.setup_sd, "ready_server", AsyncMock(return_value=True)),
+            patch.object(client, "current_session") as fresh,
+        ):
+            with self.assertRaisesRegex(programs.ExperimentError, "缺少"):
+                async with client.verified_channel(host, "memory_graph", {}):
+                    self.fail("incomplete service")
+            fresh.assert_not_called()
 
     async def test_refuse_version_change_without_replay(self):
         from tempfile import TemporaryDirectory

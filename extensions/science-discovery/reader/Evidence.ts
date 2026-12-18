@@ -102,20 +102,24 @@ async function bindHistory(local:Map<string,Doc>){
           year:safe(p.year),identifier:safe(p.identifier),source:safe(p.source),url:safe(p.url),doi:safe(p.doi)}:undefined
       });
     }
-    for(const [i,input] of inputs.entries()){
+    let files=0, artifacts=0;
+    for(const input of inputs){
       if(!Number.isSafeInteger(input.id)||!digest(input.sha))fail();
       const source=byVersion.get(input.id);
-      const ref:Reference={kind:"artifact",id:"v"+input.id+"-"+input.sha,
-        label:"artifact"+(i+1),version:input.id,sha:input.sha};
+      const file=input.sourcefile===true;
+      const ref:Reference={kind:file?"sourcefile":"artifact",id:"v"+input.id+"-"+input.sha,
+        label:file?"sourcefile"+(++files):"artifact"+(++artifacts),version:input.id,sha:input.sha};
       if(!source || source.row.branch!==row.branch || input.id>=version){
         ref.error="此输入版本已不在当前分支的可读历史中。";
+      }else if(file && !(safe(source.row.file)&&safe(source.row.source_mime))){
+        ref.error="此版本缺少来源文件记录。";
       }else if(source.row.cut){
         ref.error="输入版本只有部分正文，无法校验。";
       }else if(source.row.sha!==input.sha){
         ref.error="输入版本的内容校验失败，已停止预览。";
       }else{
         const v=source.row;
-        Object.assign(ref,{text:source.text,time:safe(v.time),origin:safe(v.origin?.title),
+        Object.assign(ref,{text:source.text,mime:safe(v.source_mime),time:safe(v.time),origin:safe(v.origin?.title),
           filename:safe(v.file)||"成果-v"+input.id+".md",path:Array.isArray(v.path)?v.path.map(safe):[]});
       }
       refs.push(ref);

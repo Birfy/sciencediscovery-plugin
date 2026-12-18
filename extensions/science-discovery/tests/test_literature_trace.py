@@ -50,6 +50,29 @@ class LiteratureTrace(unittest.TestCase):
             self.assertNotIn("abstract", item)
         self.assertEqual(len(artifacts[0]["versions"]), 2)
 
+        self.assertEqual([a["title"] for a in artifacts[1:]],
+                         ["v1 检索结果 · Example", "v2 手动收录 · Example"])
+        for a, path in zip(artifacts[1:], paths):
+            self.assertEqual(a["name"], path)
+            record, = a["versions"]
+            self.assertEqual(record["sourcePath"], path)
+            self.assertEqual(record["objectPath"], lab.digest(files[path].decode()))
+            self.assertEqual(record["inputArtifactVersionIds"], [])
+
+    def test_exact_receipts_are_not_revisions_of_other_papers(self):
+        state = dict(branches=[dict(name="topic", notes=[])], active=0, mode="literature")
+        for index, title in enumerate(("One", "Two", "One")):
+            lab.save(state, str(index), title)
+            state["versions"][-1].update(
+                literature=dict(rows=[dict(title=title)]), model=None, tools=[dict(id="lookup")])
+        artifacts, files = unpack(state)
+        self.assertEqual([a["title"] for a in artifacts[:3]], ["v1 · One", "v2 · Two", "v3 · One"])
+        self.assertEqual(len(artifacts), 6)
+        for a in artifacts:
+            v, = a["versions"]
+            self.assertNotIn("baseVersionId", v)
+            self.assertIn(v["sourcePath"], files)
+
     def test_report_turn_preserves_only_its_own_searches(self):
         state = dict(active=0,mode="report", branches=[dict(
             name="topic",notes=[],papers=dict(query="prior",source="all",rows=[dict(title="prior")]))])

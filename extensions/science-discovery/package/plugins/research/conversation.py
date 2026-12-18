@@ -57,38 +57,60 @@ def specify(q, skills):
     return composer.command(q, skills)
 
 
+MAX_NODES = 10_000
+_PARAM_PREFIX = re.compile(r"(?:研究参数|树参数|参数|调整参数)(?=$|[\s：:])")
+_PARAM = re.compile(
+    r"(?:(?:探索强度|探索模式)[ ：:=为]*)?(?P<level>快速|标准|深入)"
+    r"|(?:研究模板[ ：:=为]*)?(?P<template>通用科学假设|水处理材料)"
+    r"|(?:评分方向[ ：:=为]*)?(?P<direction>最大化|最小化)"
+    r"|(?:最大)?深度[ ：:=为]*(?P<depth>\d{1,5})层?"
+    r"|(?:最大)?节点(?:数量|数|上限)?[ ：:=为]*(?P<budget>\d{1,5})个?"
+)
+
+
 def params(s, q):
-    if not re.match(
-        r"^(?:研究参数|树参数|参数|探索强度|最大深度|最大节点|评分方向|研究模板|调整参数|探索模式|深度\s*\d|节点上限)",
-        q,
+    prefix = _PARAM_PREFIX.match(q)
+    if not prefix and not re.match(
+        r"(?:探索强度|最大深度|最大节点|评分方向|研究模板|探索模式|深度\s*\d|节点上限)", q
     ):
         return None
-    if current(s).get("research"):
-        return "当前研究已冻结参数。可发送「新课题：研究问题」另建研究。"
+    body = q[prefix.end():] if prefix else q
     cfg = {}
-    for i, x in LEVEL.items():
-        if x in q:
-            cfg["width"] = i
-    for x in ("通用科学假设", "水处理材料"):
-        if x in q:
-            cfg["template"] = x
-    if "最大化" in q:
-        cfg["direction"] = "maximize"
-    if "最小化" in q:
-        cfg["direction"] = "minimize"
-    for field, pattern, lo, hi in (
-        ("depth", "深度", 1, 20),
-        ("budget", "节点(?:数量|数|上限)?", 2, 100),
-    ):
-        m = re.search(pattern + r"[ ：:=为]*(\d{1,8})", q)
-        if m:
-            if not lo <= int(m[1]) <= hi:
-                return f"参数未修改，请输入 {lo}–{hi} 范围内的值。"
-            cfg[field] = int(m[1])
+    while body := body.lstrip(" \n\t,，、:：。"):
+        match = _PARAM.match(body)
+        if not match:
+            # Never apply the first half of a malformed command or a question.
+            if not prefix:
+                return None
+            return "参数未修改。可发送「研究参数：快速 深度 3 节点 20 最大化」。"
+        key = match.lastgroup
+        value = match[key]
+        if key == "level":
+            key, value = "width", next(k for k, v in LEVEL.items() if v == value)
+        elif key == "direction":
+            value = "maximize" if value == "最大化" else "minimize"
+        elif key in ("depth", "budget"):
+            value = int(value)
+            title, lo, hi = ("最大深度", 1, 20) if key == "depth" else ("最大节点数", 2, MAX_NODES)
+            if not lo <= value <= hi:
+                return f"参数未修改。{title}应为 {lo}–{hi} 的整数。"
+        if key in cfg:
+            return "参数未修改。同一项请只设置一次。"
+        cfg[key] = value
+        body = body[match.end():]
     if not cfg:
         return "输入示例「研究参数：快速 深度 3 节点 20 最大化」。"
+    if current(s).get("research") or s.get("idea_live"):
+        return "当前研究已冻结参数。可发送「新课题：研究问题」另建研究。"
     s.update(cfg)
-    return "已更新本次研究参数。"
+    s["study_nonce"] = s.get("study_nonce", 0) + 1
+    c = ideas.config(s)
+    direction = "最大化" if c["direction"] == "maximize" else "最小化"
+    next_step = ("点「启动研究」运行一轮。" if ideas.plan(s) else "接下来请输入研究问题。")
+    return (
+        f"已设置研究树。{c['template']} · {LEVEL.get(c['width'], '手动')} · {direction}，"
+        f"深度 {c['depth']}，最多 {c['budget']} 个节点。{next_step}"
+    )
 
 
 def begin(s, body):
@@ -228,7 +250,7 @@ def prepare(s, q, skills):
     r = b.get("research")
     msg = params(s, q)
     if msg:
-        return composer.Notice(msg), None
+        return Registration(msg), "local"
     if q in ("不查文献", "跳过检索", "不联网"):
         b["skip_lookup"] = True
         return composer.Notice("已选择不检索，区分假设和实测证据。"), None
@@ -239,7 +261,6 @@ def prepare(s, q, skills):
         "继续下一轮",
         "连续运行",
         "运行全部轮次",
-        "继续",
         "重试研究",
         "检索并启动",
     ):

@@ -87,7 +87,7 @@ def summary(d):
         result=d.get("result"),
         model=d.get("model"),
         modelCalls=job.get("calls"),
-        runtimeVersion=job.get("runtimeVersion"),
+        runtimeVersion=job.get("runtimeVersion"), runtimeChannel=job.get("runtimeChannel"),
         probeRuntimeVersion=(d.get("probe") or {}).get("runtimeVersion"),
         provider=job.get("provider"),
         scorecard=job.get("scorecard"),
@@ -134,6 +134,12 @@ def summary(d):
             baseline=job["test"][0],
             winner=job["test"][1],
         )
+        measured = [
+            dict(index=node["index"], value=node["gateValue"])
+            for node in job.get("nodes", []) if "gateValue" in node
+        ]
+        if measured:
+            result["gateMeasurements"] = dict(metric=job["metric"], direction=job["direction"], candidates=measured)
         result["files"] = job.get("files")
         if job.get("dataset"):
             result["dataset"] = job["dataset"]
@@ -157,7 +163,15 @@ def summary(d):
     return result
 
 
+def preferred_algorithm(state):
+    """An unsubmitted fork has its own selection. Finished runs do not set defaults."""
+    draft = state.get("design") or {}
+    value = draft.get("algorithm") if not draft.get("step") else None
+    return value or state.get("algorithm", "puct")
+
+
 def create(s, q, flags=None):
+    s.pop("next_auto", None)
     # Chat commands, panel actions and model tools all replace the same design.
     old = s.get("design")
     if old and old.get("status") in ("done", "cancelled", "failed"):
@@ -172,7 +186,7 @@ def create(s, q, flags=None):
         id=uuid.uuid4().hex,
         ix=s["active"],
         objective=q[:1800],
-        algorithm=flags.get("algorithm", s.get("algorithm", "puct")),
+        algorithm=flags.get("algorithm", preferred_algorithm(s)),
         auto=flags.get("auto", False),
         step=1 if q else 0,
         status="design" if not q or k != "unknown" else "unsupported",
@@ -512,11 +526,11 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
             if link:
                 meta["objective"] = link["hypothesis"] + " · " + meta["objective"]
                 b["focus"] = link["number"] - 1
-            d = create(
-                s,
-                name,
-                cmd[1] if cmd else dict(algorithm=(d or {}).get("algorithm", "puct")),
-            )
+            flags = cmd[1] if cmd else {}
+            if not node and not spec:
+                # Retrying an existing manifest keeps that run's actual engine.
+                flags = dict(algorithm=prior_plan["algorithm"])
+            d = create(s, name, flags)
             if not node and not spec and "workers" in prior_plan:
                 meta["workers"] = prior_plan["workers"]
             if not node and not spec and not meta.get("local") and "tokenBudget" in prior_plan:
@@ -548,7 +562,8 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
         if not cmd and kind(q) == "unknown":
             return False
         body, flags = cmd or (q, {})
-        if not cmd and d and d.get("auto"):
+        if not cmd and ((d and not d.get("step") and d.get("auto"))
+                        or (not d and active and s.get("next_auto"))):
             flags["auto"] = True
         d = create(s, body, flags)
     elif d["status"] in ("design", "unsupported") and q in ("取消", "取消实验", "停止", "结束实验"):
@@ -588,7 +603,7 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
         return False
     else:
         confirm = re.fullmatch(
-            r"(?:确认(?:检查点\s*([123])(?:/4)?)?(?:[，, ]*继续)?|继续|开始搜索|启动实验|同意|确认并启动|确认运行)[。！!]?",
+            r"(?:确认检查点\s*([123])(?:/4)?(?:[，, ]*继续)?|确认[，, ]*继续|开始搜索|启动实验|确认并启动|确认运行)[。！!]?",
             q,
         )
         if not confirm and not design_edit(q, d["kind"]):
@@ -597,6 +612,8 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
         if confirm:
             if confirm[1] and int(confirm[1]) != d["step"]:
                 d["error"] = "该检查点已过期，请查看当前步骤。"
+            elif d["step"] == 3 and not confirm[1] and q.startswith("确认") and "继续" in q:
+                d["error"] = "预算尚未批准。请核对后点击「确认并启动」。"
             elif defer_dataset and d["step"] == 1 and (d.get("dataset") or d.get("testGate")):
                 d["validateDataset"] = True
             else:

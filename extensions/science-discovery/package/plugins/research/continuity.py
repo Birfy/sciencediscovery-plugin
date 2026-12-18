@@ -41,7 +41,7 @@ def parse(q):
         return "list"
     if q in ("继续上次研究", "接续上次研究"):
         return "load:1"
-    m = re.fullmatch(r"(接续研究|继续研究|忘记研究进度)\s*#?(10|[1-9])", q)
+    m = re.fullmatch(r"(接续研究|恢复研究|继续研究|忘记研究进度)\s*#?(10|[1-9])", q)
     if m:
         return ("drop:" if m[1] == "忘记研究进度" else "load:") + m[2]
 
@@ -128,6 +128,9 @@ def study_title(data):
         if (version.get("branch") == data["active"] and search.get("rows")
                 and search.get("query")):
             return search["query"]
+    for v in reversed(versions):
+        if v.get("branch") == data["active"] and v.get("file") and v.get("source_mime"):
+            return os.path.basename(v["file"])
     return next((v["text"][:50] for v in reversed(versions) if v.get("text")), "研究笔记")
 
 
@@ -180,7 +183,7 @@ def snapshot(s, sid):
 
 def resume(s, item):
     if occupied(s):
-        raise LookupError("当前会话已有研究。请在同一项目的新会话接续，保留这份进度。")
+        raise LookupError("当前会话已有研究。请在同一工作区新建任务后恢复。")
     data = deepcopy(item["data"])
     raw = json.dumps(data, ensure_ascii=False, sort_keys=True)
     if lab.digest(raw) != item["sha"] or forbidden(raw):
@@ -194,11 +197,10 @@ def resume(s, item):
     data["origins"] = (data.get("origins", []) + [origin])[-8:]
     for v in data.get("versions", []):
         v.setdefault("origin", origin)
-    if data["mode"] == "off":
-        data["mode"] = (
-            "tree" if data["branches"][data["active"]].get("research") else "report"
-        )
+    # Loading a checkpoint must not activate a mode the user already closed.
     data["page"] = data["mode"] if data["mode"] in ("tree", "evolve") else "versions"
+    if data["mode"] == "off" and not data.get("versions"):
+        data["page"] = "evolve" if data.get("design", {}).get("step") else "tree"
     s.clear()
     s.update(data)
 
@@ -210,6 +212,9 @@ def describe(item):
     count = sum(len(b.get("notes", [])) for b in d["branches"])
     if count:
         info += f" · {count} 条证据"
+    files = sum(bool(v.get("source_mime")) for v in d.get("versions", []))
+    if files:
+        info += f" · {files} 份文件快照"
     if r:
         info += " · 第 " + str(r["round"]) + " 轮"
     if d.get("design", {}).get("step"):
@@ -221,6 +226,21 @@ def describe(item):
     )
 
 
+def list_row(index, item):
+    # Keep DOI and arXiv punctuation. A saved title is untrusted text, not
+    # Markdown, and must never turn into an outbound link or a new list row.
+    title = re.sub(r"[`\x00-\x1f\x7f\u2028-\u202e\u2066-\u2069]", " ", item["title"])
+    return f"{index}. `{title.strip() or '研究笔记'}` · {item['info']}"
+
+
+def list_hint(s, rows):
+    if not rows:
+        return "还没有保存的研究。"
+    if occupied(s):
+        return "当前会话已有研究。要恢复其他进度，请在同一工作区新建任务，再打开「已保存的研究」。"
+    return "点「恢复研究」载入进度。恢复后不会自动运行实验。"
+
+
 async def perform(ops, s, cmd):
     sid = ops.session_context.session_id
     s.pop("shelf", None)
@@ -229,19 +249,19 @@ async def perform(ops, s, cmd):
         ref, enabled, personal = await host(ops)
         if not enabled and not cmd.startswith("drop:"):
             raise LookupError(
-                "宿主记忆已关闭，无法保存或接续。仍可按编号忘记已保存的进度。"
+                "宿主记忆已关闭，无法保存或恢复。仍可按编号忘记已保存的进度。"
             )
         old = await recovery.get(ops, ref)
         rows = old.value if old.exists else []
         s["shelf"] = dict(personal=personal, items=[describe(i) for i in rows])
         if cmd == "list":
-            return "选择要接续的研究。" if rows else "当前范围还没有保存的研究。"
+            return list_hint(s, rows)
         if cmd == "save":
             item = snapshot(s, sid)
             rows = [item] + [i for i in rows if i["session"] != item["session"]]
             if len(rows) > 10 or len(json.dumps(rows, ensure_ascii=False).encode()) > 18_000_000:
                 raise LookupError("进度已达到 10 份或 18 MB 的上限，请先忘记一份旧进度。")
-            msg = "已保存。可在新会话发送「继续上次研究」。"
+            msg = "已保存研究进度。在同一工作区新建任务，发送「查看研究进度」选择要恢复的研究。"
         else:
             action, ident = cmd.split(":", 1)
             item = next(
@@ -256,11 +276,11 @@ async def perform(ops, s, cmd):
                 raise LookupError("没有找到这份进度，请刷新列表。")
             if action == "load":
                 resume(s, item)
-                return "已接续「" + display_title(item) + "」，没有启动运行。"
+                return "已恢复「" + display_title(item) + "」，未启动实验。"
             if action != "drop":
                 raise ValueError("unknown action")
             rows = [x for x in rows if x["token"] != item["token"]]
-            msg = "已忘记这份进度。原会话和已接续的副本仍然保留。"
+            msg = "已忘记这份进度。原会话和已恢复的副本仍然保留。"
         result = await recovery.put(ops, ref, rows, expected_version=old.version)
         if not result.is_set:
             raise LookupError("进度已变化，请刷新后重试。")

@@ -289,6 +289,7 @@ def study(s, requested=None):
     )
     return dict(
         researchId=r["id"],
+        runtimeVersion=r.get("runtimeVersion"), runtimeChannel=r.get("runtimeChannel"),
         status=status,
         objective=r["objective"],
         round=r["round"],
@@ -475,6 +476,8 @@ async def invoke(host, ops, name, args):
     if not turn or turn.get("exited"):
         return dict(error="没有活动的 SD 用户会话")
     if turn.get("lookup_only") and name not in LOOKUPS:
+        if turn.get("conversation_only"):
+            return dict(error="这条简短回复不授权创建、修改或运行研究。请使用明确的研究指令。")
         return dict(
             error="当前已退出科研模式，只能查询本会话的实验、预算与研究树。请先重新进入科研模式。"
         )
@@ -545,7 +548,7 @@ async def invoke(host, ops, name, args):
             return dict(error="通用实验请在评估器中处理数据，不可同时传入 samplePath。")
         if repair:
             statement = d["objective"]
-        alg = d["algorithm"] if repair else args.get("algorithm", "puct")
+        alg = d["algorithm"] if repair else args.get("algorithm", experiment.preferred_algorithm(s))
         if not (path or statement) or alg not in ("puct", "openevolve"):
             return dict(error="需要 statement 或项目内 manifestPath，以及受支持的算法")
         if d and d["status"] == "design" and d.get("objective"):

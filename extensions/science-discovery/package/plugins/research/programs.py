@@ -40,6 +40,18 @@ def parallelism(rounds, workers):
     return workers
 
 
+def worker_hint(rounds, current):
+    if current > 1:
+        return "每批同步执行。发送「并行 1」可改为串行。"
+    for workers in range(2, MAX_WORKERS + 1):
+        try:
+            parallelism(rounds, workers)
+        except ExperimentError:
+            continue
+        return f"发送「并行 {workers}」可改为并行。"
+    return ""
+
+
 def budget(d):
     extended = (d.get("kind") == "program" and not d.get("local")
                 and d.get("extended") is True)
@@ -461,8 +473,7 @@ def describe(d):
     limits = budget(d)
     return (
         f"{d['algorithm']} · 最多 {d['rounds']} 次扩展 · {d.get('workers', 1)} 个工作器。"
-        + ("每批同步执行。可在主对话发送「并行 2」调整。" if d.get("workers", 1) > 1
-           else "可在主对话发送「并行 2」调整。")
+        + worker_hint(d["rounds"], d.get("workers", 1))
         + (
             "使用项目候选，不调用额外模型。"
             if d["local"]
@@ -496,6 +507,20 @@ class RolloutPlan:
         # exploration input instead. Each worker still proposes a distinct slot.
         return [WorkUnit(worker=i, keys=[keys[(i + round_index) % len(keys)]])
                 for i in range(n_workers)]
+
+
+def retain_measurement(node, event, design):
+    """Keep the evaluator's raw units. Normalized scores can be clipped."""
+    if design.get("testGate"):
+        return
+    if event["type"] == "seeded":
+        key = "probeValue"
+        value = (design.get("probe") or {}).get("value")
+    else:
+        key = "gateValue"
+        value = (event.get("rawCriteria") or {}).get(design["metric"])
+    if type(value) in (int, float) and math.isfinite(value):
+        node[key] = value
 
 
 def run(d, data, generate, publish, cancel):
@@ -635,9 +660,14 @@ def run(d, data, generate, publish, cancel):
                     provider="baseline" if not n else "project" if choices else "model",
                     label=d["files"][0] if not n else f"候选 {n}",
                 )
-                publish(nodes[n])
+                if k == "seeded":
+                    retain_measurement(nodes[n], e, d)
+                    publish(nodes[n])
             elif n in nodes and k == "evaluated":
                 nodes[n].update(gate=e.get("gateScore"), rollout=e.get("rolloutScore"))
+                retain_measurement(nodes[n], e, d)
+                if n:
+                    publish(nodes[n])
             elif n in nodes and k == "merged":
                 nodes[n]["accepted"] = e.get("accepted", False)
 

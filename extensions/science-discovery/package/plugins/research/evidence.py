@@ -50,7 +50,10 @@ def _attachment(row, sid, project, title, created, label):
 
 def _artifacts(versions, rows, sid, project, title):
     """Preserve SD version numbers, including gaps and repeated content."""
-    groups, known = {}, {}
+    from .lab import receipt_title
+
+    from .report_refs import named_inputs
+    groups, known, targets = {}, {}, {}
     for v, row in zip(versions, rows):
         if v.get("cut") or v["sha"] != row["checksum"]:
             continue  # Never present a fragment as the complete artifact.
@@ -58,6 +61,11 @@ def _artifacts(versions, rows, sid, project, title):
         job = v.get("judgment") or {}
         # Identical filenames from unrelated experiments are not revisions.
         key = (v["branch"], v["stage"], v.get("file"), job.get("scorecard"))
+        # Two unrelated DOI lookups in one branch are not revisions of
+        # each other. Keep each receipt independent, even on a repeat lookup.
+        receipt = receipt_title(v)
+        if receipt:
+            key += (number,)
         ext = suffix(v)
         kind, media = FORMATS[ext]
         if key not in groups:
@@ -66,7 +74,7 @@ def _artifacts(versions, rows, sid, project, title):
                 id=f"result-{number}", projectId=project, sessionId=sid,
                 createdInSessionId=sid, createdInSessionTitle=title,
                 createdAt=v["time"], origin="server_generated", kind=kind,
-                logicalName=name, name=name, title=v.get("file") or f"研究成果 v{number}",
+                logicalName=name, name=name, title=v.get("file") or (f"v{number} · {receipt}" if receipt else f"研究成果 v{number}"),
                 versions=[],
             )
         item = groups[key]
@@ -84,6 +92,18 @@ def _artifacts(versions, rows, sid, project, title):
             content=dict(hash=row["checksum"], size=row["size"]),
             inputArtifactVersionIds=list(dict.fromkeys(inputs)), executionRunIds=[],
         )
+        if v.get("stage") == "report" and not v.get("file") and v.get("reference_schema") == 1:
+            # The Desktop importer restores artifacts, not graph SourceFile
+            # nodes. Point the original alias at our verified text snapshot.
+            # Desktop numbers imported revisions per artifact in import order.
+            links = []
+            for kind, label, ref in named_inputs(v.get("inputs", [])):
+                target = targets.get((v["branch"], ref["id"], ref["sha"]))
+                if target and ref["id"] < number and (kind != "sourcefile" or target[2]):
+                    links.append(dict(kind="artifact", label=label, id=target[0],
+                                      version=target[1], sessionId=sid, projectId=project))
+            if links:
+                version["references"] = links
         parent = job.get("baselineSource")
         if parent:
             # A non-winning candidate is not the published artifact of its run.
@@ -95,6 +115,9 @@ def _artifacts(versions, rows, sid, project, title):
             version["baseVersionId"] = item["versions"][-1]["id"]
         item["versions"].append(version)
         known[number, v["sha"]] = version["id"]
+        targets[v["branch"], number, v["sha"]] = (
+            item["id"], len(item["versions"]), bool(v.get("file") and v.get("source_mime"))
+        )
     # Distinguish same-name results with different scorecards or branches
     # without changing their artifact IDs, ancestry or version numbers.
     items = list(groups.values())
@@ -202,7 +225,7 @@ async def project_reproduction(ops, v, action, experiments=()):
         version=v["id"], runId=job["id"], method=job["method"], metric=job["metric"],
         direction=job["direction"], test=job["test"], scorecard=job["scorecard"],
         contract=m["objective"], manifestSha256=hashes[name],
-        runtimeVersion=job.get("runtimeVersion"), workers=job.get("workers", 1),
+        runtimeVersion=job.get("runtimeVersion"), runtimeChannel=job.get("runtimeChannel"), workers=job.get("workers", 1),
     )
 
     def restore_seed(field, digest):
@@ -315,7 +338,10 @@ def reference_lists(history):
                 if authors:
                     item["author"] = authors
                 items.append(item)
-            yield "references/" + prefix + ".csl.json", items
+            action = "检索结果" if role == "retrieved" else "手动收录"
+            summary = items[0]["title"] if len(items) == 1 else f"{len(items)} 篇"
+            label = f"v{version['id']} {action} · {summary}"
+            yield "references/" + prefix + ".csl.json", items, label
 
 
 def archive(state, token, *, reproduce=None):
@@ -348,8 +374,10 @@ def archive(state, token, *, reproduce=None):
         history.append(dict({k: x for k, x in v.items() if k != "text"}, document=name))
     artifacts = _artifacts(state.get("versions", []), workspace[1:], sid, project, title)
     add("history.json", encode(history))
-    for filename, items in reference_lists(history):
+    reference_labels = {}
+    for filename, items, label in reference_lists(history):
         add(filename, encode(items))
+        reference_labels["research/" + filename] = label
     instructions = ""
     if reproduce:
         sources, metadata = reproduce
@@ -392,7 +420,9 @@ def archive(state, token, *, reproduce=None):
     created = datetime.now(timezone.utc).isoformat(timespec="seconds")
     for row in workspace:
         path = row["path"]
-        if path.startswith("research/experiment/"):
+        if path in reference_labels:
+            label = reference_labels[path]
+        elif path.startswith("research/experiment/"):
             label = f"复算 v{metadata['version']} · {path.rsplit('/', 1)[1]}"
         elif path == "research/tree.json" and any(b.get("research") for b in state["branches"]):
             label = "研究树记录 · tree.json"
@@ -445,9 +475,9 @@ def archive(state, token, *, reproduce=None):
         createdAt=created,
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.134",
+            version="0.9.172",
             plugin="science.discovery.native",
-            pluginVersion="0.9.134",
+            pluginVersion="0.9.172",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

@@ -7,6 +7,24 @@ from test_native92 import Local
 
 
 class Conversation(unittest.IsolatedAsyncioTestCase):
+    def test_ack_uses_only_the_visible_checkpoint(self):
+        from package.plugins.research import extension as ui
+        d = dict(status="design", step=2)
+        def hint(mode="evolve"):
+            return ui.pending_reply(dict(self.s, mode=mode, design=d), "确认") or ""
+        for query in ("接着说", "继续说！", "继续研究", "确认并启动", "解释下评估方法"):
+            self.assertIsNone(ui.pending_reply(dict(mode="evolve", design=d), query))
+        self.assertIsNone(ui.pending_reply(dict(mode="off", design=d), "继续"))
+        self.assertIn("核对预算", hint())
+        self.assertNotIn("确认并启动", hint())
+        d["step"] = 3
+        self.assertIn("确认并启动", hint())
+        self.assertNotIn("确认并启动", hint("tree"))
+        d.update(step=1, error="no data", dataset=True)
+        self.assertIn("重新验证", hint())
+        d.update(status="checking")
+        self.assertNotIn("重新验证", hint())
+
     def setUp(self):
         self.s = dict(
             mode="off",
@@ -29,6 +47,9 @@ class Conversation(unittest.IsolatedAsyncioTestCase):
             ("tree", "光照变化"),
         )
         self.say("/idea-tree-team 光照变化")
+        for reply in ("继续", "继续！", "确认", "同意"):
+            self.assertEqual(self.say(reply), (None, None))
+        self.assertEqual(self.say("继续研究")[1], "once")
         self.assertEqual(self.say("启动研究")[1], "once")
         self.assertEqual(self.say("连续运行")[1], "all")
         self.assertEqual(self.say("检索并启动")[1], "lookup")

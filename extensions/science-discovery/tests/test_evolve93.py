@@ -47,8 +47,15 @@ class Compression(unittest.IsolatedAsyncioTestCase):
         await self.send("确认检查点 1/4，继续。")
         self.assertEqual(d["step"], 2)
         await self.send("改成 3 次扩展，使用本地搜索")
-        await self.send("确认")
+        for reply in ("确认", "继续", "同意"):
+            self.assertFalse(await self.send(reply))
+            self.assertEqual(d["step"], 2)
+        await self.send("确认，继续")
         self.assertEqual(d["step"], 3)
+        for reply in ("确认", "继续", "同意", "确认，继续"):
+            await self.send(reply)
+            self.assertEqual(d["step"], 3)
+            self.assertNotIn("launch", d)
         await self.send("确认并启动")
         self.assertEqual(d["status"], "running")
         updates = []

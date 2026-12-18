@@ -19,6 +19,21 @@ class Interactions(unittest.IsolatedAsyncioTestCase):
         self.plan.update(request="original", step=4, status="failed",
                          error="模型达到输出上限", auto=True)
 
+    def test_only_budget_review_opens_experiment_panel(self):
+        self.plan.update(status="design", auto=False)
+        for step in (1, 2, 3):
+            self.plan["step"] = step
+            button = ui.confirm_experiment(self.plan)
+            self.assertEqual(button.props.get("openPanel"), "notebook" if step == 2 else None)
+            self.assertEqual(button.props["value"], ("确认，继续", "核对预算", "确认并启动")[step - 1])
+            self.assertEqual(button.events["ui.click"]["id"], "ed_yes_" + ui.checkpoint_token(self.plan))
+        self.plan.update(step=4, status="failed")
+        self.assertIn("查看原因", str(ui.composer_controls(self.state)))
+        self.plan.update(status="done")
+        self.assertIn("查看结果", str(ui.composer_controls(self.state)))
+        self.state["mode"] = "off"
+        self.assertNotIn("查看结果", str(ui.composer_controls(self.state)))
+
     def test_exit_keeps_draft_but_hides_live_confirmation(self):
         self.plan.update(step=1, status="design", auto=False)
         self.plan.pop("error")

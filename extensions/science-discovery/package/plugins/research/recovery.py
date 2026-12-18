@@ -55,6 +55,15 @@ def location(ops, ref):
 
 def clean(state):
     data = {k: state[k] for k in FIELDS if k in state}
+    # Only restore a passive view over this session's saved data. Never
+    # replay an export, reopen a file, or join other sessions on upgrade.
+    if state.get("reader") == "@memory":
+        data["reader"] = "@memory"
+        center = state.get("memory_center")
+        branches = data.get("branches", [])
+        if (any(center == f"b{i}" for i in range(len(branches)))
+                or any(center == f"v{v['id']}" for v in data.get("versions", []))):
+            data["memory_center"] = center
     from . import output_files
     paths = output_files.checkpoint(state.get("outputs"))
     if paths:

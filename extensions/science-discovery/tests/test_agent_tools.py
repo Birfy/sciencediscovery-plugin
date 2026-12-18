@@ -295,6 +295,102 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
         self.assertIn("不执行工具", batch[0].text)
         downstream.assert_not_awaited()
 
+    async def test_acknowledgement_keeps_engine_idle_and_does_not_create_a_tool_context(self):
+        from package.plugins.research import agent_tools
+        state = extension.unpack(self.snap)
+        state.update(mode="evolve", design={"id":"keep","step":3,"kind":"program",
+                     "status":"design","request":"old","algorithm":"puct"})
+        await self.ops.state.set(None, state, expected_version=0)
+        sid = self.host.sid(self.ops)
+        msg = {"type":"user input","origin_kind":"external_user_authored",
+               "source":"webui","content":"继续"}
+        event = NS(event_input=NS(turn_id="ack",index=1,text="你收到一条消息：\n"+json.dumps(msg)))
+        await self.host.start(event, self.ops, AsyncMock())
+        self.assertTrue(self.host.inflight[sid]["conversation_only"])
+        response=await agent_tools.invoke(self.host,self.ops,"create_evolve_run",{})
+        self.assertIn("不授权",response["error"])
+        self.assertEqual(extension.unpack(self.snap)["design"],state["design"])
+
+    async def test_exit_context_only_for_explicitly_closed_session(self):
+        from jiuwenswarm.extensions_v2.event_types.prompt_context import PromptContextBlock, PromptContextResult
+        original = PromptContextResult([PromptContextBlock("currentDate", "today")])
+        handler = AsyncMock(return_value=original)
+        self.assertIs(await self.host.request_id(NS(), self.ops, handler), original)
+        state = extension.unpack(self.snap)
+        state.update(mode="off", plain_chat=True)
+        await self.ops.state.set(None, state, expected_version=0)
+        answer = await self.host.request_id(NS(), self.ops, handler)
+        self.assertEqual(len(original.blocks), 1)
+        self.assertEqual(answer.blocks[0], original.blocks[0])
+        self.assertIn("普通聊天", answer.blocks[-1].text)
+
+    async def test_direct_paper_receipt_does_not_require_or_credit_a_model(self):
+        self.ops.session = NS(model=AsyncMock(return_value="unavailable-model"))
+        async def submit(turn, result):
+            msg = dict(type="user input", origin_kind="external_user_authored", source="webui",
+                       content="查文献 doi：10.1038/nature14539")
+            req = NS(event_input=NS(turn_id=turn, index=1, text="你收到一条消息：\n"+json.dumps(msg)))
+            record = dict(query="10.1038/nature14539", source="doi", rows=result)
+            with patch.object(extension.setup_sd, "search", AsyncMock(return_value=record)) as call:
+                await self.host.start(req, self.ops, AsyncMock())
+                call.assert_awaited_once_with("10.1038/nature14539","doi")
+            step = await self.host.step(req, self.ops, AsyncMock(side_effect=AssertionError()))
+            done = NS(event_input=NS(turn_id=turn, reason="completed", answer=step.answer))
+            await self.host.complete(done, self.ops, AsyncMock())
+            return step.answer
+
+        row=dict(title="Deep learning", source="crossref", year="2015",
+                 identifier="10.1038/nature14539", url="https://doi.org/10.1038/nature14539")
+        self.assertIn(row["title"],await submit("one",[row]))
+        published = self.snap.value["versions"][0]
+        self.assertIsNone(published["model"])
+        self.assertEqual(published["literature"]["rows"], [row])
+        self.assertIn("未取得",await submit("two",[]))
+        self.assertEqual(len(self.snap.value["versions"]),1)
+
+    async def test_evolve_note_ack_does_not_publish_a_candidate(self):
+        state = extension.unpack(self.snap)
+        state.update(mode="evolve", reader="@memory")
+        self.snap.value, self.snap.exists = state, True
+        msg = {"type":"user input", "origin_kind":"external_user_authored",
+               "source":"webui", "content":"添加证据：复评集共 80 行"}
+        event = NS(event_input=NS(turn_id="note",index=1,text="你收到一条消息：\n"+json.dumps(msg)))
+        await self.host.start(event, self.ops, AsyncMock())
+        step = await self.host.step(event, self.ops, AsyncMock(side_effect=AssertionError()))
+        self.assertIn("已添加", step.answer)
+        finished = NS(event_input=NS(turn_id="note", reason="completed", answer=step.answer))
+        await self.host.complete(finished, self.ops, AsyncMock())
+        saved = extension.unpack(self.snap)
+        self.assertEqual(saved["branches"][0]["notes"], ["复评集共 80 行"])
+        self.assertFalse(saved.get("versions"))
+        self.assertEqual(saved["reader"], "@memory")
+
+    async def test_local_codec_design_skips_host_model(self):
+        async def downstream(event):
+            self.fail("unexpected model call")
+        msg = {"type":"user input", "origin_kind":"external_user_authored",
+               "source":"webui", "content":"Evolve：无损压缩，本地搜索 6 次扩展 样本：work/sample.txt"}
+        event = NS(event_input=NS(turn_id="local",index=1,text="你收到一条消息：\n"+json.dumps(msg)))
+        await self.host.start(event, self.ops, AsyncMock())
+        step = await self.host.step(event, self.ops, downstream)
+        self.assertIn("本地搜索",step.answer)
+        self.assertEqual(step.tool_uses, ())
+        self.assertEqual(extension.unpack(self.snap)["design"]["step"],1)
+
+    async def test_continue_after_exit_skips_research_queries(self):
+        from dataclasses import make_dataclass
+        self.turn.update(mode="off", lookup_only=True, conversation_only=True, attached=False)
+        text = make_dataclass("Attachment", [("text", str)])("继续")
+        downstream = AsyncMock(return_value=text)
+        enriched = await self.host.attach(NS(), self.ops, downstream)
+        self.assertIn("最近的对话", enriched.text)
+        self.assertEqual(await self.host.attach(NS(), self.ops, downstream), text)
+        for name, args in (("get_evolve_budget", {}), ("tool_call", {"name":"get_evolve_run", "args":{}})):
+            call = NS(tool_call_id="1", tool_name=name, arguments=args)
+            batch = await self.host.call(NS(event_input=[call]), self.ops, downstream)
+            self.assertIn("不查询研究", batch[0].text)
+        self.assertEqual(downstream.await_count, 2)
+
     async def test_normal_turn_does_not_inherit_checkpoint_response(self):
         downstream = AsyncMock(return_value="normal")
         event = NS(event_input=NS(turn_id="normal", index=1))

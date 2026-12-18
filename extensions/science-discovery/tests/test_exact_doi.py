@@ -5,6 +5,39 @@ from package.plugins.research.literature.identifiers import exact_doi, doi_match
 
 
 class ExactDoi(unittest.TestCase):
+    def test_all_eight_mcp_authors_survive_version_and_csl(self):
+        from package.plugins.research import evidence, lab
+        names=["author-"+str(i) for i in range(8)]
+        row=dict(title="Research",year="2017",authors=names,identifier="1706.03762v7",
+                 url="https://arxiv.org/abs/1706.03762v7",source="arxiv")
+        result=setup_sd.paper_records(dict(structuredContent=dict(records=[row])),
+                                      "1706.03762v7","arxivid",1)
+        snapshot=lab.literature_snapshot([result])
+        files={name: rows for name, rows, _ in evidence.reference_lists([dict(id=1,literature=snapshot)])}
+        ref=files["references/v0001-retrieved.csl.json"][0]
+        self.assertEqual([n["literal"] for n in ref["author"]],names)
+        self.assertIn("author-2 等",composer.identifier_reply("arxivid",row["identifier"],result))
+
+    def test_arxiv_exact_version_or_base_requires_matching_link(self):
+        from package.plugins.research.literature.identifiers import arxiv_matches
+        def row(uid):
+            return dict(identifier=uid,url="https://arxiv.org/abs/"+uid)
+        a,b=row("1706.03762v2"),row("1706.03762v3")
+        data=[a,b,dict(a,url=b["url"]),row("1706.03763v2")]
+        self.assertEqual(arxiv_matches(data,"arXiv:1706.03762v2"),[a])
+        self.assertEqual(arxiv_matches(data,"1706.03762"),[a,b])
+        self.assertFalse(arxiv_matches(data,"1706.03762v7"))
+        self.assertEqual(arxiv_matches([row("math/0309136v1")],"math/0309136"),[row("math/0309136v1")])
+
+    def test_direct_identifier_does_not_render_external_links_from_metadata(self):
+        item=dict(title="title\n`[click](https://invalid.example)",source="crossref",year="2015",
+                  identifier="10.1234/test",url="https://invalid.example/")
+        record=dict(rows=[item])
+        reply=composer.identifier_reply("doi",item["identifier"],record)
+        self.assertEqual(reply.count("`"),8)
+        self.assertIn("[打开原始记录](https://doi.org/10.1234/test)",reply)
+        self.assertIsNone(composer.identifier_reply("all","Deep learning",record))
+
     def test_chip_preserves_source_and_search_terms(self):
         for prefix, chips in (
             ("literature-searcher：", ["literature-searcher"]),

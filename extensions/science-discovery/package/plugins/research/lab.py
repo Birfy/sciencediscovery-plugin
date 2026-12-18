@@ -63,7 +63,7 @@ def allowance(state):
         state["active"]
     ].get("study"):
         return 0
-    return min(state.get("width", 3), state.get("budget", 12) - len(state["branches"]))
+    return min(state.get("width", 3), min(100, state.get("budget", 12)) - len(state["branches"]))
 
 
 def fork(state, name, auto=False):
@@ -73,7 +73,7 @@ def fork(state, name, auto=False):
         pruned_at(state, state["active"]) is not None
         or not name
         or len(name) > 60
-        or len(items) >= state.get("budget", 12)
+        or len(items) >= min(100, state.get("budget", 12))
         or len(route(state)) > state.get("depth", 11)
         or items[state["active"]].get("study")
     ):
@@ -387,3 +387,54 @@ def restore(state, version_id):
     state.pop("version", None)
     state["detail"] = "trace"
     return True
+
+
+def experiment_goal(design):
+    """Remove the linked tree context from a display title, never the prompt."""
+    goal = design["objective"]
+    hypothesis = (design.get("link") or {}).get("hypothesis")
+    if hypothesis:
+        for delimiter in (" · ", "\n"):
+            prefix = hypothesis + delimiter
+            if goal.startswith(prefix) and goal[len(prefix):].strip():
+                return goal[len(prefix):].strip()
+    return goal
+
+
+def repeated_programs(job):
+    """Compare source bodies for display only. Do not alter evaluator inputs or scores."""
+    if not job.get("metric") or not job.get("direction") or "holdout" in job:
+        return {}
+    import io
+    import tokenize
+
+    seen, repeated = {}, {}
+    for node in job.get("nodes", []):
+        source = (node.get("text") or "").strip("\r\n")
+        if not source:
+            continue
+        # Ignore only a standalone string literal at the head of the module.
+        # Keep function docstrings, comments, line breaks and indentation intact.
+        try:
+            tokens = tokenize.generate_tokens(io.StringIO(source).readline)
+            first = next(tokens)
+            if (first.type == tokenize.STRING and first.string.startswith(("'", '"'))
+                    and next(tokens).type == tokenize.NEWLINE):
+                source = "\n".join(source.split("\n")[first.end[0]:]).lstrip("\n")
+        except (IndentationError, tokenize.TokenError, StopIteration):
+            pass
+        if source:
+            index = node["index"]
+            prior = seen.setdefault(source, index)
+            if prior != index:
+                repeated[index] = prior
+    return repeated
+
+
+def receipt_title(version):
+    """A single exact record is a better label than the generic session root."""
+    search = version.get("literature") or {}
+    rows = search.get("rows") or []
+    if (version.get("stage") == "literature" and not version.get("model")
+            and len(rows) == 1 and any(t.get("id") == "lookup" for t in version.get("tools", []))):
+        return rows[0].get("title")
