@@ -35,6 +35,61 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
     async def call(self, name, **kw):
         return await tools.invoke(self.host, self.ops, name, kw)
 
+    def test_brief_intent_is_narrow(self):
+        f = extension.composer.brief_turn
+        for q in ("谢谢！", "Hello", "您好"):
+            self.assertEqual(f(q, [], {"mode": "off"}), "social")
+        for q in ("你好，查一下论文", "PUCT 怎么用", "如何禁止调用工具？",
+                  "请不要调用工具吗？", "不要调用工具 A", "解释「不要调用工具」",
+                  "谢谢，查询 Evolve 进度", "hello, calculate this", "Do not use tools?"):
+            self.assertIsNone(f(q, [], {"mode": "off"}))
+        for q in ("不要调用任何工具，回答问题", "只解释，不要用工具。",
+                  "Please do not call tools.", "用 PUCT 优化函数，不要调用工具"):
+            self.assertEqual(f(q, [], {"mode": "off"}), "no_tools")
+            self.assertIsNone(f(q, ["evolve-design"], {"mode": "off"}))
+            self.assertEqual(f(q, [], {"mode": "tree"}), "no_tools")
+
+    async def test_no_tools_does_not_advance_an_open_experiment_or_tree(self):
+        for mode in ("tree", "evolve"):
+            state = extension.unpack(NS(exists=False))
+            state.update(mode=mode)
+            if mode == "evolve":
+                extension.experiment.create(state, "优化压缩算法")
+            await self.ops.state.set(None, state, expected_version=self.snap.version)
+            initial = json.dumps(state, sort_keys=True)
+            for q in ("你好", "不要调用工具，解释一下数值稳定性。"):
+                msg = {"type": "user input", "origin_kind": "external_user_authored",
+                       "source": "webui", "content": q}
+                event = NS(event_input=NS(turn_id=q, text="你收到一条消息：\n"+json.dumps(msg)))
+                await self.host.start(event, self.ops, AsyncMock())
+                owner = self.host.inflight[self.host.sid(self.ops)]
+                self.assertIn("brief", owner)
+                self.assertEqual(owner["mode"], mode)
+                await self.host.complete(event, self.ops, AsyncMock())
+                self.assertEqual(json.dumps(self.snap.value, sort_keys=True), initial)
+        self.ops.tool.register.assert_not_awaited()
+
+    async def test_explicit_no_tools_is_one_turn_only(self):
+        async def start(q):
+            msg = {"type": "user input", "origin_kind": "external_user_authored",
+                   "source": "webui", "content": q}
+            event = NS(event_input=NS(turn_id=q, text="你收到一条消息：\n"+json.dumps(msg)))
+            await self.host.start(event, self.ops, AsyncMock())
+            return self.host.inflight[self.host.sid(self.ops)]
+        first = await start("用 PUCT 优化函数，不要调用工具。")
+        self.assertEqual(first["brief"], "no_tools")
+        self.ops.tool.register.assert_not_awaited()
+        self.assertFalse(self.snap.exists)
+        child = AsyncMock()
+        call = NS(tool_call_id="call", tool_name="get_evolve_budget")
+        await self.host.check(NS(event_input=call), self.ops, child)
+        out = await self.host.call(NS(event_input=[call]), self.ops, child)
+        child.assert_not_awaited()
+        self.assertIn("不调用工具", out[0].text)
+        second = await start("调用 get_evolve_budget 查看实验限制")
+        self.assertNotIn("brief", second)
+        self.assertEqual(self.ops.tool.register.await_count, len(tools.NAMES))
+
     async def test_public_literature(self):
         record = dict(
             rows=[
@@ -119,6 +174,61 @@ class ToolCases(unittest.IsolatedAsyncioTestCase):
         self.assertIn(
             "error", json.loads(await tools.implementation("get_evolve_budget")())
         )
+
+    async def test_history_lookup_enriches_only_matching_program_snapshot(self):
+        import copy
+        record = dict(kind="program", jobId="j", runId="r", version=4, scorecard="sc",
+                      status="done", result="复评分最高为 #1。已评测 2 个新候选")
+        job = dict(id="j", version=4, scorecard="sc", winner=1, metric="err",
+                   direction="minimize", nodes=[
+                       dict(index=0, score=0.0, text="x=0"),
+                       dict(index=1, score=1.0, text="x=1"),
+                       dict(index=2, score=1.0, text='"v2"\nx=1')])
+        state = extension.unpack(self.snap)
+        state.update(sd_history={"r": record}, experiments=[job])
+        self.snap.exists = True
+        self.snap.value = state
+        old = copy.deepcopy(state)
+        by_run = await self.call("get_evolve_run", runId="r")
+        self.assertEqual(by_run, await self.call("get_evolve_run", runId="j"))
+        self.assertEqual(by_run["tiedTopIndices"], [1,2])
+        self.assertIn("正文重复", by_run["result"])
+        self.assertEqual(self.snap.value, old)
+        for field in ("id", "scorecard", "version"):
+            state["experiments"] = [{**job, field: "unrelated"}]
+            self.assertEqual(await self.call("get_evolve_run", runId="r"), record)
+        state["sd_history"] = {}
+        self.assertEqual(await self.call("get_evolve_run", runId="r"), {"status":"not_found"})
+
+    async def test_model_status_answers_keep_original_tree_anchor(self):
+        self.turn.update(turn="lookup", mode="tree", chat_input=True, ix=0,
+                         trace=[dict(name="get_evolve_run"), dict(name="get_idea_research")])
+        event = NS(event_input=NS(turn_id="lookup", reason="completed", answer="已完成。"))
+        reply = await self.host.complete(event,self.ops,AsyncMock(return_value="host"))
+        self.assertEqual(reply,"host")
+        self.assertEqual(self.snap.version,0)
+        self.assertNotIn(self.host.sid(self.ops), self.host.inflight)
+
+    async def test_live_tree_prompt_is_not_a_request_for_a_new_card(self):
+        from package.plugins.research import conversation
+        s = extension.unpack(self.snap)
+        s["mode"] = "tree"
+        s["branches"][0].update(research=dict(nodes=[{},{}]), name="积分")
+        node,kind=conversation.prepare(s,"节点 2",[])
+        self.assertEqual(kind,"local")
+        self.assertNotIsInstance(node,conversation.SnapshotAnswer)
+        for q,trace in (("请用 get_evolve_run 查询旧实验", [dict(name="get_evolve_run")]),
+                        ("解释一下刚才的误差", [])):
+            control,kind=conversation.prepare(s,q,[])
+            self.assertIsInstance(control,conversation.SnapshotAnswer)
+            self.assertIsNone(kind)
+            self.turn.update(turn="follow-up", mode="tree", chat_input=True, ix=0,
+                             control=control, job_kind=kind, trace=trace)
+            self.host.inflight[self.host.sid(self.ops)] = self.turn
+            event = NS(event_input=NS(turn_id="follow-up", reason="completed", answer="答复"))
+            await self.host.complete(event,self.ops,AsyncMock())
+            self.assertEqual(self.snap.version,0)
+            self.assertNotIn(self.host.sid(self.ops),self.host.inflight)
 
     async def test_plain_chat_lookup_lifecycle(self):
         plan = await self.call("create_evolve_run", statement="无损压缩")

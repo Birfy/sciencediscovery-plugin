@@ -127,6 +127,8 @@ class RunSpec:
     #: belongs to, and only until the run ends.
     llm_url: str = ""
     llm_token: str = ""
+    # Report before the backend drops invalid candidates or renumbers survivors.
+    on_import_rejected: Callable[[str, str], None] | None = None
 
 
 class Engine(Protocol):

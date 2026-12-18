@@ -40,6 +40,43 @@ class PackageTests(unittest.TestCase):
         experiment.save(self.state, d, job)
         return self.state["versions"][-1]
 
+    def test_version_sources_are_exact_and_bound_to_the_saved_job(self):
+        from package.plugins.research import extension as ui
+        from types import SimpleNamespace
+
+        self.state = ui.unpack(SimpleNamespace(exists=False))
+        v = self.record()
+        self.state.update(page="versions", detail="trace", version=v["id"])
+        sources, meta = evidence.reproduction(self.state, v)
+        prefix = f"source_view_{v['id']}_test_"
+        for name, source in {"run.json": evidence.encode(meta).decode(), **sources}.items():
+            self.assertTrue(ui.update(self.state, prefix + name.split(".")[0], None))
+            ref = self.state["reader"]
+            self.assertEqual(ui.saved_source(self.state, ref), dict(name=name, content=source))
+            for changes in [dict(job="other"), dict(version=66), dict(sha=""), dict(source="../file")]:
+                self.assertEqual(ui.saved_source(self.state, dict(ref, **changes)), {})
+        self.assertFalse(ui.update(self.state, prefix + "../file", None))
+        self.assertFalse(ui.update(self.state, prefix.replace("_test_", "_older_") + "diff", None))
+        v["text"] += "# tampered"
+        self.assertEqual(ui.saved_source(self.state, ref), {})
+        self.assertFalse(ui.update(self.state, prefix + "diff", None))
+
+    def test_first_version_can_compare_to_its_own_verified_baseline(self):
+        from package.plugins.research import extension as ui
+        from types import SimpleNamespace
+
+        self.state = ui.unpack(SimpleNamespace(exists=False))
+        v = self.record()
+        self.state.update(page="versions", detail="trace", version=v["id"])
+        key = f"source_view_{v['id']}_test_diff"
+        self.assertTrue(ui.update(self.state, key, None))
+        self.assertEqual(self.state["detail"], "diff")
+        self.assertFalse(ui.update(self.state, key, None))
+        base = dict(text=self.draft["baseline"])
+        comparison = str(ui.version_changes(self.state, base, v))
+        for word in ("实验基线", "return 1", "return 0"):
+            self.assertIn(word, comparison)
+
     def test_desktop_copy_uses_raw_digest_and_utf8_size(self):
         lab.save(self.state, "one", "研究记录")
         raw = evidence.archive(self.state, "copy")
@@ -205,6 +242,32 @@ class ProjectPackage(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(meta["shards"], [9, 6])
         self.assertEqual(meta["manifestSha256"], lab.digest(self.manifest))
         self.assertEqual(meta["sha256"], {k: lab.digest(v) for k,v in src.items()})
+
+    async def test_custom_script_replay_includes_only_verified_winner(self):
+        from package.plugins.research import programs
+        job = self.v["judgment"]
+        job["nodes"].insert(0, dict(index=0, sha=lab.digest("base")))
+        job["scorecard"] = programs.card(dict(job, bounds=[0, 1]), "private-evaluator")["hash"]
+        src, meta = await evidence.project_reproduction(self.ops, self.v, self.action)
+        plan, files, rounds, workers = programs.parse_manifest(src["replay.json"])
+        self.assertEqual((files, rounds, workers), (["baseline.py", "evaluate.py", "candidate.py"], 1, 1))
+        self.assertEqual(plan["range"], [0, 1])
+        self.assertEqual(meta["sha256"]["replay.json"], lab.digest(src["replay.json"]))
+        for title, expected in [("主问题", "OpenEvolve · loss · v3 · 11111111"), ("已有课题", "已有课题")]:
+            self.assertEqual(evidence.export_title({"branches":[{"name":title}]}, (src,meta)), expected)
+        job["nodes"][0]["sha"] = lab.digest("different")
+        src, _ = await evidence.project_reproduction(self.ops, self.v, self.action)
+        self.assertNotIn("replay.json", src)
+
+    def test_no_duplicate_or_out_of_bounds_comparison(self):
+        from package.plugins.research import programs
+        job = self.v["judgment"]
+        job["nodes"].insert(0, dict(index=0, sha=lab.digest("base")))
+        job["scorecard"] = programs.card(dict(job, bounds=[0, 1]), "grade")["hash"]
+        for code, bounds in [("base", [0, 1]), ("try", [0, 2]), ("x" * 12001, [0, 1])]:
+            src = {"baseline.py":"base", "candidate.py":code, "evaluate.py":"grade"}
+            evidence._script_replay(src, job, bounds, "example")
+            self.assertNotIn("replay.json", src)
 
     async def test_no_read_for_stale_action_and_incomplete_result(self):
         from package.plugins.research.programs import ExperimentError

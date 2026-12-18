@@ -201,6 +201,13 @@ def reader_start(state, disabled):
     ))
 
 
+def graph_notice(message):
+    return Node("Panel", {"title": "研究记忆图谱", "icon": "file-text"}, (
+        column(text("图谱暂未加载", strong=True), muted(message),
+               row(action("刷新图谱", "graph_retry")), padding="md"),
+    ))
+
+
 def graph_card(state):
     off = state.get("_graph_off")
     controls = [action("启用图谱", "graph_enable")] if off else [
@@ -219,7 +226,7 @@ def graph_card(state):
 
 def tool_trace_label(tool):
     if tool["name"] == "mcp_sdresearch_evolve_run":
-        return f"{tool['name']} · 实验编号 {tool.get('id') or '未记录'} · 评分规则 {tool.get('sha') or '未记录'}"
+        return f"{tool['name']} · 作业编号 {tool.get('id') or '未记录'} · 评分规则 {tool.get('sha') or '未记录'}"
     return tool["name"] + " · " + (tool["sha"] or "无文本")
 
 
@@ -396,9 +403,11 @@ def composer_controls(state):
             else:
                 picks.append(simple("新实验", "ed_new", icon="plus"))
         board_label = {
-            "done": "查看结果",
-            "failed": "查看原因",
-            "running": "查看进展",
+            "done": "已完成 · 查看结果",
+            "failed": "失败 · 查看原因",
+            "cancelled": "已取消 · 看板",
+            "checking": "验证中 · 看板",
+            "running": "运行中 · 查看进展",
         }.get((d or {}).get("status"), "看板")
         picks.append(simple(board_label, "ed_board", openPanel="notebook",
                             **({} if design.reusable(state) else {"icon": "chart-column"})))
@@ -409,6 +418,10 @@ def composer_controls(state):
             if auto:
                 return column(line, muted("发送文本或压缩任务后将自动验证并运行，可能消耗模型额度。"), gap="sm")
             return line
+        if experiment.waiting_for_conditions(d):
+            return column(line, muted(
+                f"{experiment.algorithm(d)} · 等待补充条件 · 尚未试跑。请在对话中发送「补充条件：…」。"
+            ), gap="sm")
         # A restored run has no message anchor. Keep terminal details in
         # its board rather than projecting them below every new message.
         if d["status"] in ("done", "failed", "cancelled"):
@@ -541,9 +554,11 @@ def experiment_history_row(job):
     if (job.get("metric") and isinstance(test, (list, tuple)) and len(test) == 2
             and all(isinstance(x, (float, int)) for x in test)):
         details.append(muted(f"留出 {job['metric']}  {test[0]:.6g} → {test[1]:.6g}"))
+    tie = experiment.tie_note(job)
     return column(
         row(action(caption, "ed_history_" + job["id"], type="link", openPanel="reader"),
             *details, wrap=True),
+        *([muted(tie)] if tie else []),
         muted(goal if len(goal) <= 96 else goal[:96].rstrip() + "…"), gap="sm",
     )
 
@@ -578,7 +593,7 @@ def comparison(d, job):
     elif d["kind"] == "program" and len(job.get("test") or []) == 2:
         a, b = job["test"]
         smaller = d["direction"] == "minimize"
-        label = "独立测试 · " + d["metric"]
+        label = "测试分片 · " + d["metric"]
         values = (f"{a:.6g}", f"{b:.6g}")
     elif d["kind"] == "codec" and job.get("reference") and job.get("holdout"):
         a, b = job["reference"]["size"], job["holdout"]["size"]
@@ -616,7 +631,114 @@ def comparison_card(summary, kind, winner):
     ))
 
 
-def judgment_trace(job, expanded):
+def node_judgment(state, tree, node, run):
+    """A retained node summary may outlive its version or be restored elsewhere."""
+    for v in state.get("versions", []):
+        if v["id"] != run["version"] or v.get("branch") != state["active"]:
+            continue
+        job = v.get("judgment") or {}
+        origin = job.get("link") or {}
+        if (job.get("id") and job["id"] == run.get("run")
+                and origin.get("tree") == tree["id"] and origin.get("node") == node["id"]):
+            return job
+    return None
+
+
+def latest_node_version(state, tree, index):
+    """Only a retained experiment linked to this exact branch, tree and node."""
+    node = tree["nodes"][index]
+    runs = node.get("experiments") or []
+    if runs and node_judgment(state, tree, node, runs[-1]):
+        return runs[-1]["version"]
+    return None
+
+
+def select_research_node(state, branch, index):
+    tree = branch["research"]
+    previous = branch.get("focus", 0)
+    branch["focus"] = index
+    # Follow only the outgoing node's current experiment. Keep historical
+    # versions, comparisons and unrelated work open. Never open a closed tab.
+    if (previous == index or state.get("page") != "versions"
+            or state.get("detail") != "trace" or not state.get("version")
+            or state["version"] != latest_node_version(state, tree, previous)):
+        return
+    for key in ("trace_values", "source_index", "against", "source_confirmation"):
+        state.pop(key, None)
+    target = latest_node_version(state, tree, index)
+    if target is None:
+        state["page"] = "tree"
+        branch["showResearch"] = True
+    else:
+        state["version"] = target
+
+
+def node_measurement(state, tree, node, run):
+    job = node_judgment(state, tree, node, run)
+    version = run["version"]
+    if not job:
+        return text(f"实测记录 v{version} · " + run["summary"])
+    method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
+    heading = section(f"节点实验 v{version} · {method}", action(
+        "查看溯源", f"cv_trace_{version}", type="link", openPanel="notebook"))
+    test = job.get("test")
+    label = job.get("metric")
+    direction = job.get("direction")
+    if (label and direction in ("minimize", "maximize") and not job.get("testGate")
+            and isinstance(test, (list, tuple)) and len(test) == 2
+            and all(type(x) in (int, float) and math.isfinite(x) for x in test)):
+        if label in ("mae", "rmse", "r2"):
+            label = label.upper()
+        trend = "越低越好" if direction == "minimize" else "越高越好"
+        return column(heading, muted(f"测试分片 · {label} {trend}"),
+                      metrics(("基线", f"{test[0]:.6g}"), ("优选", f"{test[1]:.6g}")), gap="sm")
+    return column(heading, text(run["summary"]), gap="sm")
+
+
+def trace_files(materials):
+    """The exact UTF-8 files exported with this version, never live workspace paths."""
+    from . import evidence
+
+    if not materials:
+        return {}
+    sources, metadata = materials
+    return {**sources, "run.json": evidence.encode(metadata).decode()}
+
+
+TRACE_FILES = {"baseline": "baseline.py", "candidate": "candidate.py",
+               "evaluate": "evaluate.py", "run": "run.json", "replay": "replay.json"}
+
+
+def saved_source(state, ref):
+    from . import evidence
+
+    name = TRACE_FILES.get(ref.get("source"))
+    if not name:
+        return {}
+    v = next((v for v in state.get("versions", []) if v["id"] == ref.get("version")), None)
+    if not v or (v.get("judgment") or {}).get("id") != ref.get("job"):
+        return {}
+    body = trace_files(evidence.reproduction(state, v)).get(name)
+    if body and lab.digest(body) == ref.get("sha"):
+        return dict(name=name, content=body)
+    return {}
+
+
+def source_actions(v, materials):
+    files = trace_files(materials)
+    prefix = f"source_view_{v['id']}_{v['judgment']['id']}_"
+    def view(key, label):
+        return action(label, prefix + key, openPanel="reader", icon="file-text")
+    return card(column(
+        section("实验文件", action("对比基线", prefix + "diff", type="link")),
+        row(view("baseline", "基线"), view("candidate", "优选"), view("evaluate", "评估器"),
+            view("run", "运行记录"),
+            *([view("replay", "复算清单")] if "replay.json" in files else []), wrap=True),
+        gap="sm",
+    ))
+
+
+def judgment_trace(job, expanded, version=None, materials=None):
     method = "OpenEvolve" if job["method"] in ("open", "openevolve") else job["method"].upper()
     kind = "codec" if "holdout" in job else "program" if "test" in job else "text"
     design = dict(kind=kind, status="done", direction=job.get("direction"), metric=job.get("metric"))
@@ -624,10 +746,14 @@ def judgment_trace(job, expanded):
     if kind == "codec" or job.get("testGate") or (design["metric"] and design["direction"]):
         summary = comparison(design, job)
     title = "模型盲评" if kind == "text" else "程序实测"
-    items = [section(title, tag(method, "default"))]
+    goal = lab.experiment_goal(job).strip()
+    headline = goal.partition("\n")[0]
+    short = headline[:148].rstrip() + ("…" if len(headline) > 148 else "")
+    items = [section(title, tag(method, "default")), text(short)]
     if summary:
         items.append(comparison_card(summary, kind, job["winner"]))
-    items.append(text(lab.experiment_goal(job)))
+    if materials:
+        items.append(source_actions(version, materials))
     if job.get("link"):
         origin = job["link"]
         items.append(muted(f"来源节点 {origin['number']} · {origin['hypothesis']}"))
@@ -636,16 +762,23 @@ def judgment_trace(job, expanded):
     if job.get("provider") in ("project", "local"):
         source = "项目候选" if job["provider"] == "project" else "本地参数搜索"
         items.append(muted(source + (f" · 模型调用 {job['calls']} 次" if "calls" in job else "")))
-    items.extend([muted("评分规则"), text(job["rubric"])])
+    if version:
+        design_id = re.fullmatch(r"evolve-([a-f0-9]{32})", version.get("turn", ""))
+        if design_id:
+            items.append(muted("实验编号 " + design_id[1]))
+        if job.get("id"):
+            items.append(muted("作业编号 " + job["id"]))
     if kind == "codec":
         items.append(muted("样本 · " + job.get("sample", "未登记样本")))
     files = job.get("files") or {}
     totals = f"{len(job['nodes'])} 个方案" + (f" · {len(files)} 个输入" if files else "")
-    items.append(section("复核明细", muted(totals)))
-    items.append(action("收起明细" if expanded else "查看原始读数与校验值",
-                        "trace_values", type="link"))
+    items.append(section(totals, action("收起明细" if expanded else "查看设计、读数与校验值",
+                                        "trace_values", type="link")))
     if not expanded:
         return items
+    if goal != short:
+        items.extend([text("完整实验设计", strong=True), text(clip(goal))])
+    items.extend([muted("评分规则"), text(job["rubric"])])
     if "test" in job:
         items.append(text("测试分片 · " + str(job["test"]) if job["test"] else
                           "复评复算（无留出） · " + str(job.get("gateCheck"))))
@@ -666,6 +799,55 @@ def judgment_trace(job, expanded):
             section(label, *([tag("优选","success")] if ix == job.get("winner") else [])),
             *([text(value)] if value else []), text(score), muted(node["sha"]), gap="none"))
     return items
+
+
+def version_changes(state, base, selected):
+    from . import version_diff
+
+    if base is None:
+        return [muted("同一分支还没有更早的版本。")]
+    rows = list(version_diff.changes(base["text"], selected["text"]))
+    added = sum(k == "added" for k, *_ in rows)
+    removed = sum(k == "removed" for k, *_ in rows)
+    origin = "实验基线" if base.get("id") is None else f"v{base['id']}"
+    label = text(f"{origin} → v{selected['id']}", strong=True)
+    if not added and not removed:
+        return [row(label, muted("两个版本内容相同。"))]
+    compact = version_diff.compact(rows)
+    hidden = len(rows) - len(compact)
+    expanded = bool(state.get("diff_expanded"))
+    pages = version_diff.pages(rows if expanded else compact)
+    page = min(max(0, state.get("diff_page", 0)), len(pages) - 1)
+    header = [label, tag(f"+ {added} 行", "success"), tag(f"− {removed} 行", "error")]
+    if hidden:
+        header.append(action("收起未修改行" if expanded else f"展开 {hidden} 行未修改内容",
+                             "diff_context", type="link"))
+    lines = []
+    if max(base["text"].count("\n"), selected["text"].count("\n")) >= 3000:
+        lines.append(muted("超过 3,000 行，按整份删除和新增展示。"))
+    previous = None
+    for kind, old, new, line, continuation in pages[page]:
+        if previous and not continuation and any(
+            a and b and b > a + 1 for a, b in zip(previous, (old, new))
+        ):
+            lines.append(muted("···"))
+        previous = (old, new)
+        caption = ("↳ " if continuation else "") + str(new or old)
+        # Show the old number for removals, new number for additions.
+        if kind == "context":
+            number = muted(caption if old == new else f"{old} / {new}")
+        elif kind == "removed":
+            number = tag("− " + caption, "error")
+        else:
+            number = tag("+ " + caption, "success")
+        value = re.sub(r"^ +| {2,}", lambda m: "\u00a0" * len(m[0]), line.expandtabs(4)) if line else "空行"
+        lines.append(row(number, muted(value) if kind == "context" or not line else text(value, size="small")))
+    result = [row(*header, wrap=True), card(column(*lines, gap="sm"))]
+    if len(pages) > 1:
+        result.append(row(action("上一页", "diff_previous", disabled=not page),
+                          muted(f"{page + 1} / {len(pages)}"),
+                          action("下一页", "diff_next", disabled=page == len(pages) - 1), wrap=True))
+    return result
 
 
 def view(slot, state, image_url=None, files=None, preview=None):
@@ -823,7 +1005,8 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     text(label, strong=True),
                     tag(
                         {
-                            "connected": "已连接",
+                            "connected": ("独立连接" if server == "sdresearch" and "独立连接" in (note or "")
+                                          else "已连接"),
                             "failed": "异常",
                             "disabled": "未启用",
                         }.get(health, "待检查"),
@@ -1077,6 +1260,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
         v = next((x for x in versions if x["id"] == state.get("version")), versions[-1])
         from . import evidence
         project = evidence.project_action(v)
+        materials = None if project else evidence.reproduction(state, v)
         with_suite = project and project.startswith("export_project_suite_")
         with_data = project and project.startswith("export_project_data_")
         if project:
@@ -1085,7 +1269,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 f"附数据复算 v{v['id']}" if with_data else f"附源码复算 v{v['id']}",
                 project, openPanel="reader"
             ), wrap=True)
-        elif evidence.reproduction(state, v):
+        elif materials:
             export = row(export, action(
                 f"复算包 v{v['id']}", "export_reproduction", openPanel="reader"
             ), wrap=True)
@@ -1174,7 +1358,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     if v.get("idea")
                     else []
                 ),
-                *(judgment_trace(v["judgment"], state.get("trace_values") == v["id"])
+                *(judgment_trace(v["judgment"], state.get("trace_values") == v["id"], v, materials)
                   if v.get("judgment") else []),
                 *(
                     [
@@ -1265,25 +1449,28 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     if v.get("reviewers")
                     else []
                 ),
-                muted("来源标识"),
-                text(v["turn"]),
-                muted("SHA-256 · 完整内容"),
-                text(v["sha"]),
-                muted("前一份成果"),
-                text(v["previous"] or "首份成果"),
-                muted("当时额外授权的 MCP 工具"),
-                text(v.get("mcp") or "无"),
-                muted("工具调用记录"),
-                *(
-                    [
-                        text(tool_trace_label(x))
-                        for x in v.get("tools", [])
-                    ]
-                    or [text("未记录工具调用")]
-                ),
-                muted("保存此版本时的分支证据"),
-                *[text(f"{i}　{x}") for i, x in enumerate(v["sources"], 1)],
-                *([] if v["sources"] else [muted("未记录证据")]),
+                *([] if v.get("judgment") and state.get("trace_values") != v["id"]
+                  else [
+                    muted("来源标识"),
+                    text(v["turn"]),
+                    muted("SHA-256 · 完整内容"),
+                    text(v["sha"]),
+                    muted("前一份成果"),
+                    text(v["previous"] or "首份成果"),
+                    muted("当时额外授权的 MCP 工具"),
+                    text(v.get("mcp") or "无"),
+                    muted("工具调用记录"),
+                    *(
+                        [
+                            text(tool_trace_label(x))
+                            for x in v.get("tools", [])
+                        ]
+                        or [text("未记录工具调用")]
+                    ),
+                ]),
+                *([muted("保存此版本时的分支证据"),
+                   *[text(f"{i}　{x}") for i, x in enumerate(v["sources"], 1)]]
+                  if v["sources"] else [] if v.get("judgment") else [muted("保存此版本时的分支证据"), muted("未记录证据")]),
                 *(
                     [muted("主张与依据 · 用户标注")]
                     + [
@@ -1313,6 +1500,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 base = next(
                     (x for x in choices if x["id"] == state.get("against")), None
                 )
+                origin = lab.comparison_base(versions, v, base["id"] if base else None)
+                if materials and (state.get("against") == "baseline" or origin is None):
+                    origin = dict(id=None, text=materials[0]["baseline.py"])
                 if choices:
                     details.append(
                         row(
@@ -1321,29 +1511,16 @@ def view(slot, state, image_url=None, files=None, preview=None):
                                 "against",
                                 "选择比较基准",
                                 [("auto", "同分支上一版")]
+                                + ([("baseline", "实验基线")] if materials else [])
                                 + [(str(x["id"]), title(x)) for x in choices],
-                                text(
-                                    title(base) if base else "同分支上一版", strong=True
-                                ),
+                                text(title(base) if base else "实验基线" if origin and
+                                     origin.get("id") is None else "同分支上一版", strong=True),
                                 "bottomLeft",
                             ),
                             wrap=True,
                         )
                     )
-                content = lab.diff(versions, v, base["id"] if base else None)
-                if content.startswith("--- "):
-                    lines = content.splitlines()[2:]
-                    details.append(
-                        row(
-                            tag(
-                                f"+ {sum(l.startswith('+') for l in lines)} 行",
-                                "success",
-                            ),
-                            tag(
-                                f"− {sum(l.startswith('-') for l in lines)} 行", "error"
-                            ),
-                        )
-                    )
+                details.extend(version_changes(state, origin, v))
             else:
                 content = v["text"]
             if v.get("cut"):
@@ -1365,7 +1542,10 @@ def view(slot, state, image_url=None, files=None, preview=None):
                         wrap=True,
                     )
                 )
-            if mode == "read" and (
+            if mode == "diff":
+                if origin and origin.get("cut") and not v.get("cut"):
+                    details.append(msg("比较基准只保留了前 50,000 字。"))
+            elif mode == "read" and (
                 v.get("reviewers") or not v.get("file") or v["file"].endswith(".md")
             ):
                 if v.get("reviewers"):
@@ -1396,11 +1576,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     card(*display) if display else text("请在阅读器中查看。")
                 )
             else:
-                filename = (
-                    "diff.txt"
-                    if mode == "diff"
-                    else (v.get("file") or "report.md").replace("\\", "/").split("/")[-1]
-                )
+                filename = (v.get("file") or "report.md").replace("\\", "/").split("/")[-1]
                 details.append(
                     Node(
                         "FilePreview",
@@ -1415,7 +1591,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     )
                 )
         return panel(
-            section(f"成果版本　{len(versions)} / {lab.VERSION_LIMIT}", export),
+            section(f"成果版本　已保存 {len(versions)} / {lab.VERSION_LIMIT}", export),
             card(
                 row(icon("file-text"), picker, wrap=True),
                 *([muted("附测试复算会读取并附上冻结的测试源码、基线和优选代码。请先核对分享权限。"
@@ -1576,10 +1752,19 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     extra.append(muted("候选复评值及总体标准差 σ"))
                 if job.get("workers", 1) > 1:
                     extra.append(muted(f"同步并行 · {job['workers']} 个工作器"))
+                if d["kind"] == "program" and status == "done" and (tie := experiment.tie_note(job)):
+                    extra.append(muted(tie))
                 if d["kind"] == "program" and "attempts" in job:
                     attempts = job["attempts"]
                     caption = f"已尝试 {attempts} / {d['rounds']}"
                     extra.append(muted(f"新候选计分 {count} · 未计分 {max(0, attempts - count)}"))
+                    if status == "done" and (reason := experiment.target_note(job)):
+                        extra.append(muted(reason))
+                    notes = list(experiment.import_notes(job))
+                    for note in notes[:4]:
+                        extra.append(muted(note))
+                    if len(notes) > 4:
+                        extra.append(muted(f"另有 {len(notes)-4} 份源码未通过导入检查"))
                     if repeats:
                         extra.append(muted(f"{len(repeats)} 次正文重复，忽略文件开头的说明。评分保留。"))
                 blocks.append(card(column(
@@ -1630,19 +1815,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
         opts = r["settings"]
         focus = branch.get("focus", 0)
         n = r["nodes"][focus]
-        status = {
-            "paused": "已暂停" if r.get("calls") else "等待确认",
-            "ended": "已结束",
-            "completed": "已完成",
-            "interrupted": "已中断",
-            "budget_exhausted": "预算已用完",
-        }.get(r["status"], r["status"])
+        status = tree_status(branch)
         stopped = ideas.early_stop(r)
-        if stopped:
-            status = "提前结束"
         failure = branch.get("study_error")
-        if failure:
-            status = "本轮未完成"
         toggle = action(
             "返回分支笔记" if branch.get("showResearch") else "查看研究结果",
             "showresearch",
@@ -1718,13 +1893,13 @@ def view(slot, state, image_url=None, files=None, preview=None):
             detail = [text(n["hypothesis"], strong=True)]
             detail.extend(
                 [
-                    text("实测 · v" + str(run["version"]) + " · " + run["summary"])
+                    node_measurement(state, r, n, run)
                     for run in n.get("experiments", [])
                 ]
             )
             detail.append(
                 muted(
-                    f"主对话发送「自动验证节点 {focus + 1}」生成可核对的计算实验，或「验证节点 {focus + 1}：experiment.json」使用现有项目。"
+                    f"主对话发送「用 PUCT 验证节点 {focus + 1}」并说明指标，或发送「验证节点 {focus + 1}：experiment.json」使用现有项目。"
                 )
             )
             if n.get("insight"):
@@ -1949,6 +2124,25 @@ def paper_action(state, paper, index):
         type="link",
         disabled=taken or len(branch["notes"]) >= 12,
     )
+
+
+def tree_command_reply(state, kind):
+    """Keep explicit run commands out of the model's create-study tools."""
+    if state.get("mode") != "tree":
+        return None
+    if kind == "stop":
+        return "已请求暂停。请在看板核对进度。" if state.get("idea_live") else "当前没有正在运行的研究。"
+    if kind not in ("once", "all", "lookup"):
+        return None
+    if state.get("idea_live"):
+        return "本轮正在运行，请在看板查看进度。"
+    if kind == "lookup":
+        return "已收到检索并启动请求。请在看板查看检索结果与进度。"
+    if kind == "all":
+        return "已收到连续运行请求。请在看板查看每轮进度。"
+    r = conversation.current(state).get("research") or {}
+    number = r.get("round", 0) + (0 if r.get("batch") else 1)
+    return f"已收到第 {number} 轮研究请求。请在看板查看进度。"
 
 
 def message_anchor(data):
@@ -2203,13 +2397,19 @@ def chat_card(s, *, compact=False):
             if s.get("experiment_help"):
                 cards.append(
                     muted(
-                        f"在主对话发送「自动验证节点 {b.get('focus', 0) + 1}」生成草案。已有清单可发送「验证节点 {b.get('focus', 0) + 1}：work/run.json」。确认预算后才开始搜索。"
+                        f"在输入框选 /evolve-design，写「验证节点 {b.get('focus', 0) + 1}」并说明测量方法。也可以直接发「用 PUCT 验证当前节点」。先审阅草案，再试跑和确认预算。"
                     )
                 )
             if compact and not job and not s.get("chat_target"):
-                if r.get("version") and any(v["id"] == r["version"] for v in s.get("versions", [])):
+                latest = latest_node_version(s, r, b.get("focus", 0))
+                if latest is not None:
                     links.append(action(
-                        f"研究成果 v{r['version']}", "cv_trace_" + str(r["version"]),
+                        f"节点实验 v{latest}", f"cv_trace_{latest}",
+                        type="link", openPanel="notebook",
+                    ))
+                elif r.get("version") and any(v["id"] == r["version"] for v in s.get("versions", [])):
+                    links.append(action(
+                        f"研究树报告 v{r['version']}", "cv_trace_" + str(r["version"]),
                         type="link", openPanel="notebook",
                     ))
                 links.append(action("专家复核", "prepare_review", type="text"))
@@ -2393,7 +2593,7 @@ def programs_measurement(design, node):
 def checkpoint_label(d):
     step = d["step"]
     return (
-        "重新验证" if step == 1 and (d.get("dataset") or d.get("testGate")) and d.get("error")
+        "重新验证" if step == 1 and (d.get("kind") == "program" or d.get("dataset") or d.get("testGate")) and d.get("error")
         else "核对预算" if step == 2
         else "确认并启动" if step == 3 else "确认，继续"
     )
@@ -2422,35 +2622,257 @@ def bare_skill_help(state, name):
     }[mode]
 
 
+def usage_guide(mode):
+    """Help stays outside any pending task, including a pending approval."""
+    return {
+        "tree": (
+            "**研究思路树** 用来把一个问题拆成几条可验证的思路。\n\n"
+            "先发送 `研究树`，再写下想比较的方案。例如，"
+            "`只登记课题。相同采样次数下，梯形法和辛普森法的积分误差有多大？`\n\n"
+            "登记后点「启动研究」才会展开假设，点「看板」查看结果。"
+        ),
+        "evolve": (
+            "**程序演进实验（Evolve）** 用同一套评分方法比较原方案和改进方案。\n\n"
+            "在输入框选 `/evolve-design`，写一句目标，例如「优化浮点数求和，降低大数抵消时的绝对误差」。模型会起草基线和评分程序。"
+            "已有评估程序时，发送 `实验清单：experiment.json`，换成工作区中的实际路径。\n\n"
+            "在对话中检查基线和预算，确认后才启动搜索。点「看板」查看进度。"
+        ),
+        "literature": (
+            "**文献检索** 用于核对题录并保存研究证据。\n\n"
+            "发送 `查文献 doi：10.1038/nature14539`，换成论文的 DOI。"
+            "核对题录后在「科研笔记 → 文献」点「记为证据」。"
+        ),
+    }[mode] + "\n\n本次只显示说明，未改变研究进度。"
+
+
+def control_guide(state, mode):
+    """Explain the current step without reopening a hidden experiment."""
+    if state["mode"] == mode:
+        if state.get("idea_live") or (state.get("design") or {}).get("status") in ("checking", "running"):
+            return "当前任务还在运行。点「看板」查看进度，没有重复启动。"
+        message = pending_reply(state, "继续")
+        if message:
+            return message
+    if mode == "evolve":
+        return (
+            "本次没有创建或启动实验。请单独发送 `程序演进实验`，查看已有设计或填写新目标。"
+            "如果已有待确认的步骤，请核对后点击对应按钮。"
+        )
+    if mode == "tree":
+        return (
+            "本次没有登记课题或启动研究。请单独发送 `研究树`，查看当前课题或登记新问题。"
+            "准备好后点「启动研究」或「继续研究」。"
+        )
+    return usage_guide(mode)
+
+
+def numbered_progress(state, text):
+    """Only an explicit standalone status command may read a stored snapshot."""
+    match = re.fullmatch(
+        r"(?:查看|查询|查)?\s*Evolve\s*(?:实验|搜索)?(?:进度|进展|状态|结果)"
+        r"(?:\s+|\s*[:：#]\s*)(?:(?:runId|jobId|实验编号|作业编号)\s*[:：=]?\s*)?"
+        r"`?([a-f0-9]{32})`?[。？?]?", text.strip(), re.I,
+    )
+    if not match:
+        return None
+    record = experiment.lookup_run(state, match[1].lower(), current_branch=True)
+    status = record["status"]
+    if status == "not_found":
+        return "当前会话的这个分支未找到该编号的实验记录。请核对会话、分支和完整编号。"
+    label = "执行失败" if status == "failed" else experiment.STATUS.get(status, status)
+    version = record.get("version")
+    if status == "done" and version:
+        label += f" · 成果 v{version}"
+    lines = [
+        f"**{experiment.algorithm(record)} · {label}**　保存的记录",
+        f"实验编号 `{record['runId']}`",
+    ]
+    if record.get("jobId"):
+        lines.append(f"作业编号 `{record['jobId']}`")
+    lines.append(f"已评测 {record['evaluated']} 个新候选 · 预算 {record['expansions']} 次扩展")
+    if status == "done" and record.get("result"):
+        lines.append(record["result"])
+    elif status == "design":
+        lines.append("等待确认，本次查询不会启动实验。")
+    elif status == "running":
+        lines.append("记录可能滞后，请在看板核对实时进度。")
+    elif record.get("error"):
+        lines.append(record["error"])
+    return "\n\n".join(lines)
+
+
+def experiment_progress(state, query):
+    """Read a single branch snapshot. Never navigate, launch, or grant approval."""
+    numbered = numbered_progress(state, query)
+    if numbered:
+        return numbered
+    explicit = re.fullmatch(
+        r"(?:查看|查询|查)?\s*Evolve\s*(?:实验|搜索)?(?:进度|进展|状态|结果)(?:如何|怎么样|了吗)?[？?。]?",
+        query.strip(), re.I,
+    )
+    if not explicit and not (state["mode"] == "evolve" and re.fullmatch(
+        r"(?:查看|查询|查|刚才的?)?(?:实验|搜索)(?:的)?(?:进度|进展|状态|结果)(?:如何|怎么样|了吗)?[？?。]?",
+        query.strip(),
+    )):
+        return None
+    d = state.get("design") or {}
+    if not d.get("step") or d.get("ix") != state["active"]:
+        return "当前分支没有可查询的实验。发送 `程序演进实验` 查看设计入口。"
+    status = d["status"]
+    labels = {"checking": "正在验证", "running": "运行中", "failed": "执行失败",
+              "cancelled": "已取消", "done": "已完成", "unsupported": "需要补充信息"}
+    label = labels.get(status, "等待核对")
+    if status == "design":
+        label = f"第 {d['step']}/4 步 · {experiment.TITLES[d['step']]}"
+    if status == "done" and d.get("version"):
+        label += f" · 成果 v{d['version']}"
+    if status == "design" and d.get("error"):
+        detail = d["error"]
+    else:
+        detail = experiment.describe(d)
+        if status == "design" and state["mode"] == "evolve":
+            detail += f" 核对后点「{checkpoint_label(d)}」。"
+    stamp = time.strftime("%H:%M:%S")
+    return f"**{experiment.algorithm(d)} · {label}**　{stamp} 查询记录\n\n{detail}"
+
+
+def tree_status(branch):
+    r = branch.get("research")
+    if branch.get("study_error"):
+        return "本轮未完成"
+    if not r:
+        return "待启动"
+    if ideas.early_stop(r):
+        return "提前结束"
+    return {
+        "paused": "已暂停" if r.get("calls") or r.get("batch") else "等待确认",
+        "ended": "已结束",
+        "completed": "已完成",
+        "interrupted": "已中断",
+        "budget_exhausted": "预算已用完",
+    }.get(r["status"], r["status"])
+
+
+def tree_progress(state, query):
+    """Only inspect the current branch. Saved studies use 查看研究进度."""
+    if not re.fullmatch(
+        r"(?:查看|查询|查)?\s*(?:研究(?:思路)?树|Idea\s*Tree)\s*的?(?:进度|进展|状态)(?:如何|怎么样|了吗)?[？?。]?",
+        query.strip(), re.I,
+    ) and not (state["mode"] == "tree" and re.fullmatch(
+        r"刚才的?研究(?:进度|进展)(?:如何|怎么样)[？?。]?", query.strip(),
+    )):
+        return None
+    branch = conversation.current(state)
+    live = state.get("idea_live")
+    r = branch.get("research")
+    error = branch.get("study_error")
+    stamp = time.strftime("%H:%M:%S")
+    if live:
+        detail = live["message"]
+        if r and r.get("version"):
+            detail += f"。上次保存的成果为 v{r['version']}。"
+        return f"**研究树 · 运行中**　{stamp} 查询记录\n\n{detail}"
+    if not (r or error or branch.get("objective") or (
+        state["mode"] == "tree" and branch["name"] != "主问题"
+    )):
+        return "当前分支没有可查询的研究树。发送 `研究树` 查看入口。"
+    lines = [f"**研究树 · {tree_status(branch)}**　{stamp} 查询记录"]
+    if r:
+        nodes = r["nodes"]
+        assessed = sum(n.get("kind") == "candidate" and n.get("status") == "done"
+                       and n.get("score") is not None for n in nodes)
+        calls = (f"累计模型请求 {r.get('calls', 0)} 次" if r.get("usageKnown", True)
+                 else "累计请求数不完整")
+        lines.append(f"第 {r['round']} / {r['settings']['maxRounds']} 轮 · {len(nodes)} 个节点"
+                     f" · 已评分 {assessed} 个候选 · {calls}")
+        if r.get("version"):
+            lines.append(f"最近保存的成果为 v{r['version']}。")
+    if error:
+        lines.append(error)
+    elif not r:
+        lines.append("已登记课题，尚未启动。")
+    elif ideas.early_stop(r):
+        lines.append(ideas.early_stop(r))
+    elif r["status"] in ("paused", "interrupted"):
+        if r["status"] == "interrupted":
+            # Derive the hint locally. Imported snapshots can contain arbitrary reasons.
+            lines.append("请在看板核对已保存的节点，并检查模型连接和输出校验。")
+        elif r.get("batch"):
+            lines.append("本轮尚未结束，已保留中间进度。")
+        if state["mode"] == "tree" and ideas.plan(state):
+            lines.append("需要继续时，点「继续研究」。" if r.get("calls") or r.get("batch")
+                         else "请在研究树中核对参数后启动。")
+    return "\n\n".join(lines)
+
+
 def entry_guide(state, query, skills):
     """An empty, owned skill opens its mode. Never create a run or approve a step."""
+    experiment_command = experiment.command(query, skills)
+    request = experiment_command[0] if experiment_command else query
+    if ((experiment_command or state.get("mode") == "evolve")
+            and re.match(r"补充条件[：:]", request)):
+        pending = state.get("design")
+        if (not experiment.waiting_for_conditions(pending) or pending.get("new")
+                or state.get("mode") != "evolve" or pending.get("ix") != state["active"]):
+            return "当前分支没有等待补充条件的实验，未提交。请切回原实验所在的会话和分支。"
+        if not request[5:].strip() or composer.evolve_usage(request):
+            return "原实验仍在等待补充条件。请说明已具备的输入或修订后的测量要求。本条未调用模型。"
+    target = experiment.node_target(state, query, skills)
+    if target:
+        branches = state["branches"]
+        nodes = (branches[state["active"]].get("research") or {}).get("nodes", [])
+        if not 1 <= target[0] <= len(nodes):
+            return ("当前分支还没有可验证的研究节点，请先展开研究树。" if not nodes else
+                    f"这个分支的节点编号为 1 到 {len(nodes)}。请重新选择，本次没有提交实验。")
+    if ((experiment_command and not composer.usage_question(experiment_command[0])
+            and composer.evolve_usage(experiment_command[0]))
+            or (not skills and re.match(r"^(?:请)?(?:帮我)?(?:用|使用|通过|调用)\s*(?:PUCT|OpenEvolve|Evolve|程序演进实验)", query, re.I)
+                and composer.evolve_usage(query))):
+        return (
+            "**没有创建或启动实验。**\n\n"
+            "用 `/evolve-design` 加一句可计算的优化目标，会先调用会话模型起草基线和评估器，无需实验清单。"
+            "在主对话确认代码后才会隔离试跑，再核对预算并点「确认并启动」才会搜索。"
+            "生成草案和候选可能按模型费率计费。本条说明没有调用模型。"
+        )
     if not skills:
+        progress = experiment_progress(state, query) or tree_progress(state, query)
+        if progress:
+            return progress
         if query in ("科研帮助", "科研功能怎么用", "科研功能怎么用？"):
             return (
                 "**想先做什么？** 在输入框直接发送下面任意一条。\n\n"
-                "- **拆解问题**　发送 `研究树`，写下课题，再点「启动研究」。也可选 `/idea-tree-team`。\n"
-                "- **优化方案**　发送 `程序演进实验`，说明目标、基线和评分方法，核对预算后再启动。也可选 `/evolve-design`。\n"
+                "- **拆解问题**　发送 `研究树`，写下课题，再点「启动研究」。发送 `查看研究树进度` 可查轮次和节点。也可选 `/idea-tree-team`。\n"
+                "- **优化方案**　发送 `程序演进实验`，说明目标、基线和评分方法，核对预算后再启动。发送 `查看 Evolve 进度` 可查状态和结果。也可选 `/evolve-design`。\n"
                 "- **查论文**　发送 `查文献 doi：10.1038/nature14539`，换成你的 DOI。点「文献 → 记为证据」后可写报告。\n"
                 "- **引用附件**　发出文件后，单独发送 `引用上传文件：文件名.txt`。支持当前会话的短文本。\n"
                 "- **写报告**　发送 `研究报告：按已保存的证据写摘要，标明引用`。在报告中点引用核对来源。\n"
                 "- **换会话继续**　开启宿主记忆后，发送 `保存研究进度`。在同一工作区新建任务，发送 `查看研究进度` 再按编号恢复。\n\n"
                 "想回到普通聊天，点输入框下方当前任务旁的 ×。"
             )
-        if query.rstrip("？?。") in (
-            "阶段和接续是什么", "阶段和接续是什么意思", "阶段和接续怎么用",
-            "科研阶段怎么用", "科研接续怎么用", "接续研究怎么用",
-        ):
+        if composer.old_controls_question(query):
             return (
-                "「阶段」和「接续」是旧插件的按钮名。原版 SD 的会话设置里没有这两个按钮。\n\n"
+                "「阶段」和「接续」是旧插件的按钮名。原版 SD 的会话设置里没有这两个按钮。普通聊天可以直接提问。拆解课题时在输入框输入 `/idea` 选研究树，比较程序效果时输入 `/evolve-design` 选实验设计。\n\n"
                 "- **选择任务**　原来的「阶段」用来切换任务。可以直接发送 `数据分析：` 或 `研究报告：` 加上要求，"
                 "也可以在普通会话的「科研笔记 → 研究树 → 更多任务」里选。不用按顺序做。\n"
                 "- **恢复进度**　原来的「接续」用于换会话继续。开启宿主记忆后，在原会话发送 `保存研究进度`，"
                 "在同一工作区新建任务，发送 `查看研究进度`。核对编号后发送 `恢复研究 1`，把 1 换成对应编号。"
                 "恢复不会启动实验。"
             )
+        requested, body = composer.command(query, [])
+        if requested in ("tree", "evolve", "literature"):
+            if composer.usage_question(body):
+                return usage_guide(requested)
+            if composer.skill_control(requested, body):
+                return control_guide(state, requested)
         mode = {"研究树": "tree", "研究思路树": "tree", "程序演进实验": "evolve"}.get(query)
     elif len(skills) == 1:
         skill = skills[0]
+        if composer.SKILLS.get(skill) in ("tree", "evolve", "literature"):
+            body = query.lstrip("/\u200b\ufeff").removeprefix(skill)
+            if composer.usage_question(body):
+                return usage_guide(composer.SKILLS[skill])
+            if composer.skill_control(composer.SKILLS[skill], body):
+                return control_guide(state, composer.SKILLS[skill])
         if query.strip(" \t\r\n：:\u200b\ufeff") not in ("", skill, "/" + skill):
             return None
         mode = composer.SKILLS.get(skill)
@@ -2487,7 +2909,7 @@ def entry_guide(state, query, skills):
         "**想优化什么，怎样判断有改进？**\n\n"
         "先给出目标和现有方案。例如，发送下面这句话。\n\n"
         "`改写摘要，保留数值并缩短到 20 字以内｜本次测试使用了 12 个样本，平均误差为 0.04。`\n\n"
-        "做程序实验时，可以发送 `自动设计实验：` 加上目标、约束和评分方法。"
+        "也可以直接说「优化浮点数求和，降低大数抵消时的绝对误差」。我会先起草实验，等你确认后再试跑。"
         "目前尚未创建实验。"
     )
 
@@ -2543,6 +2965,8 @@ def checkpoint(d):
         ),
         text(experiment.describe(d)),
     ]
+    if step == 1 and d["status"] == "design" and d.get("restoredDesign"):
+        blocks.insert(1, muted("已恢复原实验。之前的确认和试跑结果未沿用，请从第 1 步重新核对。"))
     if d.get("draft") or (d.get("datasetSeed") or d.get("gateSeed")):
         blocks.append(action("核对基线代码" if (d.get("datasetSeed") or d.get("gateSeed")) else "核对基线和评估器", "draft_" + d["id"], openPanel="reader", icon="file-text"))
     if d.get("auto") and d["history"]:
@@ -2754,6 +3178,41 @@ def update(state, key, value):
     branches = state["branches"]
     current = branches[state["active"]]
     state.pop("editing", None)
+    if key.startswith("source_view_"):
+        from . import evidence
+
+        if state.get("page") != "versions" or state.get("detail") != "trace" or not state.get("versions"):
+            return False
+        selected = state.get("version") or state["versions"][-1]["id"]
+        v = next((x for x in state["versions"] if x["id"] == selected), None)
+        job = (v.get("judgment") or {}).get("id") if v else None
+        prefix = f"source_view_{selected}_{job}_"
+        if not job or not key.startswith(prefix):
+            return False
+        source = key[len(prefix):]
+        files = trace_files(evidence.reproduction(state, v))
+        if source == "diff" and files:
+            update(state, "detail_diff", None)
+            state["against"] = "baseline"
+        elif TRACE_FILES.get(source) in files:
+            state["reader"] = dict(source=source, version=selected, job=job,
+                                   sha=lab.digest(files[TRACE_FILES[source]]))
+        else:
+            return False
+        return True
+    if key in ("diff_context", "diff_previous", "diff_next"):
+        if state.get("page") != "versions" or state.get("detail") != "diff":
+            return False
+        if key == "diff_context":
+            state["diff_expanded"] = not state.get("diff_expanded")
+            state.pop("diff_page", None)
+        else:
+            step = 1 if key == "diff_next" else -1
+            state["diff_page"] = max(0, state.get("diff_page", 0) + step)
+        return True
+    if key in ("version", "against") or key.startswith(("detail_", "cv_", "page_")):
+        state.pop("diff_expanded", None)
+        state.pop("diff_page", None)
     if key.startswith("page_") or key in ("tools", "it_board", "ed_board"):
         state.pop("picker", None)
     if key.startswith("source_"):
@@ -2943,6 +3402,8 @@ def update(state, key, value):
         *[str(v["id"]) for v in state.get("versions", [])],
     ]:
         state["against"] = None if value == "auto" else int(value)
+    elif key == "against" and value == "baseline":
+        state["against"] = "baseline"
     elif key == "candidate" and value in [
         str(i) for i in range(len(current["run"]["items"]))
     ]:
@@ -2991,7 +3452,7 @@ def update(state, key, value):
         elif key == "research_node" and value in [
             str(i) for i in range(len(r["nodes"]))
         ]:
-            current["focus"] = int(value)
+            select_research_node(state, current, int(value))
         elif key == "ideatrace" and any(
             v["id"] == r.get("version") for v in state["versions"]
         ):
@@ -3182,10 +3643,10 @@ def unpack(snapshot):
         # Before 163 local evidence edits recorded an assistant message ID
         # even though beta1 emits no extension slot for this kind of reply.
         if (state.get("chat_mode") == "tree" and state.get("chat_request")
-                and re.fullmatch(r"已添加为当前分支的证据 [0-9]+，内容待核实。|该记录已在当前分支中，未重复添加。",
-                                 state.get("chat_note") or "")):
+                and (state.get("chat_label") == "已恢复研究" or re.fullmatch(r"已添加为当前分支的证据 [0-9]+，内容待核实。|该记录已在当前分支中，未重复添加。",
+                                 state.get("chat_note") or ""))):
             state["chat_request"] = None
-            state.pop("chat_note")
+            state.pop("chat_note", None)
         paths = state.pop("preview_paths", {})
         if isinstance(paths, dict) and paths and not state.get("outputs"):
             state["outputs"] = {
@@ -3240,6 +3701,7 @@ class Research:
     def __init__(self):
         self.drawings = {}
         self.graph_checks = {}
+        self.graph_requests = ContextVar("sd_graph_requests", default=None)
         self.inflight = {}
         self.jobs = set()
         self.calculations = set()
@@ -3300,9 +3762,7 @@ class Research:
             and req.instance_key in ("", "reader")
             and req.session_id
         ):
-            await ops.ui.render(
-                UiRenderInput(RenderTarget(req.session_id, PANEL, PKG, "reader"))
-            )
+            await self.open_reader(ops, RenderTarget(req.session_id, PANEL, PKG, "reader"))
         if (
             req.package_id in ("", PKG)
             and req.instance_key in ("", SLOTS[req.slot_id])
@@ -3311,6 +3771,45 @@ class Research:
             target = RenderTarget(req.session_id, req.slot_id, PKG, SLOTS[req.slot_id])
             await ops.ui.render(UiRenderInput(target))
         return await next_handler(event)
+
+    GRAPH_DELAYS = (1, 2, 4, 8)
+
+    async def open_reader(self, ops, target):
+        # Only the opening action owns this session's state and render
+        # capabilities. Do not retain ops in a timer after the action exits.
+        for attempt in range(len(self.GRAPH_DELAYS) + 1):
+            request = {"attempt": attempt}
+            token = self.graph_requests.set(request)
+            try:
+                await ops.ui.render(UiRenderInput(target))
+            finally:
+                self.graph_requests.reset(token)
+            if "retry" not in request:
+                return
+            await asyncio.sleep(self.GRAPH_DELAYS[attempt])
+            state = unpack(await recovery.get(ops, STATE))
+            if (state.get("reader"), state.get("active")) != request["retry"]:
+                return
+            logging.getLogger(__name__).info("Retrying graph read, attempt %d", attempt + 1)
+
+    def graph_unavailable(self, state, exc):
+        status = setup_sd.report()
+        if type(exc) is LookupError:
+            message = str(exc)
+        elif status.get("sdresearch") == "disabled":
+            message = "科研服务未启用。请在 WorkSwarm 的 MCP 管理中检查 sdresearch。"
+        elif "runtime" in status.get("failed", []):
+            message = "运行环境准备失败。请查看「科研笔记 → 工具与资源」中的自检结果。"
+        else:
+            logging.getLogger(__name__).info("Graph read pending (%s)", type(exc).__name__)
+            request = self.graph_requests.get()
+            if request is not None and request["attempt"] < len(self.GRAPH_DELAYS):
+                request["retry"] = (state.get("reader"), state.get("active"))
+                delay = self.GRAPH_DELAYS[request["attempt"]]
+                message = f"正在等待科研服务，{delay} 秒后自动重试。"
+            else:
+                message = "暂时无法读取图谱。请检查 sdresearch 连接，恢复后点击刷新。"
+        return graph_notice(message)
 
     async def graph_control(self, ops, key):
         from . import memory
@@ -3443,6 +3942,10 @@ class Research:
                             ),
                         )
                     )
+            elif isinstance(ref, dict) and ref.get("source"):
+                file = saved_source(state, ref)
+                if file and file["name"].endswith(".py"):
+                    file["experimentSource"] = True
             elif ref == "@draft" and (state.get("design", {}).get("draft") or state.get("design", {}).get("datasetSeed") or state.get("design", {}).get("gateSeed")):
                 file = dict(name="experiment-source.py", content=design.source(state["design"]))
             elif ref == "@tree" and state["branches"][state["active"]].get("research"):
@@ -3476,16 +3979,9 @@ class Research:
                                 continue
                             others.append((token, label, other))
                         graph = memory.merge(graph, others) if others else graph
-                    file = dict(name="memory", content=memory.html(state, graph))
+                    file = dict(name="memory", content=memory.presentation(state, graph))
                 except Exception as exc:
-                    body = Node(
-                        "Panel",
-                        {"title": "研究记忆图谱", "icon": "file-text"},
-                        (
-                            muted(str(exc) if type(exc) is LookupError else
-                                  "无法获取图谱。请检查 WorkSwarm 的 sdresearch MCP 连接。"),
-                        ),
-                    )
+                    body = self.graph_unavailable(state, exc)
                     return await next_handler(
                         Event(event.event_type, replace(req, root=body))
                     )
@@ -3564,6 +4060,8 @@ class Research:
                     Event(event.event_type, replace(req, root=body))
                 )
             fingerprint = lab.digest(file["name"] + "\n" + file["content"])
+            if file.get("experimentSource"):
+                fingerprint = lab.digest("experiment:" + fingerprint)
             if file.get("report"):
                 fingerprint = lab.digest(fingerprint + json.dumps(file["report"], sort_keys=True))
             export = ref == "@export" and state.get("export_token")
@@ -3571,7 +4069,9 @@ class Research:
                 fingerprint = "export-" + export
             if old and old[0] == fingerprint:
                 url = old[1]
-            elif ref in ("@tree", "@memory", "@project"):
+            elif ref in ("@memory", "@project"):
+                url, fresh = await memory.publish(ops, file["content"])
+            elif ref == "@tree":
                 url, fresh = await diagram.publish_html(ops, file["content"])
             elif export:
                 url, fresh = await diagram.export_page(ops, state, export)
@@ -3714,7 +4214,7 @@ class Research:
                 "基线验证失败。请检查隔离权限、计算依赖和科研服务。")
             return message if await change(status="design", error=message) else stopped
         history = [*d["history"], experiment.describe(plan)]
-        saved = await change(status="design", step=2, history=history, probe=probe)
+        saved = await change(status="design", step=2, history=history, probe=probe, restoredDesign=False)
         return experiment.describe(saved) if saved else stopped
 
     async def launch(self, ops, d):
@@ -4061,6 +4561,14 @@ class Research:
             running or sid in self.jobs or event.event_input.target.slot_id != PANEL
             or event.event_input.target.instance_key not in ("", "notebook")
         ):
+            return receipt
+        if key == "graph_retry":
+            target = event.event_input.target
+            if (target.slot_id == PANEL and target.instance_key == "reader"
+                    and target.package_id == PKG and sid and target.session_id == sid[1]):
+                state = unpack(await recovery.get(ops, STATE))
+                if state.get("reader") in ("@memory", "@project"):
+                    await self.open_reader(ops, target)
             return receipt
         if key in ("graph_probe", "graph_enable", "graph_disable"):
             target = event.event_input.target
@@ -4632,7 +5140,19 @@ class Research:
             snap = await recovery.get(ops, STATE)
             st = unpack(snap)
             q, skills = composer.message(event.event_input.text)
-            inferred = composer.flattened_entry(q, st) if not skills else None
+            brief = composer.brief_turn(q, skills, st)
+            if brief:
+                # Decide before inference and registration. An explicit opt-out
+                # also overrides natural-language requests to launch a workflow.
+                self.inflight[sid] = dict(
+                    brief=brief, state=st, mode=st["mode"], passive=True, attached=True,
+                    lookup_only=bool(st.get("plain_chat")), user_query=q,
+                    turn=event.event_input.turn_id, since=time.monotonic(), trace=[],
+                )
+                return output
+            inferred = (composer.usage_chip(q) or composer.flattened_entry(q, st)) if not skills else None
+            if not skills and not inferred and not st.get("plain_chat") and composer.evolve_request(q):
+                inferred = "evolve-design"
             if inferred:
                 skills = [inferred]
             selected = [name for name in skills if name in composer.SKILLS]
@@ -4662,6 +5182,18 @@ class Research:
                 if st != unpack(snap):
                     await recovery.put(ops, STATE, st, expected_version=snap.version)
                     await self.chat_refresh(ops, st)
+                return output
+            current = st.get("design") or {}
+            if ((experiment.command(q, skills) or experiment.node_target(st, q, skills))
+                    and current.get("step") and not current.get("new")
+                    and current["status"] in ("design", "running", "checking")
+                    and current.get("kind") == "program"):
+                self.inflight[sid] = dict(
+                    passive=True, mode=st["mode"], state=st, attached=True,
+                    local_reply="已保留当前程序实验，没有重复提交。查看 Evolve 进度，或结束当前实验后再创建。",
+                    turn=event.event_input.turn_id, since=time.monotonic(), trace=[],
+                    facts="{}", control=composer.Notice("保留当前实验。"),
+                )
                 return output
             if q or skills:
                 await agent_tools.register(ops)
@@ -4772,7 +5304,7 @@ class Research:
                         st["design"]["request"] = req
                     else:
                         st.update(
-                            chat_request=req,
+                            chat_request=None if st["mode"] == "tree" else req,
                             chat_mode=st["mode"],
                             chat_ix=st["active"],
                             chat_label="已恢复研究",
@@ -4846,6 +5378,8 @@ class Research:
                     if native_search
                     else "宿主记忆已关闭或无法读取状态，本次未检索。"
                 )
+            pending_conditions = experiment.waiting_for_conditions(st.get("design"))
+            prior_design_id = (st.get("design") or {}).get("id")
             ed = (
                 False
                 if special or stage in conversation.PHASE
@@ -4958,12 +5492,13 @@ class Research:
             if st["mode"] != "off":
                 # A reviewed design has a single source of truth. Do not have a
                 # second chat completion invent different files or test cases.
-                reply = str(control) if job_kind == "local" and not special else None
+                reply = (str(control) if job_kind == "local" and not special
+                         else tree_command_reply(st, job_kind))
                 if ed and d["kind"] == "program" and d.get("input") and not d.get("draft"):
                     # The manifest and the host-approved evaluator own the design.
                     # Never ask an agent to inspect or execute it before approval.
                     reply = d.get("error") or (
-                        f"已读取 {experiment.algorithm(d)} 实验清单，尚未运行。\n\n"
+                        f"已读取 {experiment.algorithm(d)} 实验清单。请核对目标和代码，确认后试跑基线。\n\n"
                         + d["objective"]
                         if d.get("step") == 1 and d["status"] == "design"
                         else experiment.describe(d)
@@ -4995,12 +5530,15 @@ class Research:
                         reply = experiment.describe(d)
                 elif ed and d.get("status") == "unsupported" and d.get("error"):
                     reply = d["error"]
-                elif ed and q.startswith(("自动设计实验", "自动验证节点")):
+                elif ed and (q.startswith(("自动设计实验", "自动验证节点"))
+                             or (d.get("draft") and d.get("skill") and d.get("step") == 1
+                                 and (d["id"] != prior_design_id or pending_conditions))):
                     draft = d.get("draft")
                     if d.get("error"):
                         reply = d["error"]
                     elif draft and d["status"] == "design":
-                        reply = ("已生成实验草案，尚未运行。\n\n" + draft["contract"]
+                        origin = (f"研究树 · 节点 {d['link']['number']}\n\n" if d.get("link") else "")
+                        reply = (origin + f"已生成 {experiment.algorithm(d)} 实验草案，计划最多扩展 {d['rounds']} 次。\n\n" + draft["contract"]
                                  + "\n\n请核对基线和评估器。确认后才会隔离试跑。")
                 elif ed and d.get("draft") and d["kind"] == "program":
                     # Settings and checkpoint confirmations are deterministic.
@@ -5015,6 +5553,7 @@ class Research:
                     if stage == "tree" and body and not (ed or special)
                     else None,
                     job_kind=job_kind,
+                    tree_token=study_token(st) if job_kind in ("once","all","lookup") else None,
                     native_search=native_search,
                     recall_request=recall_request,
                     chat_input=bool(q or skills),
@@ -5094,6 +5633,7 @@ class Research:
             self.inflight.pop(sid, None)
             if (
                 data.get("exited")
+                or data.get("brief")
                 or data.get("manual_study")
                 or data.get("lookup_only")
             ):
@@ -5140,6 +5680,17 @@ class Research:
                 )
                 if items:
                     data["artifacts"] = items
+            # A read-only response must not re-anchor the current tree to a
+            # question about a different run. Explicit node changes, artifacts
+            # and actions requested through tools keep their normal UI.
+            if (data.get("mode") == "tree"
+                    and not any(data.get(key) for key in (
+                        "job_kind", "design", "prepared_tree", "artifacts", "local_reply"
+                    ))
+                    and (not data.get("control") or isinstance(data["control"], conversation.SnapshotAnswer))
+                    and (data.get("trace") or isinstance(data.get("control"), conversation.SnapshotAnswer))
+                    and all(row.get("name") in agent_tools.LOOKUPS for row in data.get("trace", ()))):
+                return result
             if data.get("passive") and not data.get("artifacts"):
                 if data.get("resume_request"):
                     await self.repaint(ops, dict(request=data["resume_request"]))
@@ -5277,9 +5828,11 @@ class Research:
                     await recovery.put(ops, STATE, state, expected_version=snap.version)
                     await self.chat_refresh(ops, state)
                     if data.get("job_kind") in ("once", "all", "lookup"):
-                        await self.run_study(
-                            ops, unpack(await recovery.get(ops, STATE)), data["job_kind"]
-                        )
+                        latest = unpack(await recovery.get(ops, STATE))
+                        # Never apply a delayed confirmation to a different branch.
+                        if (latest.get("mode") == "tree" and latest["active"] == data["ix"]
+                                and data.get("tree_token") == study_token(latest)):
+                            await self.run_study(ops, latest, data["job_kind"])
                     return result
             # A local edit has already been persisted in start(). Evolve is
             # outside PHASE, so its confirmation used to fall through to
@@ -5371,6 +5924,8 @@ class Research:
         state = turn["state"]
         mode = state["mode"]
         tools = getattr(event.event_input, "tools", ())
+        if turn.get("brief"):
+            return prompt_sd.compose(result, tools, "off", "", brief=True)
         if turn.get("base_only"):
             if mode == "evolve":
                 return prompt_sd.compose(
@@ -5426,7 +5981,10 @@ class Research:
 
     async def check(self, event, ops, next_handler):
         item = event.event_input
-        if (self.inflight.get(self.sid(ops)) or {}).get("local_reply"):
+        current = self.inflight.get(self.sid(ops)) or {}
+        if current.get("brief") == "no_tools":
+            return ToolCheckOutput("deny", "用户要求本轮不调用工具。")
+        if current.get("local_reply"):
             return ToolCheckOutput("deny", "本轮仅处理本地操作，不执行工具。")
         if item.tool_name not in ALLOWED and item.tool_name not in self.recall_tools(
             ops
@@ -5439,7 +5997,9 @@ class Research:
         return await next_handler(event)
 
     async def call(self, event, ops, next_handler):
-        local = (self.inflight.get(self.sid(ops)) or {}).get("local_reply")
+        current = self.inflight.get(self.sid(ops)) or {}
+        local = ("用户要求本轮不调用工具。" if current.get("brief") == "no_tools"
+                 else current.get("local_reply"))
         if local:
             return tuple(
                 ToolCallEventOutput(c.tool_call_id, text="本轮不执行工具。" + local)

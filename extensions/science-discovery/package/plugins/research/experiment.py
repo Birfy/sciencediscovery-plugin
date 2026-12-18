@@ -58,6 +58,129 @@ def kind(q):
     return "unknown"
 
 
+def tied_leaders(job):
+    """Only report exact ties for first place, never rounded or provisional ones."""
+    nodes = job.get("nodes") or []
+    if (not job.get("metric") or not job.get("direction") or "holdout" in job
+            or job.get("winner") is None or len(nodes) < 2):
+        return []
+    if any(type(n.get("score")) not in (float, int) or type(n.get("index")) is not int
+           for n in nodes):
+        return []
+    best = max(n["score"] for n in nodes)
+    top = [n["index"] for n in nodes if n["score"] == best]
+    return top if len(top) > 1 and job["winner"] in top else []
+
+
+def tie_note(job):
+    leaders = tied_leaders(job)
+    if not leaders:
+        return ""
+    names = "、".join("基线" if i == 0 else f"#{i}" for i in leaders[:4])
+    if len(leaders) > 4:
+        names += f" 等 {len(leaders)} 项"
+    selected = f"#{job['winner']}" if job["winner"] else "基线"
+    note = f"{names} 归一化复评分并列第一，选用{selected}。"
+    raw = set()
+    for node in job["nodes"]:
+        value = node.get("gateValue" if node["index"] else "probeValue")
+        if node["index"] in leaders and type(value) in (int, float):
+            raw.add(value)
+    if len(raw) > 1:
+        note += "原始指标有差异，归一化后同分。"
+    return note
+
+
+def target_note(job):
+    """Explain a reported stop, never infer it from a displayed score of 1."""
+    if job.get("stop") != "target_reward":
+        return ""
+    note = "归一化得分达到目标，搜索结束。"
+    winner = next((n for n in job.get("nodes", ()) if n.get("index") == job.get("winner")), {})
+    value = winner.get("gateValue")
+    if (job.get("direction") == "minimize" and winner.get("score") == 1
+            and type(value) in (int, float) and 0 < value < float("inf") and job.get("metric")):
+        note += f"复评 {job['metric']} 原值为 {value:.8g}。"
+    if (job.get("direction") == "minimize" and type(value) in (int, float) and value == 0
+            and winner.get("score") == 1 and job.get("metric")):
+        note += "复评指标为 0，仅代表本组样本与评分规则下的结果。建议用独立参照和新样本复核。"
+    return note
+
+
+def search_summary(job):
+    result = {}
+    if job.get("stop"):
+        result["stopReason"] = job["stop"]
+    if "attempts" in job:
+        result["attempts"] = job["attempts"]
+    return result
+
+
+def import_notes(job):
+    """Use source hashes, never backend numbering, to identify skipped files."""
+    files = job.get("files", {})
+    for record in job.get("importRejections", ()):
+        digest = record["sha"]
+        name = next((name for name, sha in files.items() if sha == digest), None)
+        label = name if name and len(name) <= 60 else "源码 " + digest[:8]
+        yield f"{label} · {record['reason']}"
+
+
+def import_summary(job):
+    result = {}
+    if "allowedImports" in job:
+        result["allowedImports"] = job["allowedImports"]
+        if job.get("importRejections"):
+            result["importRejections"] = job["importRejections"]
+    return result
+
+
+def program_result(text, job):
+    """Clarify saved summaries on read without rewriting experiment evidence."""
+    note = tie_note(job)
+    if note:
+        legacy = f"复评分最高为 #{job['winner']}。"
+        if legacy in text:
+            text = text.replace(legacy, note, 1)
+        elif note not in text:
+            text += " " + note
+    reason = target_note(job)
+    if reason and reason not in text:
+        text += " " + reason
+    repeats = lab.repeated_programs(job) if "个新候选" in text else {}
+    if repeats:
+        count = len(job["nodes"]) - 1
+        text = text.replace(f"已评测 {count} 个新候选",
+                            f"已评测 {count} 份候选，其中 {len(repeats)} 份正文重复", 1)
+    return text
+
+
+def result_text(d):
+    value = d.get("result")
+    if value and d.get("kind") == "program" and d.get("status") == "done":
+        return program_result(value, d.get("job") or {})
+    return value
+
+
+def historical_summary(state, record):
+    """Use retained evidence for older summaries, without changing their snapshots."""
+    if (record.get("kind") != "program" or record.get("status") != "done"
+            or not record.get("jobId") or not record.get("scorecard")
+            or not record.get("version")):
+        return record
+    job = next((j for j in state.get("experiments", ())
+                if j.get("id") == record["jobId"] and j.get("version") == record["version"]
+                and j.get("scorecard") == record["scorecard"]), None)
+    if not job:
+        return record
+    result = dict(record, **import_summary(job), **search_summary(job))
+    if result.get("result"):
+        result["result"] = program_result(result["result"], job)
+    if leaders := tied_leaders(job):
+        result.update(tiedTopIndices=leaders, selectedIndex=job["winner"])
+    return result
+
+
 def summary(d):
     if not d:
         return {"status": "not_found"}
@@ -67,9 +190,9 @@ def summary(d):
         kind=d.get("kind"),
         input=d.get("input"),
         needsInput=bool(
-            d.get("kind") == "codec"
-            and (not d.get("input") or d.get("sample_error"))
-            and d.get("status") == "design"
+            (d.get("kind") == "codec" and (not d.get("input") or d.get("sample_error"))
+             and d.get("status") == "design")
+            or waiting_for_conditions(d)
         ),
         evidence={"codec": "字节测量", "program": "冻结测试套件" if d.get("testGate") else "数据集留出测试" if d.get("dataset") else "项目评估器", "text": "模型盲评"}.get(
             d.get("kind")
@@ -84,7 +207,7 @@ def summary(d):
         evaluated=max(0, len(d.get("progress", [])) - 1)
         if not d.get("job")
         else max(0, len(d["job"]["nodes"]) - 1),
-        result=d.get("result"),
+        result=result_text(d),
         model=d.get("model"),
         modelCalls=job.get("calls"),
         runtimeVersion=job.get("runtimeVersion"), runtimeChannel=job.get("runtimeChannel"),
@@ -101,13 +224,16 @@ def summary(d):
     if d.get("status") == "checking":
         result["phase"] = d["probeStage"]
     if d.get("kind") == "program":
+        if d["status"] == "done" and (leaders := tied_leaders(job)):
+            result["tiedTopIndices"] = leaders
+            result["selectedIndex"] = job["winner"]
+        result.update(import_summary(job or d))
+        result.update(search_summary(job))
         result["workers"] = d.get("workers", 1)
         if job.get("executionMode"):
             result["executionMode"] = job["executionMode"]
     if d.get("kind") == "program" and not d.get("local"):
         result["budget"] = programs.budget(d)
-        if job.get("stop"):
-            result["stopReason"] = job["stop"]
         result["modelTokens"] = job.get("modelTokens", d.get("modelTokens"))
     if d["status"] == "cancelled" and d.get("stoppedRequest"):
         result["stoppedRequest"] = dict(d["stoppedRequest"])
@@ -161,6 +287,34 @@ def summary(d):
                 ratio=test["size"] / test["raw"],
             )
     return result
+
+
+def lookup_run(state, rid=None, *, current_branch=False):
+    """Look up a session record by design ID or execution ID, without rebinding it."""
+    d = state.get("design")
+    missing = {"status": "not_found"}
+    if not rid or (d and rid in (d["id"], (d.get("job") or {}).get("id"))):
+        if current_branch and (not d or d.get("ix") != state["active"]):
+            return missing
+        return summary(d)
+    history = state.get("sd_history", {})
+    record = history.get(rid)
+    if record is None:
+        record = next((row for row in history.values() if row.get("jobId") == rid), None)
+    if not record:
+        return missing
+    if current_branch:
+        # Old summaries lack a branch index. Require a matching published
+        # version and recorded execution, never infer scope from the title.
+        job = record.get("jobId") or record.get("runId")
+        if not job or not record.get("version") or not any(
+            version.get("branch") == state["active"] and version.get("id") == record["version"]
+            and any(tool.get("id") == job and tool.get("name") == "mcp_sdresearch_evolve_run"
+                    for tool in version.get("tools", []))
+            for version in state.get("versions", [])
+        ):
+            return missing
+    return historical_summary(state, record)
 
 
 def preferred_algorithm(state):
@@ -329,6 +483,18 @@ async def forward(d, ops):
     if d.get("invalid_budget"):
         d["error"] = "支持 1–12 次扩展，请重新指定预算。"
         return
+    if (d.get("error") and d.get("kind") == "program" and d.get("step") == 1
+            and d.get("status") == "design" and d.get("input")
+            and not (d.get("draft") or d.get("dataset") or d.get("testGate"))):
+        try:
+            meta, _ = await programs.load(ops, d["input"])
+        except programs.ExperimentError as exc:
+            d["error"] = str(exc)
+            return
+        if programs.refreshed_evaluator(d, meta):
+            d.update(hashes=meta["hashes"], probeEpoch=uuid.uuid4().hex[:16], auto=False,
+                     history=[], error="评估器已更新，尚未执行。请核对新代码，再点「重新验证」。")
+            return
     d.pop("adjust", None)
     d.pop("sample_error", None)
     d.pop("error", None)
@@ -394,6 +560,7 @@ async def forward(d, ops):
                 )
                 return
     d["history"].append(describe(d))
+    d.pop("restoredDesign", None)
     d["step"] += 1
     if d["step"] == 4:
         d.pop("pendingModel", None)
@@ -424,6 +591,99 @@ def design_edit(q, kind):
     return bool(re.fullmatch(rf"{setting}(?:[，,、 ]+{setting})*[。！!]?", q, re.I))
 
 
+_HAN_DIGITS = "零一二三四五六七八九"
+# Bare iteration counts can describe the problem itself. Require an explicit
+# search unit or a budget cue, so e.g. "求解 10 轮比赛" keeps the default.
+_INTEGER = r"(?:[0-9]+|[零一二两三四五六七八九十百千万]+)"
+_AMOUNT = rf"[-+]?{_INTEGER}(?:[ \t]*[至到~～—–.\-][ \t]*{_INTEGER})?"
+_EXPANSIONS = re.compile(
+    rf"(?:跑|运行|搜索|扩展|迭代)\s*({_AMOUNT})\s*(?:轮|次)"
+    rf"|(?:最多|至多|不超过|上限|预算)\s*(?:为|是|[：:])?\s*({_AMOUNT})\s*(?:轮|次扩展|个候选)"
+    rf"|(?<![0-9.零一二两三四五六七八九十百千万])({_AMOUNT})\s*(?:次扩展|轮搜索|轮扩展)"
+)
+
+
+def _read_count(raw):
+    if raw.isascii() and raw.isdigit():
+        return int(raw) if len(raw) <= 2 else 0
+    raw = raw.replace("两", "二")
+    if len(raw) == 1 and raw in _HAN_DIGITS:
+        return _HAN_DIGITS.index(raw)
+    tens = re.fullmatch(r"([一二三四五六七八九]?)十([一二三四五六七八九]?)", raw)
+    if not tens:
+        return 0
+    return 10 * _HAN_DIGITS.index(tens[1] or "一") + _HAN_DIGITS.index(tens[2] or "零")
+
+
+def program_options(body, flags):
+    algorithms = set(re.findall(r"(?<![a-z])(?:openevolve|puct)(?![a-z])", body.lower()))
+    algorithm = flags.get("algorithm")
+    if not algorithm and len(algorithms) == 1:
+        algorithm = algorithms.pop()
+    values = {_read_count(next(filter(None, match.groups()))) for match in _EXPANSIONS.finditer(body)}
+    count = next(iter(values), 3)
+    if len(values) > 1 or not 1 <= count <= programs.MAX_EXPANSIONS:
+        raise programs.ExperimentError(f"请指定唯一的扩展次数（1 至 {programs.MAX_EXPANSIONS} 次），本次没有提交实验。")
+    return dict(algorithm=algorithm, rounds=count)
+
+
+def node_target(state, query, skills):
+    cmd = command(query, skills)
+    body, flags = cmd or (query, {})
+    request = composer.node_request(body)
+    if not request:
+        return None
+    if not (cmd or request["number"] or request["focus"] or request["goal"]):
+        return None
+    raw = request["number"]
+    if raw and (len(raw) > 4 or request["focus"]):
+        number = 0
+    else:
+        number = int(raw) if raw else state["branches"][state["active"]].get("focus", 0) + 1
+    method = (request["method"] or "").lower()
+    if method in ("puct", "openevolve"):
+        flags.setdefault("algorithm", method)
+    return number, (request["goal"] or "").strip(), flags
+
+
+def waiting_for_conditions(d):
+    return bool(d and d.get("status") == "unsupported" and "missingGoal" in d)
+
+
+async def draft_program(ops, state, goal, flags, *, number=None, resume=None):
+    from . import design
+    prior = resume.get("link") if resume else None
+    anchor = None
+    try:
+        if number is not None:
+            anchor = design.link(state, number)
+            if prior and (prior["tree"], prior["node"], prior["hypothesis"]) != (
+                    anchor["tree"], anchor["node"], anchor["hypothesis"]):
+                raise programs.ExperimentError("原节点已变化，请重新选择假设后再设计实验。")
+        options = program_options(goal, flags)
+        prepared = await design.generate(ops, state, goal, number=number, skill=True, **options)
+        if resume:
+            # Retain the external run handle, never the previous approval.
+            prepared.update(id=resume["id"], probeEpoch=uuid.uuid4().hex[:16])
+        if anchor:
+            state["branches"][state["active"]]["focus"] = number - 1
+    except programs.ExperimentError as exc:
+        if resume and not isinstance(exc, design.MissingInput):
+            # Budget conflicts, changed trees and transient errors must not
+            # overwrite the last recoverable goal or consume the run ID.
+            resume.update(error=str(exc), auto=False)
+            return True
+        d = create(state, goal or f"验证节点 {number}", flags)
+        if resume:
+            d["id"] = resume["id"]
+        d.update(status="unsupported", auto=False, error=str(exc))
+        if isinstance(exc, design.MissingInput):
+            d.update(missingGoal=goal, algorithm=options["algorithm"] or d["algorithm"],
+                     rounds=options["rounds"], link=anchor)
+            d["error"] += "\n\n发送「补充条件：…」完善原目标，也可提供真实项目清单。"
+    return True
+
+
 async def message(s, q, skills, ops, *, defer_dataset=False):
     if not q and not skills:
         return False
@@ -436,22 +696,29 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
             return True
         # A second confirmation must not authorize the next checkpoint.
         return False
+    extra = re.fullmatch(r"补充条件[：:]\s*(.+)", cmd[0] if cmd else q, re.S)
+    if extra:
+        if (not active or not waiting_for_conditions(d) or d.get("new")
+                or d.get("ix") != s["active"] or not extra[1].strip()):
+            return False
+        anchor = d.get("link")
+        return await draft_program(
+            ops, s, d["missingGoal"] + "\n补充条件：" + extra[1].strip(),
+            dict(algorithm=d["algorithm"]), number=anchor["number"] if anchor else None, resume=d,
+        )
     short_retry = bool(
         d and d.get("status") == "failed" and "输出上限" in (d.get("error") or "")
         and q in ("重新运行", "重新开始", "重试", "重试实验")
     )
-    auto = re.fullmatch(r"自动设计实验[：:]\s*(.+)|自动验证节点\s*#?(\d{1,4})(?:[：:]\s*(.*))?", q, re.S)
-    if auto and not (d and d.get("status") == "running"):
-        from . import design
-        try:
-            await design.generate(ops, s, auto[1] or auto[3] or "",
-                                  number=int(auto[2]) if auto[2] else None)
-        except programs.ExperimentError as exc:
-            if not d or d.get("status") in ("done", "cancelled", "failed"):
-                d = create(s, q)
-                d.update(status="unsupported", auto=False)
-            d["error"] = str(exc)
-        return True
+    target = node_target(s, q, skills)
+    direct = re.fullmatch(r"自动设计实验[：:]\s*(.+)", q, re.S)
+    if not (d and d.get("status") == "running"):
+        if target:
+            number, goal, flags = target
+            if not goal.lower().endswith(".json"):
+                return await draft_program(ops, s, goal, flags, number=number)
+        elif direct:
+            return await draft_program(ops, s, direct[1], {})
     if (active and d and (d.get("draft") or d.get("gateSeed") or d.get("datasetSeed"))
             and d["status"] in ("failed", "cancelled", "done")
             and q in ("重新运行", "重新开始", "重试", "重试实验")):
@@ -462,7 +729,7 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
                     "metric", "bounds", "direction", "files", "hashes", "ix"):
             if key in old:
                 d[key] = old[key]
-        for key in ("testGate", "gateSeed", "dataset", "datasetSeed"):
+        for key in ("testGate", "gateSeed", "dataset", "datasetSeed", "allowedImports"):
             if key in old:
                 d[key] = old[key]
         d["workers"] = old.get("workers", 1)
@@ -475,6 +742,9 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
     node = re.fullmatch(
         r"(?:验证节点|节点实验|运行节点实验)\s*#?(\d*)\s*[：:]\s*(.+)", q
     )
+    if target:
+        # A node plus a real JSON path uses the project evaluator.
+        node = (None, str(target[0]), target[1])
     bare = cmd[0] if cmd else q
     spec = (
         re.fullmatch(r"(?:实验清单\s*[：:]\s*)?(.+\.json)", bare)
@@ -526,7 +796,7 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
             if link:
                 meta["objective"] = link["hypothesis"] + " · " + meta["objective"]
                 b["focus"] = link["number"] - 1
-            flags = cmd[1] if cmd else {}
+            flags = target[2] if target else cmd[1] if cmd else {}
             if not node and not spec:
                 # Retrying an existing manifest keeps that run's actual engine.
                 flags = dict(algorithm=prior_plan["algorithm"])
@@ -559,9 +829,15 @@ async def message(s, q, skills, ops, *, defer_dataset=False):
             return True
         return False
     if cmd or not d or not d["step"] or d.get("new"):
-        if not cmd and kind(q) == "unknown":
-            return False
         body, flags = cmd or (q, {})
+        if body and kind(body) == "unknown":
+            if not cmd and not re.match(
+                r"^(?:请)?(?:帮我)?(?:优化|改进|比较|提高|降低|最小化|最大化|迭代|求解)", body
+            ):
+                return False
+            if (not body.startswith("--") and not composer.skill_control("evolve", body)
+                    and not composer.usage_question(body)):
+                return await draft_program(ops, s, body, flags)
         if not cmd and ((d and not d.get("step") and d.get("auto"))
                         or (not d and active and s.get("next_auto"))):
             flags["auto"] = True
@@ -773,7 +1049,7 @@ def describe(d):
             return f"{reason} 已评估 {count} / {d['rounds']} 个新候选，未生成成果。重新验证会从第一步开始。"
         return reason
     if d["status"] == "done":
-        return d["result"]
+        return result_text(d)
     if k == "program" and d["step"] < 4:
         return programs.describe(d)
     if d["step"] == 1:
@@ -801,7 +1077,8 @@ def describe(d):
                 + " 批准预算后先各评 4 次原稿与空泛对照。归一化标准差超过 0.2 时停止。")
     if d["step"] == 3:
         suffix = (
-            "本地执行，不额外调用模型。"
+            ("本地执行，不额外调用模型。根据父节点和已测压缩大小调整参数，可能不超过基线。"
+             if k == "codec" else "本地执行，不额外调用模型。")
             if d["local"]
             else f"{d['model']} 最多 {d['rounds'] if k == 'codec' else 40} 次额外模型请求，按宿主费率计费。"
         )
@@ -842,7 +1119,7 @@ def draft_reply(d):
         return describe(d)
     return (f"{algorithm(d)} · {d['rounds']} 次扩展 · "
             + ("提高预算" if d.get("extended") else "标准预算")
-            + "。尚未启动搜索。\n\n" + describe(d))
+            + "。搜索需要单独确认。\n\n" + describe(d))
 
 
 def facts(d):
@@ -855,7 +1132,7 @@ def facts(d):
         algorithm=algorithm(d),
         expansions=d["rounds"],
         previous=d["history"],
-        details=d.get("result"),
+        details=result_text(d),
     )
 
 
@@ -907,8 +1184,15 @@ def save(s, d, job):
         "local": "本地参数搜索",
     }.get(job.get("provider"), "模型生成")
     result += f" {provider} · 已评测 {len(job['nodes']) - 1} 个新候选 · 模型调用 {job['calls']} 次。"
+    if d["kind"] == "program":
+        result = program_result(result, job)
     if d["kind"] == "program" and job.get("attempts", 0) > len(job["nodes"]) - 1:
         result += f" 另有 {job['attempts'] - len(job['nodes']) + 1} 次尝试未计分。"
+    rejected = job.get("importRejections")
+    if rejected:
+        result += " 导入检查未通过 · " + "，".join(
+            f"{item['reason']}（{item['sha'][:8]}）" for item in rejected[:4]
+        ) + ("等共 %d 份" % len(rejected) if len(rejected) > 4 else "") + "。"
     if job.get("stop") == "budget_exhausted":
         result += (" 剩余预算不足下一批生成，已完成复算。" if job.get("testGate")
                    else " 剩余预算不足下一批生成，已对有效候选完成独立测试。")

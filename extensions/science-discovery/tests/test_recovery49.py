@@ -21,6 +21,49 @@ def research():
 
 
 class Cases(unittest.IsolatedAsyncioTestCase):
+    def test_only_passive_version_selection_survives_recovery(self):
+        s = dict(research(), page="versions", version=2, detail="diff", against=1,
+                 versions=[{"id": 1}, {"id": 2, "sources": ["a", "b"]}, {"id": 3}],
+                 reader="/private/file", export_version=1, source_index=1,
+                 source_confirmation={"token": "old"}, trace_values=2)
+        clean = recovery.clean(s)
+        self.assertEqual((clean["version"], clean["detail"], clean["against"]), (2, "diff", 1))
+        self.assertFalse({"reader", "export_version", "source_index", "source_confirmation", "trace_values"} & clean.keys())
+        for detail in ("read", "trace", "sources"):
+            clean = recovery.clean(dict(s, detail=detail))
+            self.assertEqual(clean["detail"], detail)
+            self.assertEqual(clean.get("source_index"), 1 if detail == "sources" else None)
+            self.assertNotIn("against", clean)
+        for other in (True, 2, -1, 9, "1", {}):
+            self.assertNotIn("against", recovery.clean(dict(s, against=other)))
+        for idx in (True, -1, 2, "0", []):
+            self.assertNotIn("source_index", recovery.clean(dict(s, detail="sources", source_index=idx)))
+        for delta in (dict(version=9), dict(version=True), dict(versions=[]), dict(page="tree")):
+            self.assertFalse({"detail", "version", "against"} & recovery.clean(dict(s, **delta)).keys())
+        self.assertNotIn("detail", recovery.clean(dict(s, detail="export")))
+        del s["version"]
+        self.assertEqual(recovery.clean(s)["version"], 3)
+
+    async def test_pending_design_restored_without_approval(self):
+        s = research()
+        design = experiment.create(s, "改写摘要")
+        design.update(step=3, auto=True, history=["已核对"], probe={"size": 55})
+        ops = NS(session_context=NS(session_id="test", metadata={"user_id": "id"}),
+                 state=NS(get=AsyncMock(return_value=StateSnapshot(False))))
+        with tempfile.TemporaryDirectory() as root, patch.object(recovery.setup_sd, "STATE_DIR", Path(root)):
+            recovery.write(recovery.location(ops, ui.STATE), recovery.clean(s))
+            restored = (await recovery.get(ops,ui.STATE)).value["design"]
+            self.assertEqual(restored["id"],design["id"])
+            self.assertEqual(restored["step"],1)
+            self.assertNotIn("probe",restored)
+            self.assertFalse(restored["auto"])
+            self.assertEqual(restored["history"],[])
+            self.assertIn("已恢复原实验",str(ui.checkpoint(restored)))
+            ops.state.get.return_value = StateSnapshot(True, s, 1)
+            original = (await recovery.get(ops,ui.STATE)).value["design"]
+            self.assertNotIn("restoredDesign", original)
+            self.assertEqual(original["step"],3)
+
     async def test_host_missing_approval_and_scope(self):
         snap = StateSnapshot(False)
         async def put(ref, value, expected_version):

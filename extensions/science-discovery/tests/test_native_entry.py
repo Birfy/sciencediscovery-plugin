@@ -8,6 +8,39 @@ class NativeEntry(unittest.TestCase):
     def setUp(self):
         self.state = ui.unpack(SimpleNamespace(exists=False))
 
+    def test_tree_progress_is_read_only_and_branch_scoped(self):
+        import copy
+        s=self.state
+        b=s["branches"][0]
+        for q in ("查看研究进度","研究树进度怎么样，继续研究","刚才研究进展如何","研究树怎么用"):
+            self.assertIsNone(ui.tree_progress(s,q))
+        self.assertIn("没有可查询",ui.entry_guide(s,"查看研究树进度",[]))
+        b.update(objective="test")
+        self.assertIn("待启动",ui.tree_progress(s,"Idea Tree 状态？"))
+        b["research"]=dict(status="paused",round=1,settings=dict(maxRounds=3),version=2,
+                           calls=7,batch=[],nodes=[{},dict(kind="candidate",score=0,status="done")])
+        before=copy.deepcopy(s)
+        result=ui.entry_guide(s,"研究树进度怎么样？",[])
+        for value in ("已暂停","第 1 / 3 轮","2 个节点","已评分 1 个候选","v2","7 次"):
+            self.assertIn(value,result)
+        self.assertEqual(s,before)
+        s["branches"].append(dict(name="主问题"))
+        s["active"]=1
+        self.assertIn("没有可查询",ui.entry_guide(s,"查研究树状态",[]))
+        s["active"]=0
+        b["research"].update(status="completed",reason="Candidate or node limit reached")
+        self.assertIn("节点数已达上限",ui.tree_progress(s,"研究树进展"))
+        b["study_error"]="模型连接失败"
+        self.assertIn("模型连接失败",ui.tree_progress(s,"研究树进展"))
+        s.update(mode="tree",idea_live=dict(message="第 2 轮 · 评估",token="hidden"))
+        before=copy.deepcopy(s)
+        live=ui.entry_guide(s,"刚才的研究进展如何",[])
+        self.assertIn("第 2 轮 · 评估",live)
+        for value in ("hidden","7 次","模型连接失败"):
+            self.assertNotIn(value,live)
+        self.assertEqual(s,before)
+        self.assertIsNone(ui.entry_guide(s,"查看研究树进度",["other"]))
+
     def test_bare_skill_usage_never_activates_or_resets_a_design(self):
         import copy
         s=self.state
@@ -90,6 +123,73 @@ class NativeEntry(unittest.TestCase):
             self.assertIsNone(ui.entry_guide(s, q, []))
         self.assertIsNone(ui.entry_guide(s, "阶段和接续怎么用", ["other"]))
 
+    def test_usage_is_not_a_design_or_a_topic(self):
+        from copy import deepcopy
+        from package.plugins.research import composer
+        s = self.state
+        for mode in ("off", "evolve"):
+            if mode == "evolve":
+                ui.experiment.create(s, "改进现有方案")
+            before = deepcopy(s)
+            for skill, title in (("evolve-design","程序演进实验"), ("idea-tree-team","研究思路树"),
+                                 ("literature-searcher","文献检索")):
+                for suffix in ("怎么用？", "：怎么开始", "这个技能是啥呀", " help", "\u200b如何使用"):
+                    self.assertEqual(composer.usage_chip(skill + suffix), skill)
+                    for text in (suffix, skill + suffix, "/" + skill + suffix):
+                        self.assertIn(title, ui.entry_guide(s, text, [skill]))
+                        self.assertEqual(s, before)
+            for text in ("Evolve：怎么用？", "研究树：是啥", "文献调研：使用说明"):
+                self.assertIn("只显示说明", ui.entry_guide(s, text, []))
+            for text in ("怎么用梯形法计算误差？", "怎么用？给出一个实验", "确认并启动的流程是什么", "优化误差"):
+                self.assertIsNone(composer.usage_chip("evolve-design" + text))
+                self.assertIsNone(ui.entry_guide(s, text, ["evolve-design"]))
+            self.assertIsNone(ui.entry_guide(s, "怎么用？", ["custom"]))
+            self.assertIsNone(ui.entry_guide(s, "怎么用？", ["evolve-design", "custom"]))
+            self.assertEqual(s, before)
+
+    def test_chip_acknowledgements_never_create_or_replace_pending_work(self):
+        from copy import deepcopy
+        from package.plugins.research import composer
+        s=self.state
+        for key in ("evolve-design", "idea-tree-team", "sd-evolve-design", "literature-searcher"):
+            for reply in ("继续", "：确认", "确认并启动", "启动研究", "核对预算", " 好的。", "OK"):
+                before=deepcopy(s)
+                self.assertEqual(composer.usage_chip(key+reply), key)
+                self.assertTrue(ui.entry_guide(s,key+reply,[key]))
+                self.assertEqual(s,before)
+        d=ui.experiment.create(s,"改写摘要")
+        for step,label in enumerate(("确认，继续","核对预算","确认并启动"),1):
+            d["step"]=step
+            before=deepcopy(s)
+            for query,skills in (("Evolve：继续",[]),("确认并启动",["evolve-design"]),
+                                 ("evolve-design继续",["evolve-design"])):
+                self.assertIn(label,ui.entry_guide(s,query,skills))
+            self.assertNotIn(label,ui.entry_guide(s,"继续",["idea-tree-team"]))
+            self.assertEqual(s,before)
+        ui.update(s, "pick_off", None)
+        before=deepcopy(s)
+        self.assertNotIn("第 3 步",ui.entry_guide(s,"继续",["evolve-design"]))
+        self.assertEqual(s,before)
+
+    def test_explicit_unwrapped_commands_still_reach_the_workflow(self):
+        from package.plugins.research import composer
+        for action in ("确认并启动", "继续研究", "启动研究", "核对预算", "确认，继续"):
+            self.assertIsNone(ui.entry_guide(self.state,action,[]))
+        for detail in ("继续研究数值积分的误差", "继续改写摘要", "启动研究需要多少轮？"):
+            self.assertIsNone(composer.usage_chip("idea-tree-team"+detail))
+            self.assertIsNone(ui.entry_guide(self.state,detail,["idea-tree-team"]))
+        self.assertIsNone(ui.entry_guide(self.state,"继续",["report-writer"]))
+        self.assertIsNone(ui.entry_guide(self.state,"继续",["idea-tree-team","other"]))
+
+    def test_old_controls_plain_language(self):
+        for text in ("这些功能我都不知道咋用，那个阶段和接续根本不知道是啥，原来的SD里面有吗",
+                     "「阶段」和「接续」这两个按钮，原版 SD 有吗？", "阶段、接续咋用？"):
+            answer = ui.entry_guide(self.state, text, [])
+            for word in ("原版 SD", "/idea", "/evolve-design", "恢复研究 1"):
+                self.assertIn(word, answer)
+        for text in ("阶段和接续", "阶段和接续风险有什么区别？", "分析项目的阶段和接续"):
+            self.assertIsNone(ui.entry_guide(self.state, text, []))
+
     def test_report_sources_are_not_all_notes(self):
         version = dict(inputs=[dict(sourcefile=True), dict(id=4)])
         self.assertEqual(ui.source_summary(version), "1 份来源文件")
@@ -134,7 +234,7 @@ class NativeEntry(unittest.TestCase):
 
     def test_scorecard_hash_is_labeled_separately_from_result(self):
         tool = dict(name="mcp_sdresearch_evolve_run", id="abc", sha="aaa")
-        self.assertIn("实验编号 abc · 评分规则 aaa", ui.tool_trace_label(tool))
+        self.assertIn("作业编号 abc · 评分规则 aaa", ui.tool_trace_label(tool))
         self.assertEqual(ui.tool_trace_label(dict(name="read", sha="x")), "read · x")
 
     def test_resources_show_actual_expert_state_not_historical_import_counts(self):
@@ -182,6 +282,50 @@ class NativeEntry(unittest.TestCase):
         self.assertNotIn(link, memory.project(memory.snapshot(self.state))["edges"])
         self.state["design"]["status"] = "done"
         self.assertNotIn("draft-d", str(memory.project(memory.snapshot(self.state))))
+
+    def test_program_tie_relabels_restored_results_without_mutating_evidence(self):
+        import copy
+        from package.plugins.research import experiment
+        saved = "复评分最高为 #1。 已评测 2 个新候选"
+        d = dict(id="d", kind="program", objective="measure", status="done", step=4,
+                 algorithm="openevolve", rounds=2, local=True, result=saved,
+                 job=dict(id="j", method="open", version=5, objective="measure",
+                          metric="mae", direction="minimize", winner=1, nodes=[
+                              dict(index=0, score=0.69, probeValue=3.03, text="a=0"),
+                              dict(index=1, score=1.0, gateValue=2.58e-16, text="a=1"),
+                              dict(index=2, score=1.0, gateValue=2.55e-16, text="a=2")]))
+        before = copy.deepcopy(d)
+        result = experiment.summary(d)
+        self.assertEqual(result["tiedTopIndices"], [1, 2])
+        self.assertEqual(result["selectedIndex"], 1)
+        text = experiment.describe(d)
+        self.assertEqual(result["result"], text)
+        self.assertIn("并列第一，选用#1", text)
+        self.assertIn("原始指标有差异", text)
+        self.assertNotIn("最高为", text)
+        self.assertIn("并列第一", str(ui.experiment_history_row(d["job"])))
+        self.assertEqual(d, before)
+        d["job"]["nodes"][2].update(text='"header"\na=1', gateValue=2.58e-16)
+        text = experiment.describe(d)
+        self.assertNotIn("原始指标有差异", text)
+        self.assertIn("1 份正文重复", text)
+        self.assertEqual(experiment.program_result(text, d["job"]), text)
+
+    def test_ties_require_exact_leading_scores_and_a_selected_leader(self):
+        from package.plugins.research import experiment
+        job = dict(metric="mae", direction="minimize", winner=1, nodes=[
+            dict(index=0, score=0.1), dict(index=1, score=1.0),
+            dict(index=2, score=0.9999999999999999)])
+        self.assertFalse(experiment.tie_note(job))
+        job["nodes"][2]["score"] = 1.0
+        self.assertFalse(experiment.tie_note(dict(job, winner=0)))
+        self.assertFalse(experiment.tie_note(dict(job, winner=None)))
+        self.assertFalse(experiment.tie_note(dict(job, holdout={})))
+        job["nodes"][0]["score"] = 1.0
+        job["winner"] = 0
+        self.assertIn("选用基线", experiment.tie_note(job))
+        del job["nodes"][1]["score"]
+        self.assertFalse(experiment.tie_note(job))
 
     def test_replay_distinguishes_attempts_from_repeated_program_bodies(self):
         from package.plugins.research import lab, search_service
@@ -369,6 +513,17 @@ class NativeEntry(unittest.TestCase):
         self.assertEqual(self.state["trace_values"],7)
         ui.update(self.state,"version","5")
         self.assertNotIn("trace_values",self.state)
+
+    def test_trace_separates_goal_from_contract_and_job_from_design(self):
+        v = dict(turn="evolve-" + "a"*32)
+        job = dict(method="puct", objective="my goal\nlong contract", id="b"*32,
+                   winner=0, nodes=[], rubric="r", scorecard="c")
+        compact = str(ui.judgment_trace(job, False, v))
+        for word in ("my goal", "实验编号 " + "a"*32, "作业编号 " + "b"*32):
+            self.assertIn(word, compact)
+        self.assertNotIn("long contract", compact)
+        self.assertIn("long contract", str(ui.judgment_trace(job, True, v)))
+        self.assertNotIn("实验编号", str(ui.judgment_trace(job, False, dict(turn="import"))))
 
     def test_version_trace_without_independent_test_has_no_test_verdict(self):
         job=dict(method="puct", objective="x", winner=0, nodes=[], rubric="r", scorecard="c")

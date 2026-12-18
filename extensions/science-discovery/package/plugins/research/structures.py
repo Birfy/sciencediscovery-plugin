@@ -112,7 +112,7 @@ async def read(ops, state):
 
 def registered_outputs(session_id, cwd):
     """Projectless tasks expose work/ as cwd and outputs/ as a sibling."""
-    if not session_id or not cwd:
+    if not session_id:
         return None
     try:
         from jiuwenswarm.common.projectless_workspace import (
@@ -123,7 +123,18 @@ def registered_outputs(session_id, cwd):
         if not root:
             return None
         root = Path(root).resolve(strict=True)
-        if root == root.parent or Path(cwd).resolve(strict=True) not in (root, root / "work"):
+        if root == root.parent:
+            return None
+        if cwd is None:
+            # Reader events in a projectless task can lack the agent's cwd.
+            # Require a second, exact session binding in that case. The caller
+            # must also confirm the file through the host's session file API.
+            marker = root / ".session_id"
+            if marker.is_symlink() or not marker.is_file() or marker.stat().st_size > 512:
+                return None
+            if marker.read_text(encoding="utf-8").strip() != session_id:
+                return None
+        elif not cwd or Path(cwd).resolve(strict=True) not in (root, root / "work"):
             return None
         if (root / "work").is_symlink() or not (root / "work").is_dir():
             return None

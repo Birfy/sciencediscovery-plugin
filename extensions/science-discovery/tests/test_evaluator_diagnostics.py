@@ -29,3 +29,43 @@ class Diagnostics(unittest.TestCase):
         with patch.object(programs, "measure", side_effect=[2, 2, 2]):
             with self.assertRaisesRegex(programs.ExperimentError, "valid=false"):
                 programs.probe({}, ["baseline", "script"])
+
+    def test_missing_result_only_exposes_fixed_labels(self):
+        prefix = "the evaluator wrote neither the result file nor a result JSON on its output. "
+        for why, hint in [
+            ('It said:   File "/private/evaluate.py", line 2, in <module>\nModuleNotFoundError: private', "评估器第 2 行，ModuleNotFoundError"),
+            ("it was killed outright (SIGKILL)", "SIGKILL"),
+            ("it printed nothing and exited with code 0", "评估入口"),
+            ("It said: private\nValueError: private", "ValueError"),
+            ("It said: private", "SCIENCE_AGENT_RESULT"),
+        ]:
+            msg = programs.evaluator_problem(prefix + why)
+            self.assertIn(hint, msg)
+            self.assertNotIn("private", msg)
+
+    def test_rebind_only_evaluator_before_any_measurement(self):
+        old = dict(files=["base.py","score.py","next.py"], hashes=["manifest","base","old","next"],
+                   kind="program", step=1, status="design")
+        new = dict(old, hashes=["manifest","base","fixed","next"])
+        self.assertTrue(programs.refreshed_evaluator(old, new))
+        for key, val in [("status","running"),("step",2),("draft",True),("probe",{"value":0})]:
+            self.assertFalse(programs.refreshed_evaluator(dict(old, **{key: val}), new))
+        for i in (0,1,3):
+            changed = list(new["hashes"])
+            changed[i] = "changed"
+            self.assertFalse(programs.refreshed_evaluator(old, dict(new, hashes=changed)))
+
+
+class Recover(unittest.IsolatedAsyncioTestCase):
+    async def test_revision_requires_new_approval(self):
+        from package.plugins.research import experiment, runtime_client
+        d = dict(kind="program", step=1, status="design", error="failed", input="task.json",
+                 files=["base.py","score.py"], hashes=["manifest","base","old"])
+        updated = dict(d, hashes=["manifest","base","new"])
+        with patch.object(programs, "load", return_value=(updated, [])), patch.object(runtime_client, "one") as run:
+            await experiment.forward(d, None)
+        run.assert_not_called()
+        self.assertEqual(d["hashes"], updated["hashes"])
+        self.assertIn("尚未执行", d["error"])
+        self.assertTrue(d["probeEpoch"])
+        self.assertEqual(d["step"], 1)

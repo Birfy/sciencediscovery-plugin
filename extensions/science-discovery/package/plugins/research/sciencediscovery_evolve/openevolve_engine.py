@@ -192,6 +192,7 @@ class OpenEvolveEngine:
             from .script_domain import ScriptError, script_domain
             try:
                 domain = script_domain(
+                    on_import_rejected=spec.on_import_rejected,
                     scorecard=spec.scorecard,
                     script=spec.script,
                     capability=spec.sandbox,

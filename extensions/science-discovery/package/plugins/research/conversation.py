@@ -153,6 +153,10 @@ _REGISTER = re.compile(
 )
 
 
+class SnapshotAnswer(composer.Notice):
+    """A follow-up about an existing study. It does not request another card."""
+
+
 class Registration(composer.Notice):
     """A register-only chat response with no host message attachment."""
 
@@ -291,7 +295,7 @@ def prepare(s, q, skills):
         if not re.match(
             "^(?:新建分支|添加证据|记证据|切换分支|分支|回到主问题|返回上一级)", q
         ):
-            return composer.Notice(
+            return SnapshotAnswer(
                 "从真实研究快照回答。没有额外运行，不生成新的树或候选列表。"
             ), None
     if b["name"] == "主问题" and not re.match(

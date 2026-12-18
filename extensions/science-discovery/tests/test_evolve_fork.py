@@ -60,7 +60,7 @@ class ContinueWinner(unittest.IsolatedAsyncioTestCase):
                                ("提高预算", "提高预算"), ("改用 PUCT", "PUCT")):
             self.assertTrue(await experiment.message(s, text, [], None))
             self.assertIn(expected, experiment.draft_reply(d))
-            self.assertIn("尚未启动搜索", experiment.draft_reply(d))
+            self.assertIn("搜索需要单独确认", experiment.draft_reply(d))
         self.assertNotIn("OpenEvolve", experiment.draft_reply(d))
         self.assertFalse(await experiment.message(s, "为什么用 PUCT？", [], None))
         self.assertEqual(d["step"], 1)

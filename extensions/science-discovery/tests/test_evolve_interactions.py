@@ -19,6 +19,63 @@ class Interactions(unittest.IsolatedAsyncioTestCase):
         self.plan.update(request="original", step=4, status="failed",
                          error="模型达到输出上限", auto=True)
 
+    def test_numbered_progress_is_read_only(self):
+        rid = self.plan["id"]
+        original = copy.deepcopy(self.state)
+        for suffix in (rid, "runId="+rid, "`"+rid.upper()+"`"):
+            text = ui.entry_guide(self.state, "查看 Evolve 进度 "+suffix, [])
+            self.assertIn(rid, text)
+            self.assertIn("执行失败", text)
+        self.assertIsNone(ui.experiment_progress(self.state, "查看 Evolve 进度 "+rid+" 并启动"))
+        self.assertIn("未找到", ui.experiment_progress(self.state, "查 Evolve 结果 "+"a"*32))
+        self.assertEqual(original, self.state)
+        self.state["active"] = 1
+        self.assertIn("未找到", ui.experiment_progress(self.state, "查 Evolve 结果 "+rid))
+
+    def test_historical_progress_requires_branch_and_execution_receipt(self):
+        rid, jid = "1"*32, "2"*32
+        self.state["sd_history"] = {rid: dict(
+            runId=rid, jobId=jid, kind="program", algorithm="puct", evaluated=3, expansions=4,
+            status="done", version=5, result="saved measurement",
+        )}
+        self.state["versions"] = [dict(branch=0, id=5, tools=[dict(name="mcp_sdresearch_evolve_run",id=jid)])]
+        original = copy.deepcopy(self.state)
+        for suffix in (rid, "jobId="+jid):
+            q = "查询 Evolve 进度："+suffix
+            text = ui.experiment_progress(self.state,q)
+            for expected in (rid,jid,"成果 v5","saved measurement","已评测 3"):
+                self.assertIn(expected,text)
+        self.assertEqual(self.state,original)
+        for branch,identifier in ((1,jid),(0,"3"*32)):
+            self.state["versions"][0].update(branch=branch,tools=[dict(name="mcp_sdresearch_evolve_run",id=identifier)])
+            self.assertIn("未找到",ui.experiment_progress(self.state,q))
+        self.assertEqual(experiment.lookup_run(self.state,jid)["runId"],rid)
+
+    def test_progress_follows_current_experiment_without_approving_it(self):
+        for values, expected in [
+            (dict(status="failed"), "模型达到输出上限"),
+            (dict(status="design", step=3, error=None, model="test-model"), "确认并启动"),
+            (dict(status="running", step=4, progress=[]), "已评估 0 /"),
+            (dict(status="cancelled"), "已取消"),
+            (dict(status="done", result="measured result", version=2), "已完成 · 成果 v2"),
+        ]:
+            self.plan.update(values)
+            before = copy.deepcopy(self.state)
+            for q in ("查看 Evolve 进度", "刚才搜索的进展如何", "实验进度"):
+                reply = ui.entry_guide(self.state, q, [])
+                self.assertIn(expected, reply)
+                self.assertRegex(reply, r"\d{2}:\d{2}:\d{2} 查询记录")
+            self.assertEqual(before, self.state)
+
+    def test_progress_is_explicit_after_exit_and_scoped_to_branch(self):
+        self.state["mode"] = "off"
+        self.assertIsNone(ui.experiment_progress(self.state, "刚才搜索的进展如何"))
+        self.assertIsNone(ui.experiment_progress(self.state, "查看 Evolve 进度并启动实验"))
+        self.assertIn("执行失败", ui.experiment_progress(self.state, "查看 Evolve 进度"))
+        self.state["active"] = 1
+        self.assertIn("没有可查询", ui.experiment_progress(self.state, "查看 Evolve 进度"))
+        self.assertNotIn("输出上限", ui.experiment_progress(self.state, "查看 Evolve 进度"))
+
     def test_only_budget_review_opens_experiment_panel(self):
         self.plan.update(status="design", auto=False)
         for step in (1, 2, 3):
@@ -164,6 +221,7 @@ class Interactions(unittest.IsolatedAsyncioTestCase):
         invoke = AsyncMock()
         output = await host.step(event, ops, invoke)
         invoke.assert_not_awaited()
-        self.assertIn("尚未运行", output.answer)
+        self.assertNotIn("尚未运行", output.answer)
+        self.assertIn("确认后试跑基线", output.answer)
         self.assertIn("Test objective", output.answer)
         self.assertFalse(output.tool_uses)

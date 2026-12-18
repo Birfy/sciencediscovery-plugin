@@ -283,8 +283,8 @@ def save(state, turn, answer, model=None, trace=None, source=None, collect=True,
         candidates(run, values[:4], seq)
 
 
-def diff(items, record, against=None):
-    before = next(
+def comparison_base(items, record, against=None):
+    return next(
         (
             v
             for v in reversed(items)
@@ -296,6 +296,10 @@ def diff(items, record, against=None):
         ),
         None,
     )
+
+
+def diff(items, record, against=None):
+    before = comparison_base(items, record, against)
     if not before:
         return "此分支没有可比较的更早版本。"
     lines = difflib.unified_diff(

@@ -453,16 +453,7 @@ async def session_lookup(ops, name, args):
             note="Local ceilings only. Provider balance is unknown.",
         )
     if name == "get_evolve_run":
-        rid = args.get("runId")
-        if not rid or (d and rid in (d["id"], (d.get("job") or {}).get("id"))):
-            return experiment.summary(d)
-        history = s.get("sd_history", {})
-        if rid in history:
-            return history[rid]
-        return next(
-            (row for row in history.values() if row.get("jobId") == rid),
-            dict(status="not_found"),
-        )
+        return experiment.lookup_run(s, args.get("runId"))
     if name == "get_idea_research":
         return study(s, args.get("researchId"))
 
@@ -568,7 +559,7 @@ async def invoke(host, ops, name, args):
                 return dict(error="自动设计需要独立的 statement，不能同时指定样本或清单。")
             workers = programs.parallelism(args.get("expansions", 3), args.get("workers", 1))
             d = await design.generate(ops, s, statement, number=number,
-                                      rounds=args.get("expansions", 3), algorithm=alg)
+                                      rounds=args.get("expansions", 3), algorithm=alg, skill=True)
             d["workers"] = workers
         elif number is not None and not path:
             return dict(error="节点实验请提供 manifestPath 或 designProgram。")
@@ -587,7 +578,7 @@ async def invoke(host, ops, name, args):
                 d = experiment.create(s, statement, dict(algorithm=alg))
             if d["kind"] == "unknown":
                 return dict(
-                    error="通用程序实验需要项目 JSON 清单 manifestPath。支持无损字节压缩和文本改进。"
+                    error="可独立计算的程序实验请用 designProgram=true 并提供 statement，已有项目可传 manifestPath。"
                 )
             if d.get("invalid_budget"):
                 return dict(error="请用户指定 1–12 次扩展。")

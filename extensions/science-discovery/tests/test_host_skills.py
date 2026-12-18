@@ -69,6 +69,18 @@ class Skills(unittest.IsolatedAsyncioTestCase):
             self.assertIn("name: " + doc.parent.name + "\n", doc.read_text())
             self.assertNotIn("display_name: SD ·", doc.read_text())
 
+    def test_pre_208_evolve_body_requires_sd_origin_and_exact_content(self):
+        name = "evolve-design"
+        old = (Path(__file__).with_name("fixtures") / "evolve-v207.md").read_text().strip()
+        def source(v):
+            return str(setup_sd.PACKAGE.parents[2] / f"0.9.{v}/plugins/research/resources/skills" / name)
+        row = dict(name=name, installed=True, enabled=True, source="local", origin=source(80), content=old)
+        self.assertTrue(setup_sd.native_skill(name, row))
+        self.assertTrue(setup_sd.native_skill(name, dict(row, origin=source(207))))
+        for changed in (dict(enabled=False), dict(content=old+" edit"), dict(source="builtin"),
+                        dict(origin=source(209)), dict(origin=str(self.root)), dict(name="report-writer")):
+            self.assertFalse(setup_sd.native_skill(name, dict(row, **changed)))
+
     def test_same_name_does_not_claim_user_content(self):
         name = "report-writer"
         entry = setup_sd.PACKAGE / "resources/skills" / name

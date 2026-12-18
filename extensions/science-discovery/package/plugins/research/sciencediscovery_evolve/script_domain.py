@@ -138,6 +138,34 @@ class ScriptError(RuntimeError):
     """The evaluator could not be run at all, which is a run-level fault."""
 
 
+def import_problem(code, allowed):
+    """Check explicit Python imports before evaluating. Not a sandbox."""
+    if allowed is None:
+        return ""
+    import ast
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError, RecursionError, OverflowError):
+        return "无法解析候选代码"
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names = [item.name for item in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                return "不允许相对导入"
+            names = [node.module]
+        elif (isinstance(node, ast.Name) and node.id == "__import__"
+              or isinstance(node, ast.Attribute) and node.attr in ("__import__", "import_module")):
+            return "不允许动态导入"
+        else:
+            continue
+        for name in names:
+            top = name.split(".", 1)[0]
+            if top not in allowed:
+                return "未授权导入 " + ascii(top)[1:-1][:60]
+    return ""
+
+
 def script_domain(
     *,
     scorecard: Mapping[str, Any],
@@ -149,6 +177,7 @@ def script_domain(
     baseline: Optional[MutableMapping[str, float]] = None,
     should_stop: Optional[Callable[[], bool]] = None,
     observations: Optional[List[List[Dict[str, Any]]]] = None,
+    on_import_rejected: Optional[Callable[[str, str], None]] = None,
 ) -> Domain:
     """Build a domain that scores a candidate by running the drafted evaluator.
 
@@ -174,6 +203,11 @@ def script_domain(
         raise ScriptError("this scorecard says it is scored by an evaluator script, but the script is empty")
 
     def evaluate(code: str, shards: Sequence[int]) -> Tuple[bool, Dict[str, Any], str]:
+        problem = import_problem(code, (criterion.get("measure") or {}).get("allowedImports"))
+        if problem:
+            if on_import_rejected:
+                on_import_rejected(code, problem)
+            return False, {SCORE_KEY: float("-inf")}, problem
         try:
             payload = _run_evaluator(
                 code, script, cases_for(shards, _total, _seed),
@@ -242,7 +276,13 @@ def script_domain(
             return 0.0
         return max(0.0, min(1.0, float(value)))
 
-    contract = _contract_of(script)
+    # ScienceDiscovery extension: expose the baseline API and metric, never
+    # evaluator source. The parent program is already in the mutation prompt.
+    contract = (
+        "Keep the public Python interface of the baseline candidate, including "
+        "names, parameters and return types. "
+        f"Metric: {metric_id}, direction: {criterion.get('direction', '')}."
+    )
 
     def prompt(program: Program) -> str:
         return mutation_prompt(
@@ -253,7 +293,8 @@ def script_domain(
             best_score=None,
             recent=(),
             script_contract=contract,
-            feedback=program.error,
+            # Evaluator diagnostics can quote arbitrary code or hidden cases.
+            feedback="Previous candidate was invalid." if program.error else "",
         )
 
     return Domain(
@@ -270,29 +311,6 @@ def script_domain(
         test_shards=_test_shards(criterion.get("measure") or {}),
         data_summary={"mode": "custom_script"},
     )
-
-
-def _contract_of(script: str) -> str:
-    """What the evaluator requires of a candidate, in the evaluator's words.
-
-    The module docstring, because that is where the drafting guidance tells the
-    model to state the interface — and it is the part of the script worth
-    showing. The whole script would also show the sample list, and a candidate
-    that has read the answer key optimises for reciting it; the docstring shows
-    the contract and keeps the answers out of the prompt.
-
-    A script with no docstring falls back to its head — a wrong contract is a
-    zero on every candidate, which is worse than a leaky prompt.
-    """
-    import ast
-
-    try:
-        doc = ast.get_docstring(ast.parse(script))
-    except SyntaxError:
-        doc = None
-    if doc and doc.strip():
-        return doc.strip()
-    return "\n".join(script.splitlines()[:40])
 
 
 def _collect_observations(

@@ -46,6 +46,19 @@ class PromptTest(unittest.TestCase):
                 new.sections[1:],
             )
 
+    def test_brief_preserves_workspace_and_host_sections(self):
+        src = Result((part("safety", "safety policies"), part("skills", "host skills")))
+        short = prompt_sd.compose(src, [], "off", "", brief=True)
+        self.assertEqual(src.sections, short.sections[1:])
+        body = short.sections[0].text
+        self.assertIn("ScienceDiscovery", body)
+        self.assertIn(prompt_sd.BASE, body)
+        self.assertNotIn("create_evolve_run", body)
+        for mode in ("off", "tree"):
+            regular = prompt_sd.compose(short, [], mode, "")
+            self.assertIn("create_evolve_run", regular.sections[0].text)
+            self.assertEqual(regular.sections[1:], src.sections)
+
     def test_expert(self):
         expert = part("identity", "A custom specialist")
         self.assertIn(

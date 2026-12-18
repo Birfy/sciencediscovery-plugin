@@ -69,6 +69,11 @@ viewer = root.parent/"StructureViewer.tsx"
 source = viewer.read_text()
 needle = "const spec = DefaultPluginUISpec();"
 assert source.count(needle) == 1
+# The unitcell preset can include coincident symmetry copies. Its raw
+# elementCount is not the number of distinct atoms in a unit cell.
+assert source.count("TEXT.molstar.atoms(atoms)") == 1
+source = source.replace("TEXT.molstar.atoms(atoms)",
+                        'crystal ? `晶胞展开 ${atoms} 个位置（可重合）` : TEXT.molstar.atoms(atoms)')
 viewer.write_text('import { PluginConfig } from "molstar/lib/mol-plugin/config.js";\n' +
     source.replace(needle, needle + """
         spec.components = { ...spec.components, remoteState: "none", disableDragOverlay: true,

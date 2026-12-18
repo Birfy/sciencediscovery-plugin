@@ -61,9 +61,9 @@ with package, archive, sync_playwright() as pw:
     parts = [Path(i.filename).name for i in archive.infolist() if "/molstar-" in i.filename and i.filename.endswith(".js")]
     assert parts and all(i.file_size <= 1024 * 1024 for i in archive.infolist() if "/assets/" in i.filename)
     loaded, failures = [], []
-    browser = pw.chromium.launch(executable_path=shutil.which("chromium"), args=["--enable-unsafe-swiftshader"])
-    page = browser.new_page(viewport={"width": 1300, "height": 820}, locale="zh-CN")
-    page.set_default_timeout(12000)
+    browser = pw.chromium.launch(executable_path=shutil.which("chromium"), headless="--headed" not in sys.argv[4:], args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"])
+    page = browser.new_page(viewport={"width": 780, "height": 720}, locale="zh-CN")
+    page.set_default_timeout(45000 if len(sys.argv) > 3 else 12000)
     page.route("**/*", serve)
     page.on("pageerror", lambda exc: failures.append(str(exc)[:160]))
     page.goto("http://localhost/index.html")
@@ -86,6 +86,23 @@ with package, archive, sync_playwright() as pw:
             page.locator(".molstar-close").click()
         head.wait_for(state="detached")
         page.locator(".stage canvas").first.wait_for()
+    # Optional real CIF Core sample. A symmetry-expanded Mol* unit cell can
+    # contain multiple copies of the same physical sites.
+    if len(sys.argv) > 3:
+        crystal = Path(sys.argv[3])
+        page.locator('input[type=file]').set_input_files(crystal)
+        meta = page.locator(".molstar-head-meta")
+        meta.filter(has_text="个位置（可重合）").wait_for()
+        print("automatic unit cell", meta.inner_text(), flush=True)
+        page.locator(".molstar-close").click()
+        page.get_by_text("个输入位点", exact=False).first.wait_for()
+        page.get_by_role("button", name="查看晶胞", exact=True).click()
+        meta.filter(has_text="个位置（可重合）").wait_for()
+        page.keyboard.press("Escape")
+        meta.wait_for(state="detached")
+        page.locator('input[type=file]').set_input_files(sample)
+        open_view.wait_for()
+        assert not page.locator("dialog.inspect").count()
     assert all(loaded.count(n) == 1 for n in parts + ["molstar.css"]), loaded
     assert not failures, failures
     browser.close()

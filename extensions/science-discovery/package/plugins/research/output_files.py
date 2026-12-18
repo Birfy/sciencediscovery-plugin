@@ -369,6 +369,28 @@ async def document(ops, name, *, viewer=False):
     )
 
 
+async def listed_structure(ops, task, name):
+    """Preview only the host-visible path when an idle task has no cwd."""
+    sid = ops.session_context.session_id
+    path = (await listed_entries(ops, {"preview": name})).get("preview")
+    if not path or not path.startswith(("outputs/", "work/")):
+        return None, "当前任务中没有唯一匹配的文件，请核对 work/ 或 outputs/ 下的完整路径。"
+    reply = await ops.session.read_file(path=path)
+    if reply.get("status") not in {"unsupported", "ready", "too_large"}:
+        return None, "宿主未允许预览此文件，请核对文件路径和访问权限。"
+
+    async def bound():
+        return (ops.session_context.session_id == sid
+                and await structures.task_root(ops) == task
+                and ops.session_context.session_id == sid)
+
+    if await bound():
+        result = await asyncio.to_thread(_structure, task, None, path)
+        if await bound():
+            return result
+    return None, "会话或工作区已切换，请在原会话中重新打开文件。"
+
+
 async def resolve(ops, name):
     try:
         name = reference_name(name)
@@ -384,6 +406,8 @@ async def resolve(ops, name):
             except (RuntimeError, ValueError, AttributeError):
                 cwd = None
             if task:
+                if cwd is None:
+                    return await listed_structure(ops, task, name)
                 short = relative(name, str(task))
                 if short and short.startswith(("outputs/", "work/")):
                     return await asyncio.to_thread(_structure, task, None, short)

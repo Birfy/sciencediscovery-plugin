@@ -218,3 +218,32 @@ class ProgramBudget(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(answer.await_count, 2)
         self.assertEqual(result["modelTokens"], 6)
         self.assertEqual(rpc.await_args.kwargs["replies"], {"d": {"budgetExhausted": True}})
+
+
+class ProgramStopTests(unittest.TestCase):
+    def setUp(self):
+        self.job = dict(stop="target_reward", attempts=1, metric="mae", direction="minimize",
+                        winner=1, id="first", version=2, scorecard="hash",
+                        nodes=[dict(index=0, score=.9),dict(index=1, score=1., gateValue=1.25e-17)])
+
+    def test_target_report_does_not_infer_zero(self):
+        note = experiment.target_note(self.job)
+        self.assertIn("达到目标", note)
+        self.assertIn("1.25e-17", note)
+        self.assertEqual(experiment.target_note(dict(self.job, stop="")), "")
+        self.assertEqual(experiment.target_note(dict(self.job, stop="budget_exhausted")), "")
+        for value in (None, float("nan"), False, 0):
+            self.job["nodes"][1]["gateValue"] = value
+            self.assertNotIn("原值", experiment.target_note(self.job))
+
+    def test_previous_run_matches_exact_job_and_does_not_duplicate_stop(self):
+        old = dict(kind="program", status="done", result="留出测试完成。", version=2,
+                   jobId="first", scorecard="hash")
+        state = dict(experiments=[self.job])
+        record = experiment.historical_summary(state, old)
+        self.assertEqual(experiment.historical_summary(state, record), record)
+        self.assertEqual(record["attempts"], 1)
+        self.assertEqual(record["stopReason"], "target_reward")
+        self.assertIn("1.25e-17", record["result"])
+        self.assertNotIn("stopReason", old)
+        self.assertEqual(experiment.historical_summary(dict(experiments=[]), old), old)

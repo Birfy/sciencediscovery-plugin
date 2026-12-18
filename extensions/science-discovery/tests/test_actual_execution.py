@@ -97,6 +97,45 @@ class Projectless(unittest.IsolatedAsyncioTestCase):
         self.lookup = registry.start()
         self.addCleanup(registry.stop)
 
+    def idle(self):
+        self.ops.session.cwd.return_value = None
+        (self.root / ".session_id").write_text("test")
+        self.ops.session.files = AsyncMock(return_value=dict(status="ready", treeData=[
+            dict(kind="file", path="outputs/1UBQ.pdb")
+        ]))
+        self.ops.session.read_file = AsyncMock(return_value=dict(status="unsupported"))
+
+    async def test_idle_preview(self):
+        self.idle()
+        for path in ("outputs/1UBQ.pdb", "1UBQ.pdb", str(self.file)):
+            self.assertEqual((await output_files.read(self.ops, path))["content"], self.file.read_text())
+        self.ops.session.read_file.assert_awaited_with(path="outputs/1UBQ.pdb")
+
+    async def test_idle_preview_checks_host(self):
+        self.idle()
+        for status in ("missing", "forbidden", "unavailable", "error"):
+            self.ops.session.read_file.return_value = dict(status=status)
+            self.assertIsNone(await output_files.read(self.ops, "1UBQ.pdb"))
+        self.ops.session.read_file.reset_mock()
+        self.ops.session.files.return_value["treeData"].append(dict(kind="file", path="work/1UBQ.pdb"))
+        self.assertIsNone(await output_files.read(self.ops, "1UBQ.pdb"))
+        self.ops.session.files.return_value["treeData"].clear()
+        self.assertIsNone(await output_files.read(self.ops, "outputs/1UBQ.pdb"))
+        self.ops.session.read_file.assert_not_awaited()
+
+    async def test_idle_preview_requires_same_binding(self):
+        self.idle()
+        marker = self.root / ".session_id"
+        marker.write_text("other")
+        self.assertIsNone(await output_files.read(self.ops, "1UBQ.pdb"))
+        marker.write_text("test")
+        def change(**kwargs):
+            self.ops.session_context.session_id = "other"
+            return dict(status="unsupported")
+        self.ops.session.read_file.side_effect = change
+        self.assertIsNone(await output_files.read(self.ops, "outputs/1UBQ.pdb"))
+        self.ops.session.read_file.assert_awaited_once()
+
     async def test_first_click_csv_waits_for_cwd(self):
         self.ops.session.cwd.side_effect = [None, str(self.cwd)]
         self.ops.session.read_file = AsyncMock(

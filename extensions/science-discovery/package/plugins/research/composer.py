@@ -52,6 +52,101 @@ def message(text):
     ] if isinstance(skills, list) else []
 
 
+# A whole, short question about the selected control is navigation. Never
+# classify a research question ("怎么用数值积分验证…") by a prefix alone.
+_USAGE = re.compile(
+    r"(?:请问)?(?:这个|这个功能|这个技能)?(?:怎么用|咋用|如何使用|是什么|是啥|什么意思|"
+    r"有什么用|怎么开始|如何开始|怎么操作|怎么使用|使用说明|帮助|help)(?:啊|呀|呢|吗)?[?？。!！]*",
+    re.I,
+)
+
+
+def usage_question(text):
+    return bool(_USAGE.fullmatch(text.strip(" \t\r\n：:\u200b\ufeff")))
+
+
+def skill_control(mode, body):
+    """Short controls after a skill chip are neither a topic nor a new design."""
+    if mode not in ("tree", "evolve", "literature"):
+        return False
+    body = body.strip(" \t\r\n：:\u200b\ufeff")
+    if conversational_reply(body, []):
+        return True
+    # A bare command in the active task still goes through its usual approval
+    # checks. A chip or a task prefix starts a design, never grants approval.
+    return bool(re.fullmatch(
+        r"(?:确认[，, ]*继续|确认检查点\s*[123](?:/4)?(?:[，, ]*继续)?|"
+        r"确认并启动|启动实验|确认运行|开始搜索|核对预算|启动研究|开始研究|"
+        r"继续研究|继续下一轮|连续运行|检索并启动|运行全部轮次)[。！!]*", body
+    ))
+
+
+def usage_chip(query):
+    """Only route non-mutating help and controls if beta1 dropped the skill list."""
+    text = query.lstrip("/\ufeff\u200b")
+    for name, mode in SKILLS.items():
+        if mode in ("tree", "evolve", "literature") and text.startswith(name):
+            body = text[len(name):]
+            if usage_question(body) or skill_control(mode, body):
+                return name
+    return None
+
+
+def old_controls_question(query):
+    """Only questions about the two retired controls, not project phases."""
+    if len(query) > 100:
+        return False
+    text = re.sub(r'[「」“”‘’"\s]', "", query).rstrip("?？。！!")
+    if text in ("科研阶段怎么用", "科研接续怎么用", "接续研究怎么用"):
+        return True
+    return bool(re.fullmatch(
+        r"(?:这些功能我?(?:都)?不知道(?:怎么|咋)用[，,。]?)?"
+        r"(?:那个|旧版的|科研|SD的)?阶段(?:和|、|跟|与|及|/|，)接续(?:这两个按钮|两个按钮)?"
+        r"(?:(?:根本|都)?不知道)?(?:是啥|是什么|什么意思|是什么意思|怎么用|咋用|有什么用|怎么操作)?"
+        r"(?:啊|呀|呢)?[，,。?？]?(?:原(?:来|版)的?(?:SD|ScienceDiscovery)(?:里|里面|中)?(?:也)?有吗)?",
+        text, re.I,
+    ) and re.search(r"啥|什么|怎么|咋|有吗", text))
+
+
+def evolve_usage(query):
+    """A question about running the experiment is not a request to create one."""
+    return bool(re.search(
+        r"(?:先别|不要|暂不|别|无需|不想|不需要)(?:自动|真的|实际)?(?:创建|启动|运行|执行|提交)(?:实验|搜索|任务)?(?=[，,。！？!?\s]|$)"
+        r"|(?:会不会|是否会|会自动|需要我|要不要|要先|需要先).{0,15}(?:确认|启动|运行|执行|清单|费用|扣费)"
+        r"|(?:会|能|要|可以)(?:自动)?(?:启动|运行|执行|扣费|确认)(?:实验|搜索)?吗"
+        r"|(?:会不会|是否|要不要|需要|会|要|怎么|如何).{0,8}(?:扣费|付费|花钱|收费|消耗多少|多少(?:钱|额度|费用|\s*tokens?))"
+        r"|(?:会不会|是否|要不要|会|要)?(?:消耗|花费|花|用掉|扣除)多少(?:钱|额度|费用|\s*tokens?)"
+        r"|(?:收费|扣费|付费|花钱)(?:吗|么|不)[啊呀呢？?。！!]*$"
+        r"|(?:是怎么回事|怎么用|是什么意思|有啥用|有什么用|行不行|可不可以|可以吗)[啊呀呢？?。！!]*$",
+        query, re.I,
+    ))
+
+
+def node_request(body):
+    """Match a full request for an experiment, not a mention of a hypothesis."""
+    if not body or evolve_usage(body) or body.endswith(("？", "?")):
+        return None
+    return re.fullmatch(
+        r"(?:请)?(?:帮我)?(?:(?:用|使用|通过|调用)\s*(?P<method>puct|openevolve|evolve(?:-design)?)\s*)?"
+        r"(?:自动验证|验证|检验|实测)(?:研究树(?:的)?)?(?P<focus>当前(?:选中(?:的)?)?|这个)?节点"
+        r"(?:[ \t]*#?[ \t]*(?P<number>[0-9]+))?"
+        r"(?:\s*[，,:：。]\s*(?P<goal>.*))?", body.strip(), re.I | re.S
+    )
+
+
+def evolve_request(query):
+    """An explicit iterative optimisation request, not an algorithm question."""
+    node = node_request(query)
+    if node and node["method"] and (node["number"] or node["focus"]):
+        return True
+    return bool(re.match(
+        r"^(?:请|麻烦)?(?:帮我|给我)?(?:用|使用|通过|调用|启动|运行|发起)\s*"
+        r"(?:一次|一个)?(?:evolve-design|程序演进实验|openevolve|puct|evolve)\s*"
+        r"(?:技能|实验|搜索)?[，,：: ]*(?:帮我)?(?:优化|改进|迭代|最小化|最大化|设计|寻找|求解|提高|降低|比较|改写|压缩).+",
+        query, re.I | re.S
+    ) and not evolve_usage(query) and not re.search(r"能否|[？?]$", query))
+
+
 def flattened_entry(query, state):
     """Recognise only the two start intents when beta1 drops the skill list.
 
@@ -67,6 +162,9 @@ def flattened_entry(query, state):
     name, body = hit.groups()
     if body.startswith(("是什么", "怎么用", "是什么意思", "有什么", "的", "为什么", "如何使用", "报错")):
         return None
+    if (name == "evolve-design" and d.get("status") == "unsupported" and "missingGoal" in d
+            and re.match(r"补充条件[：:]", body)):
+        return name
     if name == "evolve-design" and d.get("status") == "design" and d.get("step"):
         return None
     if body[0] in "：:":
@@ -74,7 +172,30 @@ def flattened_entry(query, state):
         return name if task and not task.startswith("-") else None
     if name == "idea-tree-team":
         return name if re.search(r"登记课题|[？?]$|^(?:研究|比较|分析|探索|请展开)", body) else None
-    return name if re.match(r"(?:请)?(?:改写|优化|压缩|改进|迭代|比较|最小化|最大化)", body) else None
+    return name if (node_request(body) or evolve_request(body) or re.match(
+        r"(?:请)?(?:帮我)?(?:改写|优化|压缩|改进|迭代|比较|最小化|最大化|设计|求解|寻找|提高|降低)", body
+    )) else None
+
+
+def brief_turn(query, skills, state):
+    """Skip SD schemas only for a social turn or an explicit no-tool instruction.
+
+    No general topic classifier. All other messages keep model-driven discovery.
+    A quoted example, question or instruction about just one tool is not an opt-out.
+    """
+    if skills or not query:
+        return None
+    if re.fullmatch(r"(?:你好|您好|嗨|谢谢(?:你)?|多谢|早上好|晚上好|hi|hello|thanks|thank you)[。！!~～]*",
+                    query.strip(), re.I):
+        return "social"
+    if re.search(
+        r"(?:^|[，,。；;！!])\s*(?:请|本轮|这次|本次)?(?:不要|禁止|请勿|勿|别|不允许)\s*"
+        r"(?:调用|使用|用)(?:任何)?工具(?=$|[，,。；;！!])"
+        r"|(?:^|[.,;!])\s*(?:please )?(?:do not|don't|never) (?:use|call) (?:any )?tools(?=$|[.,;!])",
+        query.strip(), re.I,
+    ):
+        return "no_tools"
+    return None
 
 
 def conversational_reply(query, skills):
@@ -94,6 +215,8 @@ def command(query, skills):
         body = query.lstrip("：: \u200b\ufeff")
         if SKILLS[selected] == "tree":
             body = re.sub(r"^(?:请展开)?研究树\s*[:：]\s*", "", body)
+        if selected in ("evolve-design", "sd-evolve-design"):
+            body = body.removeprefix("/" + selected).lstrip("：: \u200b\ufeff")
         return SKILLS[selected], body
     match = re.match(
         r"^(?:/sd\s+|请展开)?(研究树|文献调研|证据复核|实验设计|数据分析|研究报告|evolve)\s*[:：]\s*(.+)$",

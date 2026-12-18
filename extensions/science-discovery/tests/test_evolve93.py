@@ -1,6 +1,6 @@
 import asyncio, json, os, sys, threading, unittest
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from types import SimpleNamespace as NS
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -95,14 +95,59 @@ class Compression(unittest.IsolatedAsyncioTestCase):
             threading.Event(),
         )
         self.assertEqual(job["holdout"]["count"], 2)
-        self.assertLess(job["holdout"]["size"], job["reference"]["size"])
+        # Editing codec.py changes these shards. Check the actual winner
+        # on unseen bytes, without assuming that every run beats its seed.
+        samples = codec.corpus(Path(codec.__file__).read_bytes())
+        winner = job["nodes"][job["winner"]]
+        self.assertEqual(job["holdout"], codec.measure(winner["config"], samples[6:]))
+        self.assertEqual(job["reference"], codec.measure(d["base"], samples[6:]))
+        self.assertEqual(winner["size"], min(n["size"] for n in job["nodes"]))
         with self.assertRaises(ValueError):
             codec.search(
                 d, codec.corpus(bytes(4096)), None, lambda n: None, threading.Event()
             )
 
+    def test_local_search_can_improve_a_poor_baseline(self):
+        blocks = codec.corpus((Path(__file__).parents[1] / "package" / "LICENSE").read_bytes())
+        for algorithm in ("puct", "openevolve"):
+            plan = ex.create(self.s, "无损压缩", dict(algorithm=algorithm))
+            seed = ("zlib", 1, "delta")
+            plan.update(base=seed, local=True, rounds=12, probe=codec.probe(blocks, seed))
+            job = codec.search(plan, blocks, None, lambda n: None, threading.Event())
+            self.assertLess(job["holdout"]["size"], job["reference"]["size"])
+            self.assertEqual(len({tuple(n["config"]) for n in job["nodes"]}), 13)
+            self.assertEqual(job["calls"], 0)
+            for i, node in enumerate(job["nodes"][1:], 1):
+                parent = job["nodes"][node["parent"]]
+                previous = [dict(config=n["config"], gateBytes=n["size"]) for n in job["nodes"][:i]]
+                expected = codec.local_variant(parent["config"], previous)
+                self.assertEqual(tuple(node["config"]), expected)
+
+    def test_parent_and_observed_sizes_affect_local_proposal(self):
+        previous = [dict(config=(c, level, "raw"), gateBytes=size)
+                    for c, level, size in (("zlib", 6, 50), ("bz2", 9, 75), ("lzma", 3, 65))]
+        a, b, c = (row["config"] for row in previous)
+        self.assertEqual(codec.local_variant(a, previous)[0], "zlib")
+        self.assertEqual(codec.local_variant(b, previous)[0], "bz2")
+        for mode in ("delta", "even"):
+            previous.append(dict(config=("zlib", 9, mode), gateBytes=100))
+        self.assertEqual(codec.local_variant(a, previous)[0], "lzma")
+        previous[1]["gateBytes"] = 60
+        self.assertEqual(codec.local_variant(a, previous)[0], "bz2")
+        with self.assertRaises(ValueError):
+            codec.local_variant(("zlib", 2, "raw"), previous)
+
     async def test_no_implicit_text(self):
-        self.assertTrue(await self.send("/evolve-design 改进计算程序"))
+        # This case exercises the missing-input branch, never a configured
+        # desktop model. A valid program design has its own positive tests.
+        pkg = ex.__package__
+        with (patch(pkg + ".assist.session_model", AsyncMock(return_value="test")),
+              patch(pkg + ".assist.configured_model", return_value={}),
+              patch(pkg + ".runtime_client.model_answer",
+                    AsyncMock(return_value={"content": '{"missing":"需要可测量的目标"}'})) as model):
+            self.assertTrue(await self.send("/evolve-design 改进计算程序"))
+            model.assert_awaited_once()
+        self.assertEqual(self.s["design"]["missingGoal"], "改进计算程序")
         await self.send("确认")
         self.assertEqual(self.s["design"]["status"], "unsupported")
 

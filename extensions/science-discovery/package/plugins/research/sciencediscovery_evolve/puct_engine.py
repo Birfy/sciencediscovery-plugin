@@ -265,6 +265,7 @@ class PuctEngine:
             # again, which is the point of having cut one.
             try:
                 domain = script_domain(
+                    on_import_rejected=spec.on_import_rejected,
                     scorecard=spec.scorecard,
                     script=spec.script,
                     capability=spec.sandbox,

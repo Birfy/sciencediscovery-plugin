@@ -1,6 +1,7 @@
 """SD measurement domain for bounded, executable lossless codecs. No eval or shell."""
 
 import bz2, zlib, lzma, json, hashlib, tempfile, threading
+from itertools import product
 from pathlib import Path
 from . import lab
 
@@ -88,6 +89,39 @@ def label(c):
     return f"{c[0]} · {c[1]} · " + dict(raw="原样", delta="差分", even="奇偶分列")[c[2]]
 
 
+def local_variant(parent, measurements):
+    """Mutate the engine-selected parent using only already measured gate data.
+
+    Try every codec, then cover pairs of codec and reversible transform.
+    Prefer nearby pairs, breaking ties by observed bytes, then compression
+    level. No candidate is scored speculatively and no holdout data enters.
+    """
+    parent = tuple(parent)
+    seen = {tuple(row["config"]): row["gateBytes"] for row in measurements}
+    if parent not in seen:
+        raise ValueError("unmeasured parent")
+    families, pairs = {}, {}
+    for (name, _, mode), size in seen.items():
+        families[name] = min(size, families.get(name, size))
+        pairs[name, mode] = min(size, pairs.get((name, mode), size))
+
+    def rank(candidate):
+        name, level, mode = candidate
+        pair = name, mode
+        return (
+            name in families,
+            pair in pairs,
+            name != parent[0],
+            mode != parent[2],
+            pairs.get(pair, families.get(name, 0)),
+            -level,
+            candidate,
+        )
+
+    space = product(("zlib", "bz2", "lzma"), range(1, 10), ("raw", "delta", "even"))
+    return min((c for c in space if valid(c) and c not in seen), key=rank)
+
+
 def search(plan, blocks, choose, progress, stop):
     from .sciencediscovery_evolve.engine import RunSpec
     from . import engines, programs
@@ -100,21 +134,7 @@ def search(plan, blocks, choose, progress, stop):
         raise programs.ExperimentError(
             "候选来源与授权不一致，请重新确认模型或本地模式。"
         )
-    variants = [
-        ("bz2", 9, "raw"),
-        ("lzma", 3, "raw"),
-        ("zlib", 9, "delta"),
-        ("zlib", 9, "raw"),
-        ("lzma", 1, "delta"),
-        ("bz2", 5, "even"),
-    ]
-    variants.extend(
-        (a, b, c)
-        for a in ("zlib", "lzma", "bz2")
-        for c in ("raw", "delta", "even")
-        for b in (1, 2, 3, 6, 9)
-        if valid((a, b, c))
-    )
+    parents = {}
     known = {source(seed).strip(): seed}
     emitted = set()
     seedcode = source(seed).strip()
@@ -177,7 +197,10 @@ def search(plan, blocks, choose, progress, stop):
                 if stop.is_set():
                     raise InterruptedError
                 if choose is None:
-                    c = next(x for x in variants if x not in known.values())
+                    # OpenEvolve appends inspiration text after the domain JSON.
+                    context, _ = json.JSONDecoder().raw_decode(prompt)
+                    c = local_variant(context["parent"], context["measurements"])
+                    parents[c] = tuple(context["parent"])
                 else:
                     if total >= plan["rounds"] or invalid:
                         raise programs.ExperimentError("已达到模型调用预算。")
@@ -294,6 +317,11 @@ def search(plan, blocks, choose, progress, stop):
         raise programs.ExperimentError(
             "有效候选数与确认的扩展预算不符，本轮不生成成果。"
         )
+    if choose is None:
+        by_index = {n["index"]: tuple(n["config"]) for n in nodes}
+        for n in nodes:
+            if n["index"] and parents[by_index[n["index"]]] != by_index.get(n["parent"]):
+                raise programs.ExperimentError("候选来源和搜索树的父节点不一致，未生成成果。")
     win = next(n for n in nodes if n["index"] == end["bestNodeIndex"])
     return dict(
         id=rid,

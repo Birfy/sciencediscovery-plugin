@@ -1,10 +1,13 @@
+import {cifTrajectoryFormat} from "../molecular";
 import {InspectStructure} from "./InspectStructure";
 import {canvasStructure} from "./CanvasStructure";
 import {useEffect,useRef,useState} from "react";
 export default function Geometry({content,format,name}){
+ const crystal=format==="cif" && cifTrajectoryFormat(content)==="cifCore";
  const ref=useRef(null),viewer=useRef(null),stats=useRef(null);
  const [mode,choose]=useState("auto"),[warn,setWarn]=useState("");
  const [software,setSoftware]=useState(false);
+ const [ready,setReady]=useState(false);
  const [expanded,expand]=useState(false);
  const toggle=useRef(null), start=useRef(null), detail=useRef(null);
  function inspect(atom){
@@ -59,7 +62,7 @@ export default function Geometry({content,format,name}){
  }
  useEffect(()=>{
    let v;
-   expand(false); inspect(null); setWarn(""); choose("auto"); setSoftware(false);
+   expand(false); setReady(false); inspect(null); setWarn(""); choose("auto"); setSoftware(false);
    stats.current.textContent="";
    const type=/\.pqr$/i.test(name)?"pqr":format;
    try{
@@ -71,11 +74,12 @@ export default function Geometry({content,format,name}){
      v.addModel(content,mode,{keepH:true});
      const atoms=v.selectedAtoms({});
      if(!atoms.length || atoms.some(a=>![a.x,a.y,a.z].every(Number.isFinite)))throw Error("无法识别结构记录");
-     stats.current.textContent=mode.toUpperCase()+"　·　"+atoms.length.toLocaleString()+" 个原子";
+     stats.current.textContent=mode.toUpperCase()+"　·　"+atoms.length.toLocaleString()+(crystal?" 个输入位点":" 个原子");
      v.setHoverable({},true,atom=>inspect(atom),()=>inspect(null));
      style(v,"auto");v.zoomTo();v.render();
      const resize=new ResizeObserver(()=>{v.resize();v.render()});
      resize.observe(ref.current);
+     setReady(true);
      return ()=>{resize.disconnect();v.clear();viewer.current=null};
    }catch{
      try{v?.clear()}catch{}
@@ -85,7 +89,7 @@ export default function Geometry({content,format,name}){
        const cpu=canvasStructure(ref.current,content,type,inspect);
        viewer.current=cpu;
        setSoftware(true);
-       stats.current.textContent=type.toUpperCase()+"　·　"+cpu.count.toLocaleString()+" 个原子　·　兼容渲染";
+       stats.current.textContent=type.toUpperCase()+"　·　"+cpu.count.toLocaleString()+(crystal?" 个输入位点":" 个原子")+"　·　兼容渲染";
        return ()=>{cpu.clear();viewer.current=null};
      }catch{
        setWarn("无法读取结构，请检查文件格式与原子坐标，或切换至源文。");
@@ -97,9 +101,10 @@ export default function Geometry({content,format,name}){
   <div className="tools"><span ref={stats}/><select aria-label="显示方式" value={mode} onChange={e=>{choose(e.target.value);style(viewer.current,e.target.value)}} disabled={!!warn}>
   <option value="auto">自动</option>{!software && <option value="cartoon">丝带</option>}<option value="stick">球棍</option><option value="sphere">{software?"球体":"空间填充"}</option><option value="line">线框</option></select>
   <button onClick={()=>{viewer.current.zoomTo();viewer.current.render()}} disabled={!!warn}>居中</button>
-  {!software && !warn && <InspectStructure {...{name,content,format}}/>}
+  {ready && !software && !warn && <InspectStructure {...{name,content,format,crystal}}/>}
   <button type="button" ref={toggle} aria-expanded={expanded} disabled={!!warn}
     onClick={()=>{inspect(null);expand(!expanded)}}>{expanded?"退出放大":"放大查看"}</button></div>
+  {crystal && !warn && <small>{software?"兼容模式仅显示输入位点，查看晶胞需要 WebGL。":"此处显示文件中的位点。点「查看晶胞」按对称性展开，重合位置可能重复计数。"}</small>}
   {warn?<p role="alert">{warn}</p>:null}
   <div className="stage" ref={ref} hidden={!!warn} onPointerDownCapture={down} onPointerMoveCapture={move}
     onPointerUpCapture={up} onPointerCancelCapture={()=>{start.current=null}}/>

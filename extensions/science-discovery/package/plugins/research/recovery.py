@@ -57,6 +57,27 @@ def clean(state):
     data = {k: state[k] for k in FIELDS if k in state}
     # Only restore a passive view over this session's saved data. Never
     # replay an export, reopen a file, or join other sessions on upgrade.
+    # Keep navigation only when it refers to retained records. Source
+    # confirmations, file access and execution approvals stay ephemeral.
+    versions = data.get("versions") or []
+    selected = state.get("version")
+    if data.get("page") == "versions" and versions:
+        if selected is None:
+            selected = versions[-1]["id"]
+        record = next((v for v in versions if type(selected) is int and v["id"] == selected), None)
+        if record:
+            data["version"] = selected
+            detail = state.get("detail")
+            if detail in ("read", "trace", "diff", "sources"):
+                data["detail"] = detail
+            if detail == "diff":
+                other = state.get("against")
+                if type(other) is int and other != selected and any(v["id"] == other for v in versions):
+                    data["against"] = other
+            if detail == "sources":
+                index = state.get("source_index")
+                if type(index) is int and 0 <= index < len(record.get("sources") or []):
+                    data["source_index"] = index
     if state.get("reader") == "@memory":
         data["reader"] = "@memory"
         center = state.get("memory_center")
@@ -139,6 +160,11 @@ async def get(ops, ref):
         try:
             saved = await asyncio.to_thread(read, path)
             if saved is not None:
+                # Old checkpoints have already dropped approvals. Explain
+                # this only on the fallback path, not every ordinary render.
+                d = saved.get("design") if ref.scope == "session" and isinstance(saved, dict) else None
+                if isinstance(d, dict) and d.get("status") == "design" and d.get("step") == 1:
+                    d["restoredDesign"] = True
                 return StateSnapshot(True, saved, snap.version)
         except (ValueError, OSError) as exc:
             log.warning("SD recovery skipped (%s)", type(exc).__name__)
