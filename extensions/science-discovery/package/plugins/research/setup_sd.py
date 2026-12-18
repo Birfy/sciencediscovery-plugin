@@ -879,12 +879,7 @@ async def provision():
     try:
         runtime = await asyncio.to_thread(runtime_env.prepare, STATE_DIR)
     except Exception as exc:
-        reason = {
-            "isolation": "隔离环境校验失败",
-            "venv": "无法创建专用 Python 环境，请检查 venv 支持",
-            "wheels": "依赖安装失败，请检查 PyPI 连接、pip 及磁盘空间",
-            "probe": "依赖验证失败，请检查安装包完整性",
-        }.get(str(exc), "无法准备运行环境，请检查 Python 和目录权限")
+        reason = runtime_env.explain(exc)
         result = dict(failed=["runtime"], stage=reason)
         publish(result)
         return result

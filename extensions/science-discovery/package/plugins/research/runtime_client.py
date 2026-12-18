@@ -36,6 +36,52 @@ async def compatible(rpc, algorithm):
     )
 
 
+_numerical_status = ""
+_numerical_task = None
+
+
+def numerical_status():
+    from . import runtime_env
+    env = runtime_env.selected_dataset(setup_sd.STATE_DIR)
+    label = "手动安装" if env == runtime_env.manual_directory(setup_sd.STATE_DIR) else "自动安装"
+    if _numerical_task and not _numerical_task.done():
+        return "正在检查依赖，首次安装可能需要几分钟。", True
+    if _numerical_status:
+        return _numerical_status, False
+    if (env / ".verified").is_file():
+        return f"{label} · 已有环境，可重新检查。", False
+    return "首次验证数据集时自动安装，也可以提前安装。", False
+
+
+async def prepare_numerical():
+    from . import runtime_env
+    global _numerical_status
+    try:
+        exe = await asyncio.to_thread(runtime_env.prepare_dataset, setup_sd.STATE_DIR)
+    except Exception as exc:
+        _numerical_status = runtime_env.explain(exc)
+        raise programs.ExperimentError("数据集环境：" + _numerical_status) from exc
+    label = "手动安装" if exe.parent.parent == runtime_env.manual_directory(setup_sd.STATE_DIR) else "自动安装"
+    _numerical_status = label + " · 数值依赖与引擎导入自检通过。"
+    return exe
+
+
+async def check_numerical(refresh):
+    """Keep beta1's render permission alive until the final update."""
+    global _numerical_task
+    if _numerical_task and not _numerical_task.done():
+        return
+    _numerical_task = asyncio.current_task()
+    try:
+        await refresh()
+        await prepare_numerical()
+    except programs.ExperimentError:
+        pass  # numerical_status provides the sanitized result.
+    finally:
+        _numerical_task = None
+    await refresh()
+
+
 SINGLE_CALLS = frozenset({"memory_graph", "python_run", "evolve_probe"})
 
 
@@ -63,19 +109,10 @@ async def verified_channel(host, kind, payload):
         else "runtime"
     )
     plan = payload.get("plan", {})
-    if kind in ("evolve_probe", "evolve_run") and (plan.get("dataset") or plan.get("testGate")):
+    if kind in ("evolve_probe", "evolve_run") and plan.get("dataset"):
         # Provision before submitting a ticket. The basic MCP environment and
         # WorkSwarm stay usable even if no compatible numerical wheels exist.
-        from . import runtime_env
-        import sys
-        try:
-            root = setup_sd.STATE_DIR
-            await asyncio.to_thread(runtime_env.prepare, root, dataset=True)
-            exe = runtime_env.interpreter(runtime_env.directory(root, sys.executable, True))
-        except Exception as exc:
-            raise programs.ExperimentError(
-                "实验依赖安装或自检失败。请检查 PyPI 连接和 Python 版本后重新验证。"
-            ) from exc
+        exe = await prepare_numerical()
         await require_service(host)
         async with current_session(executable=str(exe)) as fresh:
             if not await compatible(fresh, algorithm):

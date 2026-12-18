@@ -1,5 +1,40 @@
 # ScienceDiscovery 科研工作区
 
+## Evolve 的 Python 与执行环境
+
+WorkSwarm 管理本地 stdio MCP 服务 `sdresearch`。PUCT、OpenEvolve、Idea Tree 由该服务加载，不各自常驻一个服务。基础依赖自检通过时可复用宿主 Python，缺少依赖时插件在用户目录创建自己的虚拟环境。宿主自带的终端权限和科研评估用的隔离进程各自独立。
+
+| 模式 | 首次验证时发生什么 |
+|---|---|
+| `custom_script` | 通过基础科研服务执行单独的候选和评估器。项目依赖不会自动装入宿主。 |
+| `test_gate` | 标准库测试套件使用基础科研服务，不再强制安装数据集数值包。 |
+| `dataset_metric` | 首次验证准备独立的 Python 虚拟环境，按锁文件安装 NumPy、pandas、SciPy、scikit-learn 及科研服务依赖。验证或搜索时使用临时 MCP 进程，结束后释放，环境保留供后续复用。 |
+
+候选和评估器在临时目录运行，Linux 用 bubblewrap，macOS 用 sandbox-exec。虚拟环境用于分隔依赖，不提供操作系统隔离。只运行受信任的程序。插件不会执行模型提出的任意 pip 安装指令。
+
+### 安装、检查和重试
+
+安装本版后打开「科研笔记 → 工具与资源 → 数据集实验环境 → 安装或检查依赖」。常规「后端自检」和数值环境检查分开。检查通过后回到原实验核对文件并点「重新验证」。锁文件报错时不要禁用哈希校验。
+
+使用默认目录的 macOS 或 Linux 也可在终端预装，需 Python 3.12 和 venv。命令调用已安装插件中的脚本，无需修改宿主或激活环境。
+
+```bash
+SD="$HOME/.jiuwenswarm/extension_pkgs/science.discovery.native/0.9.216/plugins/research"
+python3.12 -I "$SD/runtime_env.py" install-dataset
+```
+
+目标目录为 `~/.local/share/science.discovery.native/venvs/manual-<锁文件摘要>`，在通过自检后优先使用。自动安装和手动安装的目录分开。自动安装成功时不需要再手动创建一份。包锁变化后需重新检查。
+
+内网机器可使用离线包。在同操作系统、CPU 架构与 Python 版本的联网机器上，指定同版本 SD 目录，执行以下命令，复制整个 wheelhouse 目录到目标机器。请勿跨平台混用。
+
+```bash
+python3.12 -m pip download --only-binary=:all: --require-hashes -d wheelhouse -r "$SD/runtime-requirements.txt" -r "$SD/dataset-requirements.txt"
+# 在目标机上设好 SD 并切换到 wheelhouse 的父目录
+python3.12 -I "$SD/runtime_env.py" install-dataset --wheelhouse "$PWD/wheelhouse"
+```
+
+出现 `wheel` 时核对版本和平台，`certificate` 检查证书，`proxy` 检查代理，`permission` 检查用户目录写权限。安装和验证不会执行研究任务，也不会自动恢复上次确认。
+
 **评估器试跑出错**　自定义脚本的基线和后续候选在临时目录都叫 candidate.py。只改评估器后，点「重新验证」读取改动，审阅代码后再次点「重新验证」试跑。修改了清单或其他文件时请重新提交清单。
 
 **核对一次实验**　打开「成果 → 溯源」。会话自动生成并保留完整源码的实验可直接查看基线、优选、评估器和运行记录，点「对比基线」检查改动。「查看设计、读数与校验值」显示评估条件和文件摘要。
@@ -134,13 +169,13 @@
 
 在主会话要求使用已授权的宿主文献工具，或输入 `查文献 host：urban heat island`。授权的是 arXiv 编号查询时只传编号。模型在写报告等阶段实际调用检索也会按轮次保存题录、来源、失败原因和工具轨迹。未检索的轮次不重复挂载上一轮题录。同一条查文献指令只查一次，失败后另发消息重试。多次检索的相同 DOI 或同源编号合并，保留各次命中的编号。检索结果与主动保存的证据分别导出。
 
-0.9.214 检查已连接的本地 MCP。对科研数据源的 40 项工具，名称（连字符与下划线视为等价）、说明、输入和输出结构均一致时，优先保留宿主工具。插件只在 sdsources 补充其余项。新旧连接切换后请完全退出并重启 WorkSwarm。若原提供方离线，已省略的工具不会静默切换回来。恢复该连接后，在科研笔记的「工具与资源」重新自检。
+0.9.216 检查已连接的本地 MCP。对科研数据源的 40 项工具，名称（连字符与下划线视为等价）、说明、输入和输出结构均一致时，优先保留宿主工具。插件只在 sdsources 补充其余项。新旧连接切换后请完全退出并重启 WorkSwarm。若原提供方离线，已省略的工具不会静默切换回来。恢复该连接后，在科研笔记的「工具与资源」重新自检。
 
 在「科研笔记 → 工具与资源 → MCP 例外」选择已连接并信任的宿主文献工具。每个会话同时允许一个。可请模型用已授权来源按 arXiv 编号核对论文，或使用 arXiv、PubMed、Europe PMC 的关键词查询。模型通过现有 `search_literature` 的 `source="host"` 直连宿主公开 MCP 接口。只传公开编号或关键词，授权撤销、工具离线或参数结构改变后无法继续调用该来源。其他工具仍通过宿主原有的发现机制调用。
 
 工具的调用权限仍按完整名称检查，不转移第三方授权。仅对信任的只读工具添加例外。五库联合检索和实验引擎保留专用服务，未按相似名称改派。取消专家复核会保留历史版本并收起旧结果。
 
-0.9.214 在 WorkSwarm 本地专家目录中优先匹配短标识，再找旧版 sd- 标识。已有草稿保持未安装，两份都存在时不删除任何一份。只匹配名称相同的显示标签不会触发复用。主会话品牌不会自动选中同名自定义专家。
+0.9.216 在 WorkSwarm 本地专家目录中优先匹配短标识，再找旧版 sd- 标识。已有草稿保持未安装，两份都存在时不删除任何一份。只匹配名称相同的显示标签不会触发复用。主会话品牌不会自动选中同名自定义专家。
 
 「专家复核」按当时已安装的 evidence-extractor、result-evaluator 专家读取角色说明，使用完整说明，单份超过 24,000 字符会提示调整，由当前会话模型分别审阅，记录实际模板标识和所用文本的 SHA-256。确认卡列出实际专家标识和模型。确认时重新读取，模型、标识或角色说明变更后须重新确认。请仅在信任这些说明时确认复核。不会自动启用草稿或调用专家所带工具。如需使用短名模板，请先在「专家」中安装并启用它。
 
@@ -206,7 +241,7 @@
 
 无项目任务中使用当前任务的 `outputs/` 或 `work/` 相对路径。点聊天里的「用 SD 预览」，宿主的「产物」标签可能无法识别科学格式。CIF Core 分数坐标文件在可用 WebGL 的环境下自动进入晶胞视图，展开位置数可能包含重合位置。退出后可查看输入位点。
 
-主会话发送 `预览文件：outputs/1UBQ.pdb`（换成工作区里的实际路径），点击「用 SD 预览」。悬停查看原子坐标，拖动旋转，单击在阅读器内放大，Esc 返回。若要占满窗口，使用 WorkSwarm 面板右上角「放大」。有 WebGL 时点击「Mol*」按需加载离线结构分析组件。选中序列栏的两个残基后，用 Measurements → Add → Distance 测量两个选择区域的包围球中心距离。无 WebGL 时自动使用兼容画布，无法显示丝带或使用 Mol*。可用 `python tests/check_reader.py ScienceDiscovery-0.9.214.zip /path/to/1UBQ.pdb` 在安装 Chromium 和 Python Playwright 的环境中复测兼容路径。
+主会话发送 `预览文件：outputs/1UBQ.pdb`（换成工作区里的实际路径），点击「用 SD 预览」。悬停查看原子坐标，拖动旋转，单击在阅读器内放大，Esc 返回。若要占满窗口，使用 WorkSwarm 面板右上角「放大」。有 WebGL 时点击「Mol*」按需加载离线结构分析组件。选中序列栏的两个残基后，用 Measurements → Add → Distance 测量两个选择区域的包围球中心距离。无 WebGL 时自动使用兼容画布，无法显示丝带或使用 Mol*。可用 `python tests/check_reader.py ScienceDiscovery-0.9.216.zip /path/to/1UBQ.pdb` 在安装 Chromium 和 Python Playwright 的环境中复测兼容路径。
 
 ## 计算实验、画布与恢复
 
@@ -237,7 +272,7 @@ WorkSwarm 0.2.11.beta1 停用插件或上传新版时可能清除旧会话的扩
 
 macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh`。请用同一系统账户，确认没有实验正在执行，并在两次运行脚本前都彻底退出 WorkSwarm。
 
-1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.214`，可能包含本机研究资料，请妥善保管。
+1. 运行 `bash sd-state.sh backup`。看到已复制并校验的记录数量大于零后再继续。备份位于 `~/ScienceDiscovery-backup-0.9.216`，可能包含本机研究资料，请妥善保管。
 2. 打开 WorkSwarm，直接安装新版 ZIP，先别在原会话发消息。彻底退出 WorkSwarm。
 3. 运行 `bash sd-state.sh restore`，再重启 WorkSwarm，回到原会话查询实验状态。脚本只补回缺失的文件，已有同名记录会跳过，不合并或覆盖。
 
@@ -257,10 +292,10 @@ macOS 或 Linux 本机个人部署可使用本目录的可选脚本 `sd-state.sh
 python3 build.py
 ```
 
-生成的 `ScienceDiscovery-0.9.214.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
+生成的 `ScienceDiscovery-0.9.216.zip` 可以直接在 WorkSwarm 的「扩展 → 上传文件创建」中安装。系统插件会运行 Python 代码，请先核对来源。测试中重新安装曾清除旧扩展状态。升级前请导出重要成果并保留原始文件。直接安装新版后完全退出并重启宿主。也可以在 WorkSwarm 会话中使用绝对路径，例如在 macOS 上输入以下命令，替换用户名和实际目录。
 
 ```text
-/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.214.zip"
+/extension install "/Users/你的用户名/Downloads/ScienceDiscovery-0.9.216.zip"
 /extension query science.discovery.native
 ```
 
@@ -282,7 +317,7 @@ python3 build.py
 ```bash
 python3 -m venv .venv
 .venv/bin/python -m pip install mcp==1.30.0 fastapi==0.168.1 websockets==15.0.1
-.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.214.zip
+.venv/bin/python -I tests/check_archive.py ScienceDiscovery-0.9.216.zip
 ```
 
 完整测试还需 WorkSwarm 0.2.11.beta1 开发环境，确保当前 Python 可以导入该版本的 `jiuwenswarm`、`openjiuwen` 等依赖。测试使用模拟模型响应。项目程序运行需可用的隔离后端。
@@ -349,4 +384,4 @@ python -m unittest discover -s tests -p 'test_*.py'
 
 ### 在原版 Desktop 打开研究包
 
-导出后在原版 Desktop 点「导入会话」选择 .sdresearch。原版先打开只读快照，点「工作区面板」查看产物和版本。代码使用 Python 源码预览，研究树与实验溯源提供 JSON 记录。只有明确附带复算材料时列表才会显示测试、数据或评估器。点「继续聊天」可以新建独立副本。证据包不恢复运行中的任务或会话原文，也不会自动执行导入的代码。需使用 0.9.214 或更新的插件读取包含新格式版本文件的包。
+导出后在原版 Desktop 点「导入会话」选择 .sdresearch。原版先打开只读快照，点「工作区面板」查看产物和版本。代码使用 Python 源码预览，研究树与实验溯源提供 JSON 记录。只有明确附带复算材料时列表才会显示测试、数据或评估器。点「继续聊天」可以新建独立副本。证据包不恢复运行中的任务或会话原文，也不会自动执行导入的代码。需使用 0.9.216 或更新的插件读取包含新格式版本文件的包。

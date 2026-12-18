@@ -1,3 +1,14 @@
+# ScienceDiscovery 0.9.216　独立数值环境、测试套件与真实数据集验收
+
+安装包 SHA-256 为 `d14ecdd8208340fb992621bc7959f691033014bfa8d65e95c8508bd6dcb31ab9`。Linux x86_64、CPython 3.12.14，在虚拟显示器上操作 WorkSwarm 0.2.11.beta1（6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753）Electron 开发版。未修改宿主。
+
+1. 通过系统扩展上传入口升级 214 → 215 → 216。核对 ZIP 中 244 个文件，确认两个成员清单的宿主启用标志。宿主管理的 sdresearch 报告 PUCT、OpenEvolve 与 Idea Tree 就绪。445 项回归通过。见 installed、versions、tests 与上传截图。
+2. 使用新建目录做数值环境自动安装，确认四个数值库与引擎入口可导入，复用同一环境。另从命令行建立手动环境，216 安装后再次通过自检，实测占用约 415 MB。空离线目录验证失败，返回 wheel 类别，未写就绪标记。见 auto.log、manual.txt、failure.log。未实测完整离线包成功安装或 macOS 上的用户原故障。
+3. 在科研笔记「工具与资源」点「安装或检查依赖」，观察状态自动从检查中切为手动安装自检通过。见 proof/ready.png。该检查不提交任务。
+4. 将 proof/test_gate 复制到当前任务 work 目录，在主对话发送 `Evolve：--algorithm puct work/test_gate/run.json`。依次确认验证、核对预算、启动。三次扩展使用项目候选，sdresearch 宿主直连，留出 68 个用例的通过率从 27/68 到 68/68。基础 MCP 专用环境未安装 NumPy。
+5. 将 proof/mpg 复制到同一 work 目录，发送 `Evolve：--algorithm openevolve work/mpg/run.json` 后逐步确认。独立数值进程实测 UCI Auto MPG 398 行数据。留出 20 行，均值基线 MAE 6.081162790697674，按重量做最小二乘的候选 MAE 2.9610044294644617。数据来源与 CC BY 4.0 许可见 proof/source.md。两项实验使用项目候选，没有调用模型生成代码。
+6. 在验收包根目录执行 `python proof/check.py`，用标准库和原版 SD 44ce4080 导出的分片独立复算。验收记录仅覆盖本轮功能。其他实验模式和模型测试见前序记录。
+
 # ScienceDiscovery 0.9.214　实验试跑恢复、源码查看与基线对比
 
 WorkSwarm 0.2.11.beta1（6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753）Linux Electron 开发版，在虚拟显示器下经上传入口升级 211 → 212 → 213 → 214。宿主未改动。插件包 SHA-256 为 `fb7d029873021afd8a2118478ad1a4533b1099caf81c8c3a60d8a3e9a0be648c`。参照 [原版 SD Desktop 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop)，开发渲染器在 Chromium 打开，服务运行于同机，测试配置使用副本。
