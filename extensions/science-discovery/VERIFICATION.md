@@ -1,3 +1,16 @@
+# 0.9.217　macOS 离线运行时
+
+- 使用 WorkSwarm 0.2.11.beta1 对应的 openJiuwen 包管理器解包两份发行 ZIP。复核内置清单和所有分层 SHA-256。Apple Silicon 为 8,998 个文件、3 层，Intel 为 9,000 个文件、4 层。检查主程序及 .so、.dylib 的 Mach-O 架构、LC_BUILD_VERSION 和依赖路径，共检查 327 / 329 个文件。未在 macOS 真机运行，未做独立 Apple 公证。不能以静态检查代替 Gatekeeper、sandbox-exec 或 Accelerate 的实机验收。
+- Linux x86_64 等价包从空目录自动解包并完成数值自检，pip check 通过。随后用 Electron 桌面扩展页从 216 升级至 217，核对 251 个文件。三个 MCP 连接均指向插件内置解释器，实际点击「重新自检」并观察通过。PUCT、OpenEvolve、Idea Tree 三个 engine_status 返回就绪。此轮未进行研究树模型生成。
+- 通过宿主 sdresearch 运行外部积分评估器，基线复评 10.3056472758。保留原始基线和评估器，另设两个本地候选，PUCT 与 OpenEvolve 均实测两次扩展。各自留出集指标 digits 从 9.3714473680 到 12.7123803901，未用模型生成候选。结果只针对这套样本。
+- CSV 数值路径通过隔离子进程评估 250 行 y=2x 数据，零预测和 scikit-learn 线性回归留出 MAE 分别为 243.9 和 1.99e-14。此为依赖与执行路径测试。
+- 450 项测试通过。新增离线优先、损坏校验、路径逃逸和符号链接拒绝、架构/系统版本错误、失败回滚和修复覆盖。验证未修改 WorkSwarm。
+
+```text
+9b74d9a807ac8bd4af1860797dd7b5ba376e68239179ce441de83d8028c551c9  ScienceDiscovery-0.9.217-macOS-arm64.zip
+bae8bc96a3c3531d20a218e9eb5cbe689a08f3b0fba1dd791ba79cba1c9fb2a3  ScienceDiscovery-0.9.217-macOS-x86_64.zip
+```
+
 # ScienceDiscovery 0.9.216　独立数值环境、测试套件与真实数据集验收
 
 安装包 SHA-256 为 `d14ecdd8208340fb992621bc7959f691033014bfa8d65e95c8508bd6dcb31ab9`。Linux x86_64、CPython 3.12.14，在虚拟显示器上操作 WorkSwarm 0.2.11.beta1（6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753）Electron 开发版。未修改宿主。

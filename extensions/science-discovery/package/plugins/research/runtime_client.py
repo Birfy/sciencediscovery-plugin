@@ -44,10 +44,16 @@ def numerical_status():
     from . import runtime_env
     env = runtime_env.selected_dataset(setup_sd.STATE_DIR)
     label = "手动安装" if env == runtime_env.manual_directory(setup_sd.STATE_DIR) else "自动安装"
+    if runtime_env.BUNDLE:
+        label = "插件内置 Python 3.12"
     if _numerical_task and not _numerical_task.done():
         return "正在检查依赖，首次安装可能需要几分钟。", True
     if _numerical_status:
         return _numerical_status, False
+    if runtime_env.BUNDLE:
+        if (env / ".verified").is_file():
+            return label + " · 数值环境已通过首次自检。", False
+        return "启用插件后，自动离线解压并检查实验依赖。", False
     if (env / ".verified").is_file():
         return f"{label} · 已有环境，可重新检查。", False
     return "首次验证数据集时自动安装，也可以提前安装。", False
@@ -62,6 +68,8 @@ async def prepare_numerical():
         _numerical_status = runtime_env.explain(exc)
         raise programs.ExperimentError("数据集环境：" + _numerical_status) from exc
     label = "手动安装" if exe.parent.parent == runtime_env.manual_directory(setup_sd.STATE_DIR) else "自动安装"
+    if runtime_env.BUNDLE:
+        label = "插件内置 Python 3.12"
     _numerical_status = label + " · 数值依赖与引擎导入自检通过。"
     return exe
 

@@ -990,7 +990,7 @@ def view(slot, state, image_url=None, files=None, preview=None):
         status = setup_sd.report()
         numerical, busy = runtime_client.numerical_status()
         stage = status.get("stage")
-        source = {"host": "WorkSwarm Python", "private": "SD 专用 Python"}.get(
+        source = {"host": "WorkSwarm Python", "private": "SD 专用 Python", "bundled": "内置 Python 3.12 · 离线"}.get(
             status.get("runtime"), "等待检查"
         )
         rows = []
@@ -1090,8 +1090,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
                 ),
             ),
             card(column(
-                section("数据集实验环境", action("安装或检查依赖", "sd_numerical", disabled=busy)),
-                muted("只用于 CSV 数据集实验。NumPy、pandas、SciPy 和 scikit-learn 安装到独立环境。"),
+                section("数据集实验环境", action("重新自检" if setup_sd.runtime_env.BUNDLE else "安装或检查依赖", "sd_numerical", disabled=busy)),
+                muted("已随插件打包 NumPy、pandas、SciPy 和 scikit-learn，无需下载。"
+                      if setup_sd.runtime_env.BUNDLE else "只用于 CSV 数据集实验。NumPy、pandas、SciPy 和 scikit-learn 安装到独立环境。"),
                 text(numerical),
                 gap="sm",
             )),

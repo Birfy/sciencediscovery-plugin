@@ -18,6 +18,107 @@ LOCK = HERE / "runtime-requirements.txt"
 DATA_LOCK = HERE / "dataset-requirements.txt"
 
 
+
+# The release builder pins the inventory in both members. A missing/corrupt
+# archive can never silently turn a self-contained install into a pip install.
+BUNDLE = ""
+
+
+def bundled_directory(root):
+    return root / "bundles" / BUNDLE
+
+
+def check_platform(index):
+    if index["system"] != platform.system():
+        raise RuntimeError("platform")
+    if index["system"] == "Darwin":
+        if int(platform.mac_ver()[0].split(".")[0] or 0) < 14:
+            raise RuntimeError("macos")
+    if index["machine"] != platform.machine():
+        # WorkSwarm itself might be running under Rosetta on an Apple CPU.
+        if not (index["system"] == "Darwin" and index["machine"] == "arm64" and
+                subprocess.run(["/usr/sbin/sysctl", "-n", "hw.optional.arm64"],
+                               capture_output=True, timeout=5).stdout.strip() == b"1"):
+            raise RuntimeError("arch")
+
+
+def inventory():
+    import json
+    source = HERE / "offline" / "index.json"
+    if source.is_symlink() or not source.is_file() or source.stat().st_size > 65536:
+        raise RuntimeError("bundle")
+    raw = source.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != BUNDLE:
+        raise RuntimeError("bundle")
+    data = json.loads(raw)
+    check_platform(data)
+    return data
+
+
+def unpack(index, target):
+    import shutil
+    import zipfile
+    total = count = 0
+    for name, digest in index["layers"].items():
+        if not re.fullmatch(r"runtime-[0-9]{2}\.zip", name):
+            raise RuntimeError("bundle")
+        archive = HERE / "offline" / name
+        if archive.is_symlink() or not archive.is_file() or archive.stat().st_size > 32 * 1024**2:
+            raise RuntimeError("bundle")
+        with archive.open("rb") as stream:
+            if hashlib.sha256(stream.read()).hexdigest() != digest:
+                raise RuntimeError("bundle")
+            stream.seek(0)
+            with zipfile.ZipFile(stream) as z:
+                for item in z.infolist():
+                    parts = item.filename.split("/")
+                    total += item.file_size
+                    count += 1
+                    if (total > 768 * 1024**2 or count > 30000 or
+                            (item.external_attr >> 16) != 0o100644 or
+                            any(p in ("", ".", "..") or "\\" in p or ":" in p for p in parts)):
+                        raise RuntimeError("bundle")
+                    path = target.joinpath(*parts)
+                    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+                    with z.open(item) as src, path.open("xb") as out:
+                        shutil.copyfileobj(src, out)
+                    if item.filename in ("bin/python", "bin/python3.12"):
+                        path.chmod(0o700)
+    if count != index["files"]:
+        raise RuntimeError("bundle")
+
+
+def prepare_bundle(root):
+    import tempfile
+    with install_lock(root):
+        index = inventory()
+        env = bundled_directory(root)
+        marker = env / ".verified"
+        exe = interpreter(env)
+        if any(p.is_symlink() for p in (root, env.parent, env, marker, exe.parent, exe)):
+            raise RuntimeError("unsafe_directory")
+        if marker.is_file() and marker.read_text() == BUNDLE and works(exe, dataset=True):
+            return "bundled"
+        env.parent.mkdir(mode=0o700, exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=env.parent) as tmp:
+            staging = Path(tmp) / "new"
+            staging.mkdir(mode=0o700)
+            unpack(index, staging)
+            if not works(interpreter(staging), dataset=True):
+                raise failure("bundle_probe")
+            (staging / ".verified").write_text(BUNDLE, encoding="ascii")
+            old = Path(tmp) / "old"
+            if env.exists():
+                env.rename(old)
+            try:
+                staging.rename(env)
+            except OSError:
+                if old.exists():
+                    old.rename(env)
+                raise
+        return "bundled"
+
+
 def directory(root, host, dataset=False):
     key = hashlib.sha256(os.fsencode(host) + LOCK.read_bytes() + (DATA_LOCK.read_bytes() if dataset else b"")).hexdigest()[:16]
     return root / "venvs" / (sys.implementation.cache_tag + "-" + key)
@@ -80,6 +181,11 @@ def classify(log):
 
 def explain(exc):
     reason = {
+        "bundle": "内置环境文件缺失或校验失败，请重新导入完整的离线 ZIP",
+        "bundle_probe": "内置 Python 3.12 自检失败，请检查系统安全提示和插件完整性",
+        "arch": "安装包与芯片不匹配，请按“关于本机”选择 Apple 芯片版或 Intel 版",
+        "macos": "此离线包需要 macOS 14 或更高版本",
+        "platform": "此离线包与当前操作系统不匹配",
         "disk": "磁盘空间或配额不足，请清理后重试",
         "permission": "无法写入插件环境，请检查用户目录权限",
         "certificate": "TLS 证书验证失败，请检查证书链或使用离线依赖包",
@@ -106,6 +212,8 @@ def explain(exc):
         code = "disk"
     elif code not in reason:
         code = "runtime"
+    if BUNDLE:
+        return f"{reason.get(code, '内置环境准备失败，请检查插件完整性与目录权限')}（{code} · {platform.machine()}）"
     return f"{reason.get(code, '环境准备失败，请在工具与资源中重新自检')}（{code} · Python {platform.python_version()} · {platform.machine()}）"
 
 
@@ -164,6 +272,8 @@ def manual_directory(root):
 
 
 def selected_dataset(root):
+    if BUNDLE:
+        return bundled_directory(root)
     # No executable path is accepted from an experiment or a workspace file.
     manual = manual_directory(root)
     if not (manual.is_symlink() or manual.parent.is_symlink()
@@ -173,6 +283,9 @@ def selected_dataset(root):
 
 
 def prepare_dataset(root):
+    if BUNDLE:
+        prepare_bundle(root)
+        return interpreter(bundled_directory(root))
     manual = manual_directory(root)
     if selected_dataset(root) == manual and works(interpreter(manual), dataset=True):
         return interpreter(manual)
@@ -181,6 +294,8 @@ def prepare_dataset(root):
 
 
 def prepare(root, host=sys.executable, *, dataset=False, manual=False, wheelhouse=None):
+    if BUNDLE:
+        return prepare_bundle(root)
     if manual and not dataset:
         raise ValueError("manual installs require dataset=True")
     env = manual_directory(root) if manual else directory(root, host, dataset)
@@ -252,8 +367,17 @@ if __name__ == "__main__":
                     wheelhouse=args.wheelhouse.resolve() if args.wheelhouse else None)
         except Exception as exc:
             sys.exit(explain(exc))
-        print("数值环境已通过自检", interpreter(manual_directory(root)))
+        print("数值环境已通过自检", interpreter(selected_dataset(root)))
         sys.exit(0)
     verify()
     if sys.argv[1:] == ["dataset"]:
         import numpy, pandas, scipy, sklearn  # noqa: F401
+        if BUNDLE:
+            from cryptography.hazmat.primitives import hashes
+            from scipy.linalg import solve
+            from sklearn.linear_model import LinearRegression
+            hashes.Hash(hashes.SHA256()).finalize()
+            x = pandas.DataFrame({"x": [0., 1., 2.]})
+            model = LinearRegression().fit(x, [0., 2., 4.])
+            if not numpy.allclose(model.coef_, solve([[1.]], [2.])):
+                raise RuntimeError("bundle_probe")
