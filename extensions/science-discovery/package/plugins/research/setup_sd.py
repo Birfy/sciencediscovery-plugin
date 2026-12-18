@@ -75,6 +75,12 @@ def skill_plan(directory, catalog):
             yield item, installed.get("sd-" + name)
 
 
+# The host keeps imported skills across plugin upgrades. Do not replace
+# user-managed files or read paths reported by the host. Match the known,
+# unmodified pre-208 workflow only after checking its installation origin.
+_EVOLVE_PRE_208 = "6625e64c9bddfe1767ce572d0a629bda195bb00147e60946acc85bc48dbbda13"
+
+
 def native_skill(name, info):
     """Match only the adapter we imported, including previous package versions."""
     if not re.fullmatch("[a-z][a-z0-9-]*", name) or not (
@@ -93,7 +99,11 @@ def native_skill(name, info):
             return False
         path = PACKAGE / "resources/skills" / name.removeprefix("sd-") / "SKILL.md"
         body = path.read_text(encoding="utf-8").split("---", 2)[-1].strip()
-        return bool(body) and body == (info.get("content") or "").strip()
+        installed = (info.get("content") or "").strip()
+        if body and body == installed:
+            return True
+        return (name == "evolve-design" and 80 <= int(version.split(".")[-1]) <= 207
+                and hashlib.sha256(installed.encode("utf-8")).hexdigest() == _EVOLVE_PRE_208)
     except (OSError, ValueError, TypeError, AttributeError):
         return False
 
@@ -339,8 +349,63 @@ def spec():
     )
 
 
+def installed_entry(name, script):
+    """Use stable launch paths only for actual versioned WorkSwarm packages."""
+    if len(PACKAGE.parents) < 3:
+        return script
+    root = PACKAGE.parents[2]
+    version = PACKAGE.parents[1].name
+    if (root.name != "science.discovery.native"
+            or PACKAGE != root / version / "plugins" / "research"
+            or not re.fullmatch(r"0[.]9[.](?:0|[1-9][0-9]{0,4})", version)):
+        return script
+    key = hashlib.sha256(os.fsencode(root)).hexdigest()[:20]
+    return STATE_DIR / "stdio-v1" / key / (name + ".py")
+
+
+def bind_entry(name, script, entry, provision):
+    if entry == script:
+        return
+    root = PACKAGE.parents[2]
+    version = PACKAGE.parents[1].name
+    marker = entry.with_suffix(".active")
+    payload = version + " " + hashlib.sha256(script.read_bytes()).hexdigest()
+    source = (f"PACKAGE_ROOT = {str(root)!r}\nSERVICE = {name!r}\n".encode()
+              + (PACKAGE / "mcp_entry.py").read_bytes())
+    if entry.parent.resolve() != entry.parent or entry.is_symlink() or marker.is_symlink():
+        raise CheckFailed("科研 MCP 入口路径异常，请检查插件数据目录。")
+    if not provision:
+        if (not entry.is_file() or entry.read_bytes() != source
+                or not marker.is_file() or marker.read_text(encoding="utf-8") != payload):
+            raise CheckFailed("科研服务版本已变化，请在当前插件重新自检。")
+        return
+    with runtime_env.install_lock(STATE_DIR):
+        entry.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        if entry.exists() and entry.read_bytes() != source:
+            raise CheckFailed("固定入口与插件不匹配，已保留原文件。")
+        if marker.exists():
+            old = marker.read_text(encoding="utf-8")
+            if old == payload and entry.is_file():
+                return
+            parts = old.split()
+            if (len(parts) != 2 or not re.fullmatch(r"0[.]9[.][0-9]{1,5}", parts[0])
+                    or int(parts[0].split(".")[-1]) > int(version.split(".")[-1])):
+                raise CheckFailed("已保留正在使用的科研服务版本。")
+        for dest, content in ((entry, source), (marker, payload.encode())):
+            if dest == entry and dest.exists():
+                continue
+            tmp = dest.with_suffix("." + uuid.uuid4().hex)
+            try:
+                with tmp.open("xb") as stream:
+                    stream.write(content)
+                tmp.replace(dest)
+            finally:
+                tmp.unlink(missing_ok=True)
+
+
 def matches(d):
-    return d.get("args") == ["-I", str(SCRIPT)] and d.get("command") == python_command()
+    return (d.get("args") == ["-I", str(installed_entry(SERVER, SCRIPT))]
+            and d.get("command") == python_command())
 
 
 def owned_prior(details, script=None, *, update_filter=False):
@@ -447,7 +512,8 @@ async def health(rpc, name):
             info = await check_tools(client, name)
         if not await ready_server(rpc, name):
             raise CheckFailed("科研服务已停用。")
-        return f"{stale.reason}。插件已验证独立连接 · {info}"
+        return (f"{stale.reason}，已切换到 {info}（插件独立连接）。"
+                "旧版首次迁移可等任务结束后完全退出并重新打开 WorkSwarm，再点重新自检。")
 
 
 class StaleWorker(CheckFailed):
@@ -501,7 +567,8 @@ async def check_tools(rpc, name):
                 raise CheckFailed(algorithm + " 自检未通过")
         if not required[name] <= names:
             raise CheckFailed("当前科研服务工具不完整，请重新自检。")
-        return f"sdresearch {version} · PUCT、OpenEvolve、研究树就绪"
+        route = "" if getattr(rpc, "sd_channel", None) else " · 宿主直连"
+        return f"sdresearch {version}{route} · PUCT、OpenEvolve、研究树就绪"
     if name == SERVER and names & SOURCE_SEARCHES:
         return "宿主仍连接旧版文献服务，请完全退出并重启 WorkSwarm 去除重复工具。"
     return f"{len(names)} 个工具可用"
@@ -527,7 +594,8 @@ async def connect_service(rpc, name, *, provision, plan=None):
     path = SCRIPT if name == SERVER else PACKAGE / SERVERS[name]
     if not path.is_file():
         raise FileNotFoundError(name)
-    config = dict(spec(), name=name, args=["-I", str(path)])
+    entry = installed_entry(name, path)
+    config = dict(spec(), name=name, args=["-I", str(entry)])
     if name == "sdresearch":
         config["env"] = {}
     if name == "sdsources" and plan:
@@ -552,6 +620,7 @@ async def connect_service(rpc, name, *, provision, plan=None):
             "disabled",
         ):
             return "disabled"
+        await asyncio.to_thread(bind_entry, name, path, entry, provision)
         await rpc("mcp.register_custom", config)
         result = await rpc("mcp.connect", dict(name=name))
         if result.get("type") != "connected":
@@ -575,19 +644,27 @@ async def connect_service(rpc, name, *, provision, plan=None):
             and current.get("transport") == "stdio"
             and not current.get("env")
         )
-        if not switch and not owned_prior(current, path, update_filter=bool(plan)):
+        filter_change = (name == "sdsources" and bool(plan)
+                         and current.get("command") == config["command"]
+                         and current.get("transport") == "stdio"
+                         and (current.get("args") or [])[:2] == config["args"][:2]
+                         and filtered_sources(current["args"]) is not None
+                         and set(current.get("env") or {}) <= {"SSL_CERT_FILE", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"})
+        if not switch and not filter_change and not owned_prior(current, path, update_filter=bool(plan)):
             raise CheckFailed("同名 MCP 配置冲突，已保留原配置")
         if name == "sdresearch" and current.get("env"):
             return "disabled"
         if current.get("connection_state") != "connected":
             return "disabled"
         config["env"] = current.get("env") or {}
+        await asyncio.to_thread(bind_entry, name, path, entry, provision)
         await rpc("command.mcp", dict(action="update", **config))
         current = (await rpc("mcp.show", dict(name=name)))["item"]
         if not matches_config(current):
             raise CheckFailed("更新启动路径失败")
-    if current.get("enabled") is False:
+    if current.get("enabled") is False or (name == "sdresearch" and current.get("env")):
         return "disabled"
+    await asyncio.to_thread(bind_entry, name, path, entry, provision)
     if current.get("connection_state") == "connected":
         return "connected"
     if (

@@ -127,7 +127,7 @@ async def reader(ops, file):
     payload = (
         json.dumps(
             dict({k: file.get(k) or "" for k in ("name", "content", "mimeType")},
-                 report=file.get("report")),
+                 experimentSource=file.get("experimentSource") is True, report=file.get("report")),
             ensure_ascii=False,
         )
         .replace("<", r"\u003c")
@@ -182,6 +182,15 @@ async def export_page(ops, state, token):
         elif materials[1].get("mode") == "dataset_metric":
             extra = (f"<p>含 v{int(number)} 的完整 CSV、分片、基线及优选代码。"
                      "请核对分享权限，仅在隔离环境复算。下载不会执行代码。</p>")
+        elif "replay.json" in materials[0]:
+            method = "openevolve" if materials[1]["method"] == "open" else "puct"
+            extra += (
+                '<h3>在 WorkSwarm 复算</h3><p>先在原版 SD 导入研究包，从产物下载 '
+                'baseline.py、candidate.py、evaluate.py 和 replay.json，放入新任务的 work 目录。'
+                '在主对话发送下面的命令，核对代码后确认运行。</p>'
+                f'<code>Evolve：--algorithm {method} work/replay.json</code>'
+                '<p>只实测基线与优选，不调用模型生成新候选。用 run.json 核对留出集结果。</p>'
+            )
     raw = await asyncio.to_thread(evidence.archive, state, token, reproduce=materials)
     nodes = sum(
         len((branch.get("research") or {}).get("nodes", []))
@@ -205,7 +214,7 @@ async def export_page(ops, state, token):
     <style>body{{color-scheme:light dark;color:CanvasText;background:Canvas;font:14px/1.7 system-ui;margin:32px auto;width:86%;max-width:530px}}
     h2{{font-size:21px;margin:6px 0}}small{{color:#6480ac}}p{{opacity:.76}}
     a{{display:inline-block;font-weight:600;background:#315ae8;color:white;border-radius:9px;padding:8px 18px;text-decoration:none;margin-top:12px}}</style>
-    <small>ScienceDiscovery　/　研究包</small><h2>{escape(state["branches"][0]["name"])}</h2>
+    <small>ScienceDiscovery　/　研究包</small><h2>{escape(evidence.export_title(state, materials))}</h2>
     <div>{len(state["branches"])} 个分支　·　{nodes} 个研究树节点　·　{len(state.get("versions", []))} 个版本　·　{len(raw) / 1024:.1f} KB</div>
     <p>包含本会话的研究树、证据、演化记录、成果正文、已保存的文件快照及溯源。可能包含敏感内容，分享前请检查。{disclosure}</p>
     {extra}{link}</html>"""

@@ -27,7 +27,11 @@ with zipfile.ZipFile(out, "w") as z:
         ):
             continue
         if not path.is_file() or (
-            rel.as_posix() not in ("plugins/research/runtime-requirements.txt", "plugins/research/dataset-requirements.txt")
+            rel.as_posix() not in (
+                "plugins/research/runtime-requirements.txt",
+                "plugins/research/dataset-requirements.txt",
+                "plugins/research/assets/memory.html",
+            )
             and path.suffix
             not in {
                 ".json",

@@ -128,6 +128,38 @@ def _artifacts(versions, rows, sid, project, title):
     return items
 
 
+def _script_replay(sources, job, bounds, objective):
+    """Only add an executable comparison for a verified, distinct winner."""
+    from . import programs
+
+    base, selected = sources["baseline.py"], sources["candidate.py"]
+    if (not bounds or len(bounds) != 2 or not isinstance(objective, str)
+            or not 1 <= len(objective.strip()) <= 900
+            or base.strip() == selected.strip() or len(selected.encode()) > 12000
+            or len(base.encode()) > 12000):
+        return
+    original = next((n for n in job["nodes"] if n["index"] == 0), None)
+    if (not original or original.get("sha") != sha256(base.encode()).hexdigest()
+            or programs.card(dict(job, bounds=bounds), sources["evaluate.py"])["hash"] != job["scorecard"]):
+        return
+    plan = dict(**programs.import_rules(job), mode="custom_script", objective=objective, metric=job["metric"],
+                direction=job["direction"], range=bounds, baseline="baseline.py",
+                evaluator="evaluate.py", candidates=["candidate.py"], expansions=1, workers=1)
+    data = encode(plan)
+    if len(data) <= 8192:
+        programs.parse_manifest(data.decode())
+        sources["replay.json"] = data.decode()
+
+
+def export_title(state, reproduce=None):
+    title = state["branches"][0]["name"]
+    if title != "主问题" or not reproduce:
+        return title
+    meta = reproduce[1]
+    method = {"open": "OpenEvolve", "puct": "PUCT"}.get(meta["method"], "Evolve")
+    return f"{method} · {meta['metric']} · v{meta['version']} · {meta['runId'][:8]}"
+
+
 def reproduction(state, v):
     """Return only verified session-generated code. Never read project paths."""
     from . import design
@@ -154,6 +186,9 @@ def reproduction(state, v):
         return
     if job["metric"] != draft["metric"] or job["direction"] != draft["direction"]:
         return
+    _script_replay(sources, job, draft.get("bounds"), draft["contract"])
+    if "replay.json" in sources:
+        actual["replay.json"] = sha256(sources["replay.json"].encode()).hexdigest()
     return sources, dict(
         version=v["id"], runId=job["id"], method=job["method"], metric=job["metric"],
         direction=job["direction"], test=job["test"], scorecard=job["scorecard"],
@@ -310,6 +345,7 @@ async def project_reproduction(ops, v, action, experiments=()):
     else:
         sources["evaluate.py"] = await verified("评估器", names[1], str(parent / names[1]), 64000)
         meta["shards"] = list(cases_for([8, 9], 10, 0))
+        _script_replay(sources, job, m.get("range", [0, 1]), m["objective"])
     meta["sha256"] = {k: sha256(value.encode()).hexdigest() for k, value in sources.items()}
     return sources, meta
 
@@ -345,7 +381,7 @@ def reference_lists(history):
 
 
 def archive(state, token, *, reproduce=None):
-    title = state["branches"][0]["name"]
+    title = export_title(state, reproduce)
     sid = "session-" + token
     project = "project-" + token
     workspace, files = [], {}
@@ -393,6 +429,9 @@ def archive(state, token, *, reproduce=None):
             "分别运行 python evaluate.py。检查 valid 为 true，并将 metrics 对应指标"
             "与 test 中的基线和候选值比较。未打包执行环境或所有中间候选。"
         )
+        if "replay.json" in sources:
+            instructions += ("\n\n也可在 WorkSwarm 中将复算文件放入同一目录，"
+                             "提交 replay.json 并核对代码和预算。只比较基线和优选，不重新生成候选。")
         if metadata.get("mode") == "test_gate":
             instructions = (
                 f"\n\n## v{metadata['version']} 测试复算材料\n\n"
@@ -475,9 +514,9 @@ def archive(state, token, *, reproduce=None):
         createdAt=created,
         producer=dict(
             product="ScienceDiscovery",
-            version="0.9.172",
+            version="0.9.214",
             plugin="science.discovery.native",
-            pluginVersion="0.9.172",
+            pluginVersion="0.9.214",
         ),
         source=dict(projectId=project, sessionIds=[sid], title=title),
         inventory=inventory,

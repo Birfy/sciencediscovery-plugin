@@ -13,7 +13,9 @@ description: 在 WorkSwarm 主对话中定义可测目标、试跑基线、确�
 3. 说明算法、扩展次数和用量。确认、调整、停止和新建都由主对话处理。
 4. 根据运行记录解释实际结果、限制和留出集表现。右侧仅查看进展、历史、回放和溯源。若未绑定评估器，请说明限制，不要把任意程序任务转为文本评价。
 
-支持 /evolve-design --algorithm puct 或 --algorithm openevolve，显式 --no-confirm 才跳过逐步确认。运行时只可用宿主授权的能力。禁止直接执行生成的代码。
+支持 /evolve-design --algorithm puct 或 --algorithm openevolve，生成程序草案时始终需要逐步确认，--no-confirm 不会跳过程序实验审批。运行时只可用宿主授权的能力。禁止直接执行生成的代码。
+
+可直接用一句话描述计算目标，无需预写清单。例如「用 PUCT 优化求和精度，最多跑一轮」。缺少数据时请说明具体缺项。
 
 项目脚本实验可发送「/evolve-design --algorithm puct experiment.json」。如已有研究树，发送「验证节点 2：experiment.json」将实测记录与节点关联。清单声明 objective、baseline、evaluator、metric、direction、range，可选 candidates 列表。未列候选则需要模型生成。必须由用户逐步确认后执行。只有评估脚本按分片划分数据时才可解释为留出评估，验证节点不等于验证了科学结论。
 

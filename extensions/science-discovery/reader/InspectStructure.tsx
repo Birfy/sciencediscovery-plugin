@@ -29,8 +29,8 @@ function loadViewer() {
   return ready;
 }
 
-export function InspectStructure({name,content,format}) {
-  const [open, setOpen] = useState(false);
+export function InspectStructure({name,content,format,crystal}) {
+  const [open, setOpen] = useState(Boolean(crystal));
   const [error, setError] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const target = useRef<HTMLDivElement>(null);
@@ -54,8 +54,8 @@ export function InspectStructure({name,content,format}) {
   },[open,name,content,format]);
   if (!document.getElementById("data")?.dataset.molJs) return null;
   return <>
-    <button type="button" className="inspect-button" title="查看序列、测量与结构组件"
-      onClick={()=>{setError(false);setOpen(true)}}>Mol*</button>
+    <button type="button" className="inspect-button" title={crystal?"用 Mol* 按对称性展开晶胞":"查看序列、测量与结构组件"}
+      onClick={()=>{setError(false);setOpen(true)}}>{crystal?"查看晶胞":"Mol*"}</button>
     {open && <dialog ref={dialog} className="inspect" aria-label="Mol* 结构分析"
       onCancel={e=>{e.preventDefault();setOpen(false)}}
       onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();setOpen(false)}}}>

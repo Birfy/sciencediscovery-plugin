@@ -22,9 +22,42 @@ class Boards(unittest.TestCase):
                 yield from values(child)
 
         board = list(values(ui.view(ui.PANEL, state)))
-        self.assertIn(f"成果版本　{limit} / {limit}", board)
+        self.assertIn(f"成果版本　已保存 {limit} / {limit}", board)
         self.assertIn("当时额外授权的 MCP 工具", board)
         self.assertIn("保存此版本时的分支证据", board)
+
+    def test_history_diff_pages_and_context(self):
+        from package.plugins.research import version_diff as vd
+        raw = list(vd.changes("a\nb", "b\na"))
+        self.assertEqual(raw, [("removed", 1, None, "a"), ("context", 2, 1, "b"),
+                               ("added", None, 2, "a")])
+        self.assertEqual(list(vd.changes("a", "a\n"))[-1], ("added", None, 2, ""))
+        self.assertEqual(len(list(vd.changes("a\n"*3000, "a"))), 3002)
+        longline = "长" * 50000
+        parts = vd.pages(list(vd.changes("", longline)))
+        self.assertEqual("".join(bit[3] for page in parts for bit in page), longline)
+        self.assertTrue(all(len(page) <= 10 for page in parts))
+        before = "\n".join(str(n) for n in range(35))
+        after = before.replace("10", "十")
+        self.assertEqual(len(vd.compact(list(vd.changes(before, after)))), 8)
+        state = dict(mode="literature", page="versions", detail="diff", active=0,
+                     branches=[dict(name="A", notes=[])])
+        for turn, body in enumerate((before, after)):
+            ui.lab.save(state, str(turn), body, collect=False)
+        state.update(detail="diff", version=2)
+        def panel():return str(ui.view(ui.PANEL, state))
+        self.assertIn("v1 → v2", panel())
+        self.assertIn("展开 28 行未修改内容", panel())
+        self.assertTrue(ui.update(state, "diff_context", None))
+        self.assertIn("1 / 4", panel())
+        self.assertTrue(ui.update(state, "diff_next", None))
+        self.assertIn("2 / 4", panel())
+        self.assertTrue(ui.update(state, "diff_previous", None))
+        self.assertEqual(state["diff_page"], 0)
+        self.assertTrue(ui.update(state, "version", "1"))
+        self.assertNotIn("diff_page", state)
+        self.assertNotIn("diff_expanded", state)
+        self.assertIn("同一分支还没有更早的版本", panel())
 
     def test_compare_independent_measurements(self):
         plan = dict(kind="program", status="done", direction="minimize", metric="mae")
@@ -72,5 +105,5 @@ class Boards(unittest.TestCase):
         s = dict(mode="evolve", page="evolve", active=0,
                  branches=[dict(notes=[])], design=d)
         board = str(ui.view(ui.PANEL, s))
-        for part in ("0.999999999754678", "保留基线", "持平", "复评", "独立测试", "ed_replay", "ed_trace"):
+        for part in ("0.999999999754678", "保留基线", "持平", "复评", "测试分片", "ed_replay", "ed_trace"):
             self.assertIn(part, board)

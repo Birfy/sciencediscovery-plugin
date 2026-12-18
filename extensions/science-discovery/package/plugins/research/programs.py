@@ -191,6 +191,35 @@ async def read_file(ops, name, limit):
         ) from None
 
 
+def import_rules(m):
+    """An empty list forbids imports. Omission preserves legacy scorecards."""
+    if "allowedImports" not in m:
+        return {}
+    import keyword
+    names = m["allowedImports"]
+    if (not isinstance(names, list) or len(names) > 40
+            or not all(isinstance(n, str) and re.fullmatch(r"[A-Za-z_]\w{0,63}", n, re.ASCII)
+                       and not keyword.iskeyword(n) for n in names)
+            or len(set(names)) != len(names)):
+        raise ExperimentError("allowedImports 须为不重复的 Python 顶层模块名数组，最多 40 个。")
+    return {"allowedImports": sorted(names)}
+
+
+def check_imports(d, code):
+    if "allowedImports" in d:
+        from .sciencediscovery_evolve.script_domain import import_problem
+        problem = import_problem(code, d["allowedImports"])
+        if problem:
+            raise ExperimentError(problem + "。请核对 allowedImports 和程序源码。")
+
+
+def import_label(d):
+    if "allowedImports" not in d:
+        return ""
+    names = "、".join(d["allowedImports"])
+    return "静态检查 · " + ("仅允许导入 " + names if names else "不允许导入模块") + "。"
+
+
 def parse_manifest(src):
     try:
         m = json.loads(src)
@@ -199,7 +228,8 @@ def parse_manifest(src):
         dataset = m.get("mode") == "dataset_metric"
         fields = "objective baseline candidates metric direction expansions workers mode "
         gated = m.get("mode") == "test_gate"
-        fields += "entrypointPath frozenGlobs testCmd caseSplit" if gated else "datasetPath targetColumn split normalize" if dataset else "evaluator range"
+        fields += "entrypointPath frozenGlobs testCmd caseSplit" if gated else "datasetPath targetColumn split normalize" if dataset else "evaluator range allowedImports"
+        import_rules(m)
         if set(m) - set(fields.split()) or m.get("mode", "custom_script") not in ("custom_script", "dataset_metric", "test_gate"):
             raise ValueError
         if dataset:
@@ -255,6 +285,7 @@ async def load(ops, name):
         for i, f in enumerate(names)
     ]
     meta = dict(
+        **import_rules(m),
         input=name,
         objective=m["objective"],
         rounds=rounds, workers=workers,
@@ -293,7 +324,8 @@ async def frozen(ops, d):
         from . import design
         return design.frozen(d)
     meta, data = await load(ops, d["input"])
-    if (d["hashes"] != meta["hashes"] or d.get("dataset") != meta.get("dataset")
+    if (d.get("allowedImports") != meta.get("allowedImports")
+            or d["hashes"] != meta["hashes"] or d.get("dataset") != meta.get("dataset")
             or d.get("testGate") != meta.get("testGate")):
         raise ExperimentError("实验文件已变化，请重新发送实验清单并确认。")
     if (d.get("datasetSeed") is not None or d.get("gateSeed") is not None
@@ -321,6 +353,7 @@ def capability():
 
 def card(d, script):
     measure = dict(
+        **import_rules(d),
         kind="custom_script",
         scriptCas="sha256:" + lab.digest(script),
         timeoutSeconds=8,
@@ -353,11 +386,61 @@ def card(d, script):
     return c
 
 
+def missing_result(message):
+    """Expose only known exceptions, trusted labels and bounded line numbers."""
+    if "It said: " not in message:
+        if "SIGKILL" in message:
+            return "评估进程被强制终止（SIGKILL）。请检查内存与 CPU 配额，逐批计算分片。"
+        if "SIGSEGV" in message:
+            return "评估进程崩溃（SIGSEGV）。请核对隔离环境中的二进制依赖。"
+        if "exited with code 0" in message:
+            return "评估器正常退出但未提交结果。请检查是否调用了评估入口，各分支都要写入 SCIENCE_AGENT_RESULT。"
+    tail = message.rsplit("It said: ", 1)[-1]
+    errors = re.findall(r"^(\w{1,40}Error)(?=:|$)", tail, re.M)
+    hints = {
+        "ModuleNotFoundError": "隔离目录中基线和后续候选都命名为 candidate.py。请用 import candidate，并检查依赖。",
+        "ImportError": "请核对 candidate 的导出名称与隔离环境依赖。",
+        "AttributeError": "请核对 candidate 的函数名和返回值类型。",
+        "TypeError": "请核对参数、返回类型和 JSON 数值的可序列化性。",
+        "NameError": "请核对变量名、函数名和导入语句。",
+        "FileNotFoundError": "请检查文件路径。临时目录不包含其他项目文件。",
+        "PermissionError": "请检查隔离访问范围，结果写入 SCIENCE_AGENT_RESULT。",
+        "KeyError": "请核对键名。分片从 SCIENCE_AGENT_SHARDS 读取，结果写入 SCIENCE_AGENT_RESULT。",
+        "TimeoutError": "评估脚本触发超时，请检查脚本中的计时限制。",
+        "ValueError": "请检查输入范围、分片解析和函数定义域。",
+        "ZeroDivisionError": "请检查积分端点、分母及相对误差在零值处的定义。",
+        "OverflowError": "请检查数值溢出和输入范围。",
+        "SyntaxError": "请检查 Python 语法。",
+        "IndentationError": "请检查 Python 缩进。",
+        "MemoryError": "请分批计算，减少内存占用。",
+    }
+    if errors and errors[-1] in hints:
+        frames = re.findall(r'File "(?:[^"\n]*/)?(evaluate|candidate)\.py", line ([1-9]\d{0,5})\b', tail)
+        where = ""
+        if frames:
+            file, line = frames[-1]
+            where = ("评估器" if file == "evaluate" else "候选程序") + f"第 {line} 行，"
+        return f"{where}{errors[-1]}。{hints[errors[-1]]}"
+    return ("评估器没有输出结果。请把 JSON 写入 SCIENCE_AGENT_RESULT 指定的文件。"
+            "遇到无效候选时写入 valid=false 和原因，再正常退出。")
+
+
+def refreshed_evaluator(d, meta):
+    """Only rebind a changed evaluator. Keep every other frozen input identical."""
+    hashes = d.get("hashes") or []
+    updated = meta.get("hashes") or []
+    return (d.get("kind") == "program" and d.get("status") == "design"
+            and d.get("step") == 1 and not any(d.get(k) for k in
+                ("draft", "dataset", "testGate", "probe", "job", "baselineSource"))
+            and len(hashes) >= 3 and len(hashes) == len(updated)
+            and hashes[:2] == updated[:2] and hashes[3:] == updated[3:]
+            and hashes[2] != updated[2] and d.get("files") == meta.get("files"))
+
+
 def evaluator_problem(message):
     """Classify engine errors without exposing evaluator output or local paths."""
     if message.startswith("the evaluator wrote neither"):
-        return ("评估器没有输出结果。请把 JSON 写入 SCIENCE_AGENT_RESULT 指定的文件。"
-                "遇到无效候选时写入 valid=false 和原因，再正常退出。")
+        return missing_result(message)
     if message.startswith(("what the evaluator wrote is not parsable JSON",
                            "the JSON the evaluator wrote is not an object")):
         return "评估器输出格式错误。请写入一个含 valid 和 metrics 的 JSON 对象。"
@@ -376,6 +459,7 @@ def measure(d, code, script, slots, stop=None):
     if d.get("dataset"):
         from . import datasets
         return datasets.measure(d, code, script, slots, stop)
+    check_imports(d, code)
     try:
         response = _run_evaluator(
             code,
@@ -423,6 +507,10 @@ def probe(d, data):
 
 
 def describe(d):
+    return (import_label(d) if d["step"] == 1 else "") + _describe(d)
+
+
+def _describe(d):
     metric = d["metric"] + (
         " 越低越好" if d["direction"] == "minimize" else " 越高越好"
     )
@@ -523,12 +611,22 @@ def retain_measurement(node, event, design):
         node[key] = value
 
 
+def writer_goal(d):
+    """The generated contract is for human review and may describe the oracle."""
+    goal = d["objective"]
+    contract = (d.get("draft") or {}).get("contract")
+    if isinstance(contract, str) and contract:
+        goal = goal.removesuffix("\n" + contract)
+    return goal
+
+
 def run(d, data, generate, publish, cancel):
     from .sciencediscovery_evolve.engine import RunSpec
     from . import engines
     from .sciencediscovery_evolve.candidates import CandidateStore
 
     baseline, script, *choices = data
+    check_imports(d, baseline)
     if bool(choices) != bool(d.get("local")):
         raise ExperimentError("候选来源和已确认的清单不一致。")
     workers = parallelism(d["rounds"], d.get("workers", 1))
@@ -537,13 +635,22 @@ def run(d, data, generate, publish, cancel):
     mode = "sync" if workers > 1 else "serial"
     rid = uuid.uuid4().hex
     scorecard = card(d, script)
+    rejected = {}
+    rejection_lock = threading.Lock()
+
+    def on_import_rejected(code, reason):
+        digest = lab.digest(code)
+        with rejection_lock:
+            rejected[digest] = dict(sha=digest, reason=reason)
+
     spec = RunSpec(
+        on_import_rejected=on_import_rejected,
         search_id=rid,
         algorithm=d["algorithm"],
         expansions=d["rounds"],
         scorecard=scorecard,
         scorecard_hash=scorecard["hash"],
-        statement=d["objective"],
+        statement=writer_goal(d),
         baseline_code=baseline,
         llm_url="local:writer",
         llm_token="writer",
@@ -585,12 +692,14 @@ def run(d, data, generate, publish, cancel):
             instruction = (
                 "SD_PROGRAM 每次只尝试一种改进，优先保留父候选中有效的部分。"
                 "直接返回完整、简洁的 Python 代码块，保留接口，不附推导或方案比较。"
-                "不得改变评估器、访问外部资源或读写文件。"
+                "不得改变评估器、访问外部资源或读写文件。保留基线的公开接口。"
+                "独立实现算法，不得查看或调用评分代码、读取参考答案或针对测试样本硬编码。"
             )
             if d.get("dataset"):
                 instruction = ("SD_PROGRAM 只返回完整 Python 代码块。实现 train_and_predict(train_path, test_path)，"
                                "只读这两份 CSV，以训练集的 " + d["dataset"]["targetColumn"] +
                                " 为目标。测试表不含目标列，按行返回等长的有限数值预测列表。禁止联网和访问其他文件。")
+            instruction += import_label(d)
             if d.get("concise_retry"):
                 instruction += (
                     "上次输出被截断。本轮仅对父候选作一个小改动，保留全部必要接口。"
@@ -684,6 +793,8 @@ def run(d, data, generate, publish, cancel):
     if failure and end.get("status") != "succeeded":
         stage = f"第 {count} 次扩展中断" if count else "基线评估中断"
         raise ExperimentError(f"{stage}。{failure}")
+    if rejected and len(nodes) <= 1:
+        raise ExperimentError("未得到可计分的新候选。导入检查未通过 · " + next(iter(rejected.values()))["reason"] + "。请调整候选后重试。")
     exhausted = gate.cause == BUDGET
     if exhausted and len({n["text"].strip() for n in nodes.values()}) < 2:
         raise ExperimentError("剩余预算不足一次完整生成，且没有可独立测试的新候选。")
@@ -704,6 +815,8 @@ def run(d, data, generate, publish, cancel):
             stage = "基线" if not n else f"优选 #{n}"
             raise ExperimentError(f"{stage} 独立测试失败。{exc}") from None
     return dict(
+        **import_rules(d),
+        **({"importRejections": [rejected[key] for key in sorted(rejected)]} if rejected else {}),
         attempts=count, workers=workers, executionMode=mode,
         id=rid,
         method="puct" if d["algorithm"] == "puct" else "open",

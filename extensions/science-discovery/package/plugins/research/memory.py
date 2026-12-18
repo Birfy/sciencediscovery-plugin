@@ -1,6 +1,7 @@
 """Rebuild SD's local property graph from the session's immutable snapshots."""
 
 import json
+import math
 import re
 from pathlib import Path
 from .sciencediscovery_memory_graph.local_graph import Graph
@@ -244,10 +245,23 @@ def project(state):
         if study.get("id"):
             prefix = "h" + study["id"] + "-"
             items = [x for x in study.get("nodes", []) if x.get("id") and x.get("hypothesis")]
+            numbers = {x["id"]: i for i,x in enumerate(study.get("nodes", []),1) if x.get("id")}
             for x in items:
                 kind = "方向" if x.get("kind") == "direction" else "假设"
                 detail = x.get("insight") or x.get("rationale") or ""
-                add(prefix + x["id"], kind, x["hypothesis"], str(detail)[:450])
+                entry = add(prefix + x["id"], kind, x["hypothesis"], str(detail)[:450])
+                entry.props["treeNumber"] = numbers[x["id"]]
+                if kind == "假设":
+                    # Never promote an in-flight or inherited search score to a final review.
+                    score = x.get("score")
+                    if (x.get("status") == "done" and type(score) in (float, int)
+                            and 1 <= score <= 10 and math.isfinite(score)):
+                        entry.props["reviewScore"] = score
+                    stages = x.get("stages") or {}
+                    roles = (study.get("template") or {}).get("assessors") or []
+                    if roles:
+                        entry.props["reviews"] = sum(r["id"] in stages for r in roles)
+                        entry.props["reviewTotal"] = len(roles)
             for x in items:
                 parent = nodes.get(prefix + (x.get("parentId") or ""))
                 link(parent or root, nodes[prefix + x["id"]], "展开" if parent else "研究树")
@@ -288,36 +302,37 @@ def project(state):
     )
 
 
-def html(state, graph=None):
-    graph = graph if graph is not None else project(state)
-    # This is a presentation hint for this session, never a graph record.
+def presentation(state, graph):
+    # Do not include backend tokens, private errors, or conversation IDs.
+    view = dict(graph, scope=[state.get("reader"), state.get("active")])
     if state.get("reader") == "@memory" and state.get("idea_live"):
-        graph = dict(graph, studying=True)
-    data = json.dumps(graph, ensure_ascii=False).replace("<", r"\u003c")
+        view["studying"] = True
+    return json.dumps(view, ensure_ascii=False, allow_nan=False).replace("<", r"\u003c")
+
+
+def html(state, graph=None):
+    """Self-contained document for standalone layout tests."""
+    data = presentation(state, graph if graph is not None else project(state))
     assets = Path(__file__).with_name("assets")
-    return (
-        """<!doctype html><html lang="zh"><meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'">
-<style>""" + (assets / "memory.css").read_text(encoding="utf-8") + """</style>
-<header><h1>研究记忆图谱</h1><small id="stats"></small></header>
-<div id="empty" hidden>
-  <div class="seed" aria-hidden="true"><svg viewBox="0 0 96 64">
-    <path d="M17 17L46 32L75 13M46 32L77 50M46 32L22 51" fill="none" stroke="currentColor" stroke-width="2"/>
-    <g fill="currentColor"><circle cx="17" cy="17" r="5"/><circle cx="75" cy="13" r="6"/>
-    <circle cx="22" cy="51" r="4"/><circle cx="77" cy="50" r="5"/><circle cx="46" cy="32" r="10"/></g>
-  </svg></div>
-  <h2></h2><p></p>
-</div>
-<nav><button id="back">返回</button><button id="home">起点</button>
-<select id="kind" aria-label="节点类型"><option value="">全部类型</option></select>
-<input type="search" placeholder="查找课题、文献、编号或 DOI" id="query" aria-label="查找节点"></nav>
-<div id="matches"></div><main>
-<section><div id="plot"><svg viewBox="0 0 460 328"></svg><footer></footer></div>
-<article aria-live="polite"></article></section>
-<aside><header><b>关联记录</b><small id="count"></small></header><div id="edges"></div></aside>
-</main><script>const data=""" + data + ";\n" +
-        (assets / "memory.js").read_text(encoding="utf-8") + "</script></html>"
-    )
+    shell = (assets / "memory.html").read_text(encoding="utf-8")
+    return (shell.replace("'self'", "'unsafe-inline'")
+            .replace('<link rel="stylesheet" href="memory.css">',
+                     "<style>" + (assets / "memory.css").read_text(encoding="utf-8") + "</style>")
+            .replace('<script src="memory.js"></script>',
+                     "<script>" + (assets / "memory.js").read_text(encoding="utf-8") +
+                     "\nupdateGraph(" + data + ")</script>"))
+
+
+async def publish(ops, data):
+    """Stable session-scoped viewer, one immutable resource per graph revision."""
+    from . import diagram
+
+    shell = await ops.ui.asset_url("memory.html")
+    # WorkSwarm reserves fragment changes for same-document navigation.
+    # Only a host-generated resource handle appears in the URL, never graph text.
+    payload = "receiveGraph(" + json.dumps(data, ensure_ascii=False) + ");"
+    _, resource = await diagram.publish_html(ops, "", {"sd-memory-data.js": payload})
+    return shell + "#" + resource, resource
 
 
 def same_graph(left, right):
