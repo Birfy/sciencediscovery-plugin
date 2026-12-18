@@ -988,8 +988,9 @@ def view(slot, state, image_url=None, files=None, preview=None):
         )
     if page == "tools":
         status = setup_sd.report()
+        numerical, busy = runtime_client.numerical_status()
         stage = status.get("stage")
-        source = {"host": "WorkSwarm Python", "private": "SD 专用 Python"}.get(
+        source = {"host": "WorkSwarm Python", "private": "SD 专用 Python", "bundled": "内置 Python 3.12 · 离线"}.get(
             status.get("runtime"), "等待检查"
         )
         rows = []
@@ -1088,6 +1089,13 @@ def view(slot, state, image_url=None, files=None, preview=None):
                     action("刷新状态", "sd_refresh"),
                 ),
             ),
+            card(column(
+                section("数据集实验环境", action("重新自检" if setup_sd.runtime_env.BUNDLE else "安装或检查依赖", "sd_numerical", disabled=busy)),
+                muted("已随插件打包 NumPy、pandas、SciPy 和 scikit-learn，无需下载。"
+                      if setup_sd.runtime_env.BUNDLE else "只用于 CSV 数据集实验。NumPy、pandas、SciPy 和 scikit-learn 安装到独立环境。"),
+                text(numerical),
+                gap="sm",
+            )),
             card(
                 row(
                     icon("shield-check"),
@@ -4574,6 +4582,14 @@ class Research:
             target = event.event_input.target
             if target.slot_id == PANEL and target.instance_key == "notebook":
                 await self.graph_control(ops, key)
+            return receipt
+        if key == "sd_numerical":
+            target = event.event_input.target
+            if target.slot_id != PANEL or target.instance_key not in ("", "notebook"):
+                return receipt
+            async def refresh():
+                await self.render_targets(ops, [(PANEL, "notebook")])
+            await runtime_client.check_numerical(refresh)
             return receipt
         if key in ("import_sd", "sd_refresh"):
             if key == "import_sd":

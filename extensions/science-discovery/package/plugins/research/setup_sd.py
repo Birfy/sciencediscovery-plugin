@@ -324,6 +324,12 @@ _tasks = set()
 
 
 def python_command():
+    if runtime_env.BUNDLE:
+        env = runtime_env.bundled_directory(STATE_DIR)
+        marker = env / ".verified"
+        if not marker.is_file() or marker.is_symlink() or marker.read_text() != runtime_env.BUNDLE:
+            raise CheckFailed("请等待插件内置环境自检完成。")
+        return str(runtime_env.interpreter(env))
     env = runtime_env.directory(STATE_DIR, sys.executable)
     if (env / ".verified").is_file():
         return str(runtime_env.interpreter(env))
@@ -403,6 +409,25 @@ def bind_entry(name, script, entry, provision):
                 tmp.unlink(missing_ok=True)
 
 
+def previous_runtime(command):
+    if command == sys.executable:
+        return True
+    if not runtime_env.BUNDLE or not isinstance(command, str):
+        return False
+    exe = Path(command)
+    env = exe.parent.parent
+    # Only migrate an existing SD-managed interpreter, never a user-defined path.
+    if exe != runtime_env.interpreter(env) or not command == str(exe):
+        return False
+    marker = env / ".verified"
+    if not marker.is_file() or marker.is_symlink() or env.is_symlink() or env.parent.is_symlink():
+        return False
+    if env == runtime_env.directory(STATE_DIR, sys.executable):
+        return True
+    return (env.parent == STATE_DIR / "bundles" and bool(re.fullmatch("[a-f0-9]{64}", env.name))
+            and marker.read_text() == env.name)
+
+
 def matches(d):
     return (d.get("args") == ["-I", str(installed_entry(SERVER, SCRIPT))]
             and d.get("command") == python_command())
@@ -414,7 +439,7 @@ def owned_prior(details, script=None, *, update_filter=False):
     if (
         (filtered_sources(args) is None if sources else len(args) != 2)
         or args[0] != "-I"
-        or details.get("command") not in (sys.executable, python_command())
+        or (not previous_runtime(details.get("command")) and details.get("command") != python_command())
         or details.get("transport") != "stdio"
     ):
         return False
@@ -639,10 +664,11 @@ async def connect_service(rpc, name, *, provision, plan=None):
     if not matches_config(current):
         # Only migrate a known SD-owned path. Preserve hand-edited entries.
         switch = (
-            current.get("command") == sys.executable
+            previous_runtime(current.get("command"))
             and current.get("args") == config["args"]
             and current.get("transport") == "stdio"
-            and not current.get("env")
+            and (not current.get("env") or (runtime_env.BUNDLE and name != "sdresearch"
+                 and set(current["env"]) <= {"SSL_CERT_FILE", "HTTPS_PROXY", "HTTP_PROXY", "NO_PROXY"}))
         )
         filter_change = (name == "sdsources" and bool(plan)
                          and current.get("command") == config["command"]
@@ -654,7 +680,10 @@ async def connect_service(rpc, name, *, provision, plan=None):
             raise CheckFailed("同名 MCP 配置冲突，已保留原配置")
         if name == "sdresearch" and current.get("env"):
             return "disabled"
-        if current.get("connection_state") != "connected":
+        if current.get("connection_state") != "connected" and not (
+            provision and runtime_env.BUNDLE and switch and current.get("enabled") is True
+            and current.get("connection_state") in ("failed", "disconnected")
+        ):
             return "disabled"
         config["env"] = current.get("env") or {}
         await asyncio.to_thread(bind_entry, name, path, entry, provision)
@@ -875,16 +904,12 @@ def publish(result):
 
 async def provision():
     STATE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
-    publish(dict(stage="检查运行环境，缺少依赖时自动安装…"))
+    publish(dict(stage="正在解压并验证内置 Python 和实验依赖…" if runtime_env.BUNDLE
+                 else "检查运行环境，缺少依赖时自动安装…"))
     try:
         runtime = await asyncio.to_thread(runtime_env.prepare, STATE_DIR)
     except Exception as exc:
-        reason = {
-            "isolation": "隔离环境校验失败",
-            "venv": "无法创建专用 Python 环境，请检查 venv 支持",
-            "wheels": "依赖安装失败，请检查 PyPI 连接、pip 及磁盘空间",
-            "probe": "依赖验证失败，请检查安装包完整性",
-        }.get(str(exc), "无法准备运行环境，请检查 Python 和目录权限")
+        reason = runtime_env.explain(exc)
         result = dict(failed=["runtime"], stage=reason)
         publish(result)
         return result

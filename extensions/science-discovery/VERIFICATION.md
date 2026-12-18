@@ -1,3 +1,27 @@
+# 0.9.217　macOS 离线运行时
+
+- 使用 WorkSwarm 0.2.11.beta1 对应的 openJiuwen 包管理器解包两份发行 ZIP。复核内置清单和所有分层 SHA-256。Apple Silicon 为 8,998 个文件、3 层，Intel 为 9,000 个文件、4 层。检查主程序及 .so、.dylib 的 Mach-O 架构、LC_BUILD_VERSION 和依赖路径，共检查 327 / 329 个文件。未在 macOS 真机运行，未做独立 Apple 公证。不能以静态检查代替 Gatekeeper、sandbox-exec 或 Accelerate 的实机验收。
+- Linux x86_64 等价包从空目录自动解包并完成数值自检，pip check 通过。随后用 Electron 桌面扩展页从 216 升级至 217，核对 251 个文件。三个 MCP 连接均指向插件内置解释器，实际点击「重新自检」并观察通过。PUCT、OpenEvolve、Idea Tree 三个 engine_status 返回就绪。此轮未进行研究树模型生成。
+- 通过宿主 sdresearch 运行外部积分评估器，基线复评 10.3056472758。保留原始基线和评估器，另设两个本地候选，PUCT 与 OpenEvolve 均实测两次扩展。各自留出集指标 digits 从 9.3714473680 到 12.7123803901，未用模型生成候选。结果只针对这套样本。
+- CSV 数值路径通过隔离子进程评估 250 行 y=2x 数据，零预测和 scikit-learn 线性回归留出 MAE 分别为 243.9 和 1.99e-14。此为依赖与执行路径测试。
+- 450 项测试通过。新增离线优先、损坏校验、路径逃逸和符号链接拒绝、架构/系统版本错误、失败回滚和修复覆盖。验证未修改 WorkSwarm。
+
+```text
+9b74d9a807ac8bd4af1860797dd7b5ba376e68239179ce441de83d8028c551c9  ScienceDiscovery-0.9.217-macOS-arm64.zip
+bae8bc96a3c3531d20a218e9eb5cbe689a08f3b0fba1dd791ba79cba1c9fb2a3  ScienceDiscovery-0.9.217-macOS-x86_64.zip
+```
+
+# ScienceDiscovery 0.9.216　独立数值环境、测试套件与真实数据集验收
+
+安装包 SHA-256 为 `d14ecdd8208340fb992621bc7959f691033014bfa8d65e95c8508bd6dcb31ab9`。Linux x86_64、CPython 3.12.14，在虚拟显示器上操作 WorkSwarm 0.2.11.beta1（6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753）Electron 开发版。未修改宿主。
+
+1. 通过系统扩展上传入口升级 214 → 215 → 216。核对 ZIP 中 244 个文件，确认两个成员清单的宿主启用标志。宿主管理的 sdresearch 报告 PUCT、OpenEvolve 与 Idea Tree 就绪。445 项回归通过。见 installed、versions、tests 与上传截图。
+2. 使用新建目录做数值环境自动安装，确认四个数值库与引擎入口可导入，复用同一环境。另从命令行建立手动环境，216 安装后再次通过自检，实测占用约 415 MB。空离线目录验证失败，返回 wheel 类别，未写就绪标记。见 auto.log、manual.txt、failure.log。未实测完整离线包成功安装或 macOS 上的用户原故障。
+3. 在科研笔记「工具与资源」点「安装或检查依赖」，观察状态自动从检查中切为手动安装自检通过。见 proof/ready.png。该检查不提交任务。
+4. 将 proof/test_gate 复制到当前任务 work 目录，在主对话发送 `Evolve：--algorithm puct work/test_gate/run.json`。依次确认验证、核对预算、启动。三次扩展使用项目候选，sdresearch 宿主直连，留出 68 个用例的通过率从 27/68 到 68/68。基础 MCP 专用环境未安装 NumPy。
+5. 将 proof/mpg 复制到同一 work 目录，发送 `Evolve：--algorithm openevolve work/mpg/run.json` 后逐步确认。独立数值进程实测 UCI Auto MPG 398 行数据。留出 20 行，均值基线 MAE 6.081162790697674，按重量做最小二乘的候选 MAE 2.9610044294644617。数据来源与 CC BY 4.0 许可见 proof/source.md。两项实验使用项目候选，没有调用模型生成代码。
+6. 在验收包根目录执行 `python proof/check.py`，用标准库和原版 SD 44ce4080 导出的分片独立复算。验收记录仅覆盖本轮功能。其他实验模式和模型测试见前序记录。
+
 # ScienceDiscovery 0.9.214　实验试跑恢复、源码查看与基线对比
 
 WorkSwarm 0.2.11.beta1（6ea54cfac9a74ce8d56cf3c935b2e76f04b8b753）Linux Electron 开发版，在虚拟显示器下经上传入口升级 211 → 212 → 213 → 214。宿主未改动。插件包 SHA-256 为 `fb7d029873021afd8a2118478ad1a4533b1099caf81c8c3a60d8a3e9a0be648c`。参照 [原版 SD Desktop 44ce4080](https://github.com/openJiuwen-ai/sciencediscovery/tree/44ce40808d3b6f1c2fe0cfec55db646154b2e407/apps/desktop)，开发渲染器在 Chromium 打开，服务运行于同机，测试配置使用副本。

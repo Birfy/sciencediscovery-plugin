@@ -534,7 +534,7 @@ def _describe(d):
             if d.get("datasetSeed"):
                 return (f"{d['author']} · {metric}。沿用原分片，重新验证基线。"
                         "确认预算后由会话模型生成新候选，原项目候选不会重复运行。")
-            return (f"{metric}。{d['files'][0]} · {d['files'][1]}。请核对代码。首次确认会自动安装独立计算依赖，"
+            return (f"{metric}。{d['files'][0]} · {d['files'][1]}。请核对代码。首次确认会检查计算环境，"
                     "可能需要几分钟。随后隔离复评两次基线，并验证无效候选。")
         if d.get("draft"):
             label = f"节点 {d['link']['number']} · " if d.get("link") else ""

@@ -1207,7 +1207,7 @@ def _refuse_unrunnable(spec: RunSpec) -> None:
         return
     # Plugin custom scripts are probed in the same interpreter before launch.
     # A standard-library evaluator does not depend on the dataset stack.
-    if _mode_of(spec) == "custom_script" and spec.options.get("probed_script") and spec.sandbox.backend in ("bwrap", "seatbelt"):
+    if _mode_of(spec) in ("custom_script", "test_gate") and spec.options.get("probed_script") and spec.sandbox.backend in ("bwrap", "seatbelt"):
         return
     missing = missing_candidate_runtime()
     if missing:

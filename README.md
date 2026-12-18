@@ -12,7 +12,7 @@ cd extensions/science-discovery
 python3 build.py
 ```
 
-在 WorkSwarm 的扩展页上传生成的 `ScienceDiscovery-0.9.36.zip`。安装方法、运行限制及验证步骤见[系统插件说明](extensions/science-discovery/README.md)。
+在 WorkSwarm 的扩展页上传生成的 `ScienceDiscovery-<版本>.zip`。macOS 14+ 可用 `build_offline.py` 构建内置 Python 和科学计算库的系统插件，分别提供 Apple Silicon 与 Intel 版。安装方法、运行限制及验证步骤见[系统插件说明](extensions/science-discovery/README.md)。
 
 ## 文献调研插件
 

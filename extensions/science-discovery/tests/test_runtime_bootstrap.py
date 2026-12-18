@@ -334,3 +334,60 @@ class WorkerDiagnostics(unittest.IsolatedAsyncioTestCase):
         self.assertIn("节点 2 研究设计", note)
         self.assertNotIn("综合评估", note)
         self.assertNotIn("PRIVATE", note)
+
+
+class NumericalRuntime(unittest.TestCase):
+    def test_diagnostic_never_exposes_pip_output(self):
+        for log, code in (
+            ("ERROR: ProxyError https://private.example/a", "proxy"),
+            ("CERTIFICATE_VERIFY_FAILED", "certificate"),
+            ("Temporary failure resolving", "network"),
+            ("No matching distribution found", "wheel"),
+            ("packages do not match the hashes", "hash"),
+            ("No space left on device", "disk"),
+        ):
+            self.assertEqual(env.classify(log), code)
+            message = env.explain(RuntimeError(code))
+            self.assertIn(code, message)
+            self.assertNotIn("private.example", message)
+        self.assertNotIn("private.example", env.explain(RuntimeError("https://private.example")))
+
+    def test_manual_reuse_requires_marker_and_live_self_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            manual = env.manual_directory(root)
+            manual.mkdir(parents=True)
+            self.assertNotEqual(env.selected_dataset(root), manual)
+            (manual / ".verified").touch()
+            with patch.object(env, "works", return_value=True) as check, patch.object(env, "prepare") as auto:
+                self.assertEqual(env.prepare_dataset(root), env.interpreter(manual))
+                check.assert_called_once_with(env.interpreter(manual), dataset=True)
+                auto.assert_not_called()
+            with patch.object(env, "works", return_value=False), patch.object(env, "prepare") as auto:
+                self.assertNotEqual(env.prepare_dataset(root), env.interpreter(manual))
+                auto.assert_called_once_with(root, dataset=True)
+
+    def test_offline_locked_install(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            env.manual_directory(root).mkdir(parents=True)
+            with patch.object(env, "works", return_value=True), patch.object(env, "run", return_value=True) as run:
+                env.prepare(root, dataset=True, manual=True, wheelhouse=root)
+            cmd = next(x.args[0] for x in run.call_args_list if "install" in x.args[0])
+            self.assertNotIn("--index-url", cmd)
+            for option in ("--no-index","--find-links","--require-hashes","--only-binary=:all:",str(env.DATA_LOCK)):
+                self.assertIn(option, cmd)
+
+
+class NumericalUi(unittest.IsolatedAsyncioTestCase):
+    async def test_status_is_rendered_in_the_same_handler(self):
+        from package.plugins.research import runtime_client as rc
+        states = []
+        async def render():
+            states.append(rc.numerical_status()[1])
+        for error in (None, programs.ExperimentError("offline")):
+            states.clear()
+            with patch.object(rc, "prepare_numerical", side_effect=error) as check:
+                await rc.check_numerical(render)
+                check.assert_awaited_once()
+                self.assertEqual(states, [True, False])
